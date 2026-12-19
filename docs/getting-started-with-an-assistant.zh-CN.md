@@ -1,17 +1,17 @@
 # 用 Codex 或 Claude Code 上手 Fundlix
 
-可以先看[产品指南](https://hpoenixf.com/fundlix/zh-CN/)。要在本机试用，请在新目录检出 [v1.6.0 正式版源码](https://github.com/hpoenixf/fundlix/releases/tag/v1.6.0)。运行 `node --version`，核对版本范围 `>=22.23.2 <23 || >=24.12.0 <25 || >=26.15.1 <27`。建议全程使用 Node 26.15.1。Node 22 和 24 仅适用于离线 CLI。
+可以先看[产品指南](https://hpoenixf.com/fundlix/zh-CN/)。要在本机试用，请在新目录检出 [v1.7.0 正式版源码](https://github.com/hpoenixf/fundlix/releases/tag/v1.7.0)。运行 `node --version`，核对版本范围 `>=22.23.2 <23 || >=24.12.0 <25 || >=26.15.1 <27`。建议全程使用 Node 26.15.1。Node 22 和 24 仅适用于离线 CLI。
 
 ## 保存报告，回查原文
 
 ```sh
 git clone https://github.com/hpoenixf/fundlix.git
 cd fundlix
-git checkout --detach v1.6.0
+git checkout --detach v1.7.0
 git rev-parse HEAD
 ```
 
-核对提交号是否为 `0eb81ec539f10d4ce9aa71cb0b1519c0166e44ae`。如果不一致，请停下检查来源。确认一致后再安装。
+核对提交号是否为 `343e9fd51343e1dbc8b871d9a3d455186145cd06`。如果不一致，请停下检查来源。确认一致后再安装。
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
@@ -36,6 +36,6 @@ node src/sec-edgar-cli.mjs --issuer AAPL --period-end 2025-09-27
 
 ## 复制给 Codex 或 Claude Code
 
-> 在新目录按本指南检出 v1.6.0。核对 Node，告诉我提交号，离线运行 document-compare，展示报告路径和 T1 的原始引文。保留现有改动，不用私人文件，不部署，不开放服务。
+> 在新目录按本指南检出 v1.7.0。核对 Node，告诉我提交号，离线运行 document-compare，展示报告路径和 T1 的原始引文。保留现有改动，不用私人文件，不部署，不开放服务。
 >
-> 只有我选择查询 AAPL 时才说明会向 SEC 发送哪些信息，等我同意后复用本机配置，不读取或打印配置值。若我另行要求试用真实模型，请按[对应版本的配置说明](https://github.com/hpoenixf/fundlix/blob/v1.6.0/docs/local-gui-live.md)，先跟我确认服务商、端点、模型、权限和费用。数据与模型的凭据分开，由我在官网授权或在本机安全输入。不要把密钥写进对话、日志、脚本或 Git，不订阅、不付费、不切换服务商、不用 Yahoo。条件不足就停下说明，分别报告数据查询和模型调用结果。
+> 只有我选择查询 AAPL 时才说明会向 SEC 发送哪些信息，等我同意后复用本机配置，不读取或打印配置值。若我另行要求试用真实模型，请按[对应版本的配置说明](https://github.com/hpoenixf/fundlix/blob/v1.7.0/docs/local-gui-live.md)，先跟我确认服务商、端点、模型、权限和费用。数据与模型的凭据分开，由我在官网授权或在本机安全输入。不要把密钥写进对话、日志、脚本或 Git，不订阅、不付费、不切换服务商、不用 Yahoo。条件不足就停下说明，分别报告数据查询和模型调用结果。

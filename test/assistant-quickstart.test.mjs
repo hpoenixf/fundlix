@@ -4,8 +4,8 @@ import test from 'node:test';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 // The release request may refer to an unpublished candidate. Pin the tested public checkout.
-const tag = 'v1.6.0';
-const commit = '0eb81ec539f10d4ce9aa71cb0b1519c0166e44ae';
+const tag = 'v1.7.0';
+const commit = '343e9fd51343e1dbc8b871d9a3d455186145cd06';
 const engines = JSON.parse(read('package.json')).engines.node;
 const project = 'https://github.com/hpoenixf/fundlix/';
 const demo = 'npm run agent -- --case document-compare';
