@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { assertJsonError } from './check-errors.mjs';
 
 // Exercise the installed bin across separate processes. No ambient model key or
 // database configuration is inherited. All fetch calls are intercepted.
@@ -90,8 +91,7 @@ export function checkResearch(cli) {
     assert(!rejected.stderr.includes(key));
     if (run === 'refused-json') {
       assert.equal(rejected.stdout, '');
-      assert.equal(rejected.stderr.trimEnd().split('\n').length, 1);
-      assert.equal(JSON.parse(rejected.stderr).kind, 'execution_failed');
+      assertJsonError(rejected.stderr, 'execution_failed');
     } else {
       const status = JSON.parse(rejected.stdout);
       assert.equal(status.runId, run);
