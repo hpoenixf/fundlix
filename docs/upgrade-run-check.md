@@ -36,9 +36,9 @@ Reads use existing scoped owners. The check cannot discover an omitted namespace
 
 ## Reproduce with synthetic data / 隔离库复现
 
-Use a disposable migrated database only. Set `OPEN_ETF_TEST_POSTGRES_URL` for its restricted role. The tests create synthetic projects and deliberately alter one test checkpoint to represent a legacy Host. The check itself does no writes.
+Use a disposable migrated database on loopback only. Specify the database name and omit URL options. Set `OPEN_ETF_TEST_POSTGRES_URL` for its restricted role. The tests create synthetic projects and deliberately alter one test checkpoint to represent a legacy Host. The check itself does no writes.
 
-仅在已迁移的临时数据库设置上述测试连接。测试会创建合成项目并改写一条测试快照模拟旧 Host，核查命令本身只读。
+仅在本机回环地址上使用已迁移的临时数据库，连接串须指定库名且不含 URL 选项。测试会创建合成项目并改写一条测试快照模拟旧 Host，核查命令本身只读。
 
 ```sh
 node --test test/postgres-runtime-upgrade-check.test.mjs test/result-consumption-delivery.test.mjs

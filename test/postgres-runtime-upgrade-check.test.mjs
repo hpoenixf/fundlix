@@ -18,9 +18,37 @@ import {
 } from '../src/providers/chat.mts';
 import { withExistingPostgresSession } from '../src/postgres/async-transaction.mts';
 
+// This fixture deliberately edits a synthetic checkpoint. Never pass a remote
+// or ambiguous DSN to pg, and never include the supplied credentials in errors.
+function requireLocalFixture(value) {
+  const url = URL.parse(value);
+  if (
+    !url ||
+    !['postgres:', 'postgresql:'].includes(url.protocol) ||
+    !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ||
+    !url.pathname.slice(1) ||
+    url.search ||
+    url.hash
+  )
+    throw Error('Expected a disposable loopback PostgreSQL database without URL options');
+}
+test('the upgrade fixture rejects remote or redirected databases before connecting', () => {
+  for (const host of ['127.0.0.1', 'localhost', '[::1]'])
+    requireLocalFixture('postgresql://runtime@' + host + ':5432/qualification');
+  for (const value of [
+    'invalid',
+    'https://localhost/qualification',
+    'postgres://runtime:private@db.invalid/qualification',
+    'postgres://localhost/qualification?host=db.invalid',
+    'postgres://localhost/'
+  ])
+    assert.throws(() => requireLocalFixture(value), /^Error: Expected a disposable loopback/);
+});
+
 const connectionString = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const enabled = { skip: !connectionString && 'requires disposable PostgreSQL', timeout: 45000 };
 async function fixture(t) {
+  requireLocalFixture(connectionString);
   await mkdir('test-output', { recursive: true });
   const dir = await mkdtemp(resolve('test-output/upgrade-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
