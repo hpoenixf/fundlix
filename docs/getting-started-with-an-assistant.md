@@ -1,14 +1,19 @@
 # Start Fundlix with Codex or Claude Code
 
-[Browse the product guide](https://hpoenixf.com/fundlix/) or try the [v1.5.1 source release](https://github.com/hpoenixf/fundlix/releases/tag/v1.5.1) in a new directory. Check `node --version` against `>=22.23.2 <23 || >=24.12.0 <25 || >=26.15.1 <27`. Use Node 26.15.1 for the full walkthrough. Node 22 and 24 cover only the offline CLI.
+[Browse the product guide](https://hpoenixf.com/fundlix/) or try the [v1.6.0 source release](https://github.com/hpoenixf/fundlix/releases/tag/v1.6.0) in a new directory. Check `node --version` against `>=22.23.2 <23 || >=24.12.0 <25 || >=26.15.1 <27`. Use Node 26.15.1 for the full walkthrough. Node 22 and 24 cover only the offline CLI.
 
 ## Save and reopen a report
 
 ```sh
 git clone https://github.com/hpoenixf/fundlix.git
 cd fundlix
-git checkout --detach v1.5.1
+git checkout --detach v1.6.0
 git rev-parse HEAD
+```
+
+Check that the commit is `0eb81ec539f10d4ce9aa71cb0b1519c0166e44ae` before installing. Stop if it differs.
+
+```sh
 npm ci --ignore-scripts --no-audit --no-fund
 npm run agent -- --case document-compare
 ```
@@ -31,6 +36,6 @@ To inspect one ETF disclosure, use the separate [local IVV MCP example](../examp
 
 ## Copy into Codex or Claude Code
 
-> In a fresh folder, follow this guide at v1.5.1. Check Node, show the commit, run document-compare offline and show me the saved report and the original T1 passage. Preserve existing edits. Do not use private files, deploy or start a public service.
+> In a fresh folder, follow this guide at v1.6.0. Check Node, show the commit, run document-compare offline and show me the saved report and the original T1 passage. Preserve existing edits. Do not use private files, deploy or start a public service.
 >
-> Only if I choose the AAPL lookup, explain what goes to the SEC and wait for my approval. Reuse the local configuration without reading or printing its value. For a separate model trial, follow the [versioned configuration guide](https://github.com/hpoenixf/fundlix/blob/v1.5.1/docs/local-gui-live.md). Check the provider, endpoint, model, permissions and cost with me first. Keep data and model credentials separate. I will authorize on the official site or enter secrets locally. Never put them in chat, logs, scripts or Git. Do not subscribe, spend, switch providers or use Yahoo. Stop on missing prerequisites and report data and model results separately.
+> Only if I choose the AAPL lookup, explain what goes to the SEC and wait for my approval. Reuse the local configuration without reading or printing its value. For a separate model trial, follow the [versioned configuration guide](https://github.com/hpoenixf/fundlix/blob/v1.6.0/docs/local-gui-live.md). Check the provider, endpoint, model, permissions and cost with me first. Keep data and model credentials separate. I will authorize on the official site or enter secrets locally. Never put them in chat, logs, scripts or Git. Do not subscribe, spend, switch providers or use Yahoo. Stop on missing prerequisites and report data and model results separately.

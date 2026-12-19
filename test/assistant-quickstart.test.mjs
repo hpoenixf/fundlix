@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const tag = 'v' + JSON.parse(read('.github/release.json')).version;
+// The release request may refer to an unpublished candidate. Pin the tested public checkout.
+const tag = 'v1.6.0';
+const commit = '0eb81ec539f10d4ce9aa71cb0b1519c0166e44ae';
 const engines = JSON.parse(read('package.json')).engines.node;
 const project = 'https://github.com/hpoenixf/fundlix/';
 const demo = 'npm run agent -- --case document-compare';
@@ -16,7 +18,12 @@ for (const locale of ['', '.zh-CN']) {
     () => {
       const guide = read(path);
       assert.ok(guide.includes(project + 'releases/tag/' + tag));
-      assert.ok(guide.includes('git checkout --detach ' + tag + '\n'));
+      const checkout = guide.indexOf('git checkout --detach ' + tag + '\ngit rev-parse HEAD\n');
+      const verify = guide.indexOf(commit);
+      const install = guide.indexOf('npm ci --ignore-scripts --no-audit --no-fund');
+      assert.ok(
+        checkout >= 0 && checkout < verify && verify < install && install < guide.indexOf(demo)
+      );
       assert.ok(guide.includes(project + 'blob/' + tag + '/docs/local-gui-live.md'));
       assert.ok(guide.includes(engines));
       const prompt = guide
