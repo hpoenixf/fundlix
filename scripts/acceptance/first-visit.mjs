@@ -44,8 +44,8 @@ export function summarize(study) {
     check([null, 'mobile', 'desktop', 'tablet'].includes(row.device));
     check(steps.includes(row.blocker) && [...steps, 'none'].includes(row.help));
     check(row.seconds === null || (Number.isFinite(row.seconds) && row.seconds >= 0));
-    if (row.evidence || row.seconds !== null) check(row.opened === true);
-    if (row.explained || row.repeated) check(row.evidence === true);
+    if (row.evidence) check(row.opened === true);
+    if (row.explained || row.repeated || row.seconds !== null) check(row.evidence === true);
   }
   const observed = rows.some((row) =>
     Object.entries(row).some(([key, value]) => key !== 'slot' && value !== null)

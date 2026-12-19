@@ -47,6 +47,22 @@ test('separate opens, evidence, prompts, explanations, timed finds and independe
   study.visits[2].explained = false;
   assert.equal(summarize(study).outcome, 'missed');
 });
+test('only a confirmed finding can have a time, and timing is optional', () => {
+  const study = session();
+  const row = study.visits[0];
+  row.explained = null;
+  for (const evidence of [false, null]) {
+    row.evidence = evidence;
+    row.seconds = 15;
+    assert.throws(() => summarize(study), /Invalid observation/);
+    row.seconds = null;
+    assert.equal(summarize(study).evidence, 4);
+  }
+  row.evidence = true;
+  assert.equal(summarize(study).within30, 4);
+  row.seconds = 15;
+  assert.equal(summarize(study).within30, 5);
+});
 test('no success for an unanswered prompt or by pooling a different exhibit', () => {
   const study = session();
   study.visits[0].help = null;
