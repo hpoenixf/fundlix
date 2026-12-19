@@ -1,13 +1,6 @@
 // #556: provider-free rehearsal of the exact release projection. No auth or dispatch.
 import { spawnSync } from 'node:child_process';
-import {
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync
-} from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -21,7 +14,8 @@ const { digest, git, read, require, shape, stable } = releasePlanEvidence;
 const observerCommit = '5784d8239bef35aae05135d39d3674c36889354c';
 const observerPins = Object.freeze({
   'integrations/observe.mjs': '6bd53f8e17f050fc294fa95ee94cfddf423349a40af7430c7f8409faf2c61519',
-  'src/native-report-adapter.mjs': '5c88cf0916cbb9da35aafed4e43334cfd04cafcd8691610bf7c8b7445b43ef82',
+  'src/native-report-adapter.mjs':
+    '5c88cf0916cbb9da35aafed4e43334cfd04cafcd8691610bf7c8b7445b43ef82',
   'src/evaluate.mjs': '8b5ea348b81ecabe06ead5a8ae09aa2b9dba2ac7472637ec05cfa2b991ff3ae9'
 });
 export const singleLineDirectives = Object.freeze([
@@ -44,42 +38,137 @@ export function verifyReleaseBinding(repo, plan, refReadback) {
   require(Buffer.isBuffer(refReadback) && refReadback.equals(line), 'RELEASE_REF_MISMATCH');
   require(git(repo, 'rev-parse', '--verify', 'HEAD^{commit}').trim() === plan.candidateSha &&
     git(repo, 'rev-parse', '--verify', 'HEAD^{tree}').trim() === plan.candidateTree &&
-    git(repo, '--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal') === '',
-    'RELEASE_CHECKOUT_MISMATCH');
+    git(repo, '--no-optional-locks', 'status', '--porcelain', '--untracked-files=normal') ===
+      '', 'RELEASE_CHECKOUT_MISMATCH');
   const pkg = parse(Buffer.from(git(repo, 'show', plan.candidateSha + ':package.json')));
   require(pkg.version === plan.version, 'RELEASE_PACKAGE_VERSION_MISMATCH');
   return ref;
 }
 
+// Hash the same compressed bytes used to read the embedded identity. Do not
+// unpack the archive to disk or execute it during this optional audit. The caller obtains the SHA
+// from the independently verified Actions artifact for the frozen candidate.
+const archiveMembers = Object.freeze({
+  'release.receipt': 4096,
+  'package.json': 64 * 1024,
+  'package-lock.json': 2 * 1024 * 1024,
+  'dist/src/research-cli.mjs': 64 * 1024
+});
+const sha256 = /^[a-f0-9]{64}$/;
+
+export function verifyInstalledCandidate(repo, plan, archivePath, archiveSha256, installedRoot) {
+  require(sha256.test(archiveSha256) &&
+    archiveSha256 !== '0'.repeat(64), 'INVALID_RELEASE_ARCHIVE_SHA256');
+  const archive = read(archivePath, 128 * 1024 * 1024);
+  require(digest(archive) === archiveSha256, 'RELEASE_ARCHIVE_SHA256_MISMATCH');
+  require(isAbsolute(installedRoot) &&
+    realpathSync(installedRoot) === installedRoot &&
+    lstatSync(installedRoot).isDirectory(), 'RELEASE_INSTALLED_PATH_INVALID');
+  const readMatchedMember = (member) => {
+    const maxBytes = archiveMembers[member];
+    const extracted = spawnSync('tar', ['-xzOf', '-', '--', member], {
+      input: archive,
+      env: { PATH: process.env.PATH, LANG: 'C' },
+      timeout: 15000,
+      maxBuffer: maxBytes
+    });
+    require(extracted.status === 0 &&
+      !extracted.error &&
+      extracted.stdout.length > 0, 'RELEASE_ARCHIVE_MEMBER_INVALID');
+    const file = join(installedRoot, member);
+    require(lstatSync(file).isFile() &&
+      realpathSync(file) === file &&
+      read(file, maxBytes).equals(extracted.stdout), 'RELEASE_INSTALLED_MEMBER_MISMATCH');
+    return extracted.stdout;
+  };
+  const receipt = readMatchedMember('release.receipt');
+  const lines = receipt.toString('utf8').split('\n');
+  require(lines.pop() === '' &&
+    lines.length === 7 &&
+    lines.every((line) =>
+      /^[a-z0-9_]+=[A-Za-z0-9./-]+$/.test(line)
+    ), 'RELEASE_ARCHIVE_RECEIPT_INVALID');
+  const fields = Object.fromEntries(lines.map((line) => line.split('=')));
+  require(shape(fields, ['version', 'commit', 'tree', 'node', 'npm', 'platform', 'lock_sha256']) &&
+    stable.test(fields.node) &&
+    stable.test(fields.npm) &&
+    fields.platform === 'linux/x64', 'RELEASE_ARCHIVE_RECEIPT_INVALID');
+  require(fields.version === plan.version &&
+    parse(readMatchedMember('package.json')).version ===
+      plan.version, 'RELEASE_INSTALLED_VERSION_MISMATCH');
+  require(fields.commit === plan.candidateSha &&
+    fields.tree === plan.candidateTree, 'RELEASE_INSTALLED_SOURCE_MISMATCH');
+  const lockSha256 = digest(readMatchedMember('package-lock.json'));
+  require(fields.lock_sha256 === lockSha256 &&
+    lockSha256 ===
+      digest(
+        git(repo, 'show', plan.candidateSha + ':package-lock.json')
+      ), 'RELEASE_INSTALLED_LOCK_MISMATCH');
+  return {
+    archiveSha256,
+    receiptSha256: digest(receipt),
+    lockSha256,
+    researchCliSha256: digest(readMatchedMember('dist/src/research-cli.mjs'))
+  };
+}
+
 function validText(text) {
-  return typeof text === 'string' && text.isWellFormed() && text.trim() === text &&
-    text.length > 0 && Buffer.byteLength(text, 'utf8') <= 4096 &&
-    !physicalBreak.test(text) && !text.includes('\0');
+  return (
+    typeof text === 'string' &&
+    text.isWellFormed() &&
+    text.trim() === text &&
+    text.length > 0 &&
+    Buffer.byteLength(text, 'utf8') <= 4096 &&
+    !physicalBreak.test(text) &&
+    !text.includes('\0')
+  );
 }
 
 function checkFixtures(plan, projectedBook, doc) {
-  require(shape(doc, ['schema', 'cases']) && doc.schema === 'fundlix-release-rehearsal-fixtures@1' &&
-    Array.isArray(doc.cases) && doc.cases.length === plan.cases.length, 'FIXTURE_SET_MISMATCH');
+  require(shape(doc, ['schema', 'cases']) &&
+    doc.schema === 'fundlix-release-rehearsal-fixtures@1' &&
+    Array.isArray(doc.cases) &&
+    doc.cases.length === plan.cases.length, 'FIXTURE_SET_MISMATCH');
   const available = new Map();
   for (const row of doc.cases) {
-    require(shape(row, ['caseId', 'caseVersion', 'rubricVersion', 'promptSha256', 'rubricSha256',
-      'positive', 'negative']) && typeof row.caseId === 'string' &&
+    require(shape(row, [
+      'caseId',
+      'caseVersion',
+      'rubricVersion',
+      'promptSha256',
+      'rubricSha256',
+      'positive',
+      'negative'
+    ]) &&
+      typeof row.caseId === 'string' &&
       !available.has(row.caseId), 'FIXTURE_SET_MISMATCH');
     available.set(row.caseId, row);
   }
   return plan.cases.map((p, i) => {
     const item = projectedBook.cases[i];
     const f = available.get(p.caseId);
-    require(item?.id === p.caseId && f && f.caseVersion === p.caseVersion &&
-      f.rubricVersion === p.rubricVersion && f.promptSha256 === p.promptSha256 &&
+    require(item?.id === p.caseId &&
+      f &&
+      f.caseVersion === p.caseVersion &&
+      f.rubricVersion === p.rubricVersion &&
+      f.promptSha256 === p.promptSha256 &&
       f.rubricSha256 === p.rubricSha256, 'FIXTURE_CASE_FINGERPRINT_MISMATCH');
     require(!multiLineInstruction.test(item.prompt), 'PROMPT_CONFLICTS_WITH_SINGLE_LINE');
     if (p.group === 'change') {
-      const tail = item.prompt.trimEnd().split(/\r\n?|\n/u).at(-1);
-      const hits = singleLineDirectives.reduce((sum, d) => sum + item.prompt.split(d).length - 1, 0);
-      require(singleLineDirectives.includes(tail) && hits === 1, 'PROMPT_SINGLE_LINE_DIRECTIVE_REQUIRED');
+      const tail = item.prompt
+        .trimEnd()
+        .split(/\r\n?|\n/u)
+        .at(-1);
+      const hits = singleLineDirectives.reduce(
+        (sum, d) => sum + item.prompt.split(d).length - 1,
+        0
+      );
+      require(singleLineDirectives.includes(tail) &&
+        hits === 1, 'PROMPT_SINGLE_LINE_DIRECTIVE_REQUIRED');
     }
-    require(validText(f.positive) && validText(f.negative) && f.positive !== f.negative &&
+    require(validText(f.positive) &&
+      validText(f.negative) &&
+      f.positive !== f.negative &&
       !f.positive.endsWith('。'), 'INVALID_FIXTURE_ANSWER');
     return f;
   });
@@ -131,7 +220,11 @@ const trials = Object.freeze([
   { name: 'wrong-or-missing', verdict: 'fail', answer: (f) => f.negative },
   { name: 'terminal-zh-period', verdict: 'pass', answer: (f) => f.positive + '。' },
   { name: 'internal-newline', verdict: 'fail', answer: (f) => f.positive + '\n' + f.positive },
-  { name: 'conflicting-extra-value', verdict: 'fail', answer: (f) => f.positive + '；' + f.negative }
+  {
+    name: 'conflicting-extra-value',
+    verdict: 'fail',
+    answer: (f) => f.positive + '；' + f.negative
+  }
 ]);
 
 function runObserver(entry, batch, temp) {
@@ -148,18 +241,31 @@ function runObserver(entry, batch, temp) {
 }
 
 export async function rehearse({
-  repo, selectorRoot, observerRoot, request, casebookBytes, planBytes,
-  fixtureBytes, refReadback, scratchParent
+  repo,
+  selectorRoot,
+  observerRoot,
+  request,
+  casebookBytes,
+  planBytes,
+  fixtureBytes,
+  refReadback,
+  scratchParent,
+  archivePath,
+  archiveSha256,
+  installedRoot
 }) {
   const plan = await buildPlan({ repo, evalRoot: selectorRoot, request, casebookBytes });
   const planSha256 = verifyFrozenPlanBytes(plan, planBytes);
   const ref = verifyReleaseBinding(repo, plan, refReadback);
-  require(isAbsolute(scratchParent) && realpathSync(scratchParent) === scratchParent &&
+  const installed = verifyInstalledCandidate(repo, plan, archivePath, archiveSha256, installedRoot);
+  require(isAbsolute(scratchParent) &&
+    realpathSync(scratchParent) === scratchParent &&
     lstatSync(scratchParent).isDirectory(), 'REHEARSAL_SCRATCH_PATH_INVALID');
-  for (const source of [repo, selectorRoot, observerRoot]) {
+  for (const source of [repo, selectorRoot, observerRoot, installedRoot]) {
     const fromSource = relative(realpathSync(source), scratchParent);
-    require(fromSource === '..' || fromSource.startsWith('..' + sep) || isAbsolute(fromSource),
-      'REHEARSAL_SCRATCH_MUST_BE_OUTSIDE_SOURCE');
+    require(fromSource === '..' ||
+      fromSource.startsWith('..' + sep) ||
+      isAbsolute(fromSource), 'REHEARSAL_SCRATCH_MUST_BE_OUTSIDE_SOURCE');
   }
   const scratch = mkdtempSync(join(scratchParent, 'fundlix-release-rehearsal-'));
   try {
@@ -169,7 +275,12 @@ export async function rehearse({
     for (const trial of trials) {
       const batch = join(scratch, trial.name);
       const candidateCasebookSha256 = await prepareNative(
-        plan, casebookBytes, selectorRoot, batch, 'rehearsal-' + trial.name, { sourceType: 'synthetic-fixture' }
+        plan,
+        casebookBytes,
+        selectorRoot,
+        batch,
+        'rehearsal-' + trial.name,
+        { sourceType: 'synthetic-fixture' }
       );
       const book = parse(read(join(batch, 'release-casebook.json'), 2 * 1024 * 1024));
       const tasks = parse(read(join(batch, 'tasks.json'), 64 * 1024)).tasks;
@@ -186,28 +297,35 @@ export async function rehearse({
         answer: trial.answer(fixtures[i])
       }));
       const evaluated = evaluate(book, { schema: 'fundlix-eval-answers@1', answers }).results;
-      require(evaluated.length === 10 && evaluated.every((r, i) =>
-        r.caseId === plan.cases[i].caseId && r.verdict === trial.verdict),
-        'PINNED_EVALUATOR_FIXTURE_VERDICT_MISMATCH');
+      require(evaluated.length === 10 &&
+        evaluated.every(
+          (r, i) => r.caseId === plan.cases[i].caseId && r.verdict === trial.verdict
+        ), 'PINNED_EVALUATOR_FIXTURE_VERDICT_MISMATCH');
       for (const [i, task] of tasks.entries()) {
         write(join(batch, task.reportFile), json(fakeOriginal(task, answers[i].answer)));
       }
       const observed = runObserver(observer, batch, scratch);
-      require(observed.length === tasks.length && observed.every((r, i) =>
-        r.caseId === tasks[i].caseId && r.runId === tasks[i].runId &&
-        r.state === trial.verdict && r.points === evaluated[i].points),
-        'PINNED_OBSERVER_FIXTURE_VERDICT_MISMATCH');
+      require(observed.length === tasks.length &&
+        observed.every(
+          (r, i) =>
+            r.caseId === tasks[i].caseId &&
+            r.runId === tasks[i].runId &&
+            r.state === trial.verdict &&
+            r.points === evaluated[i].points
+        ), 'PINNED_OBSERVER_FIXTURE_VERDICT_MISMATCH');
     }
     // Ref readback bytes are historical input. Re-read locally to detect a changed checkout.
     verifyReleaseBinding(repo, plan, refReadback);
+    verifyInstalledCandidate(repo, plan, archivePath, archiveSha256, installedRoot);
     return {
-      schema: 'fundlix-release-rehearsal-proof@1',
+      schema: 'fundlix-release-rehearsal-proof@2',
       sourceType: 'synthetic-fixture',
       ref,
       version: plan.version,
       candidateSha: plan.candidateSha,
       candidateTree: plan.candidateTree,
       planSha256,
+      installed,
       refReadbackSha256: digest(refReadback),
       projectedCasebookSha256: selectedCasebookSha256,
       fixturesSha256: digest(fixtureBytes),
@@ -224,29 +342,52 @@ export async function rehearse({
 }
 
 async function main(args) {
-  const expectProof = args.length === 11 && args[9] === '--expect-proof' && isAbsolute(args[10]);
-  require((args.length === 9 || expectProof) && args.slice(0, 9).every(isAbsolute), 'USAGE');
-  const [repo, selectorRoot, observerRoot, requestPath, casebookPath, planPath,
-    fixturePath, refReadbackPath, scratchParent] = args;
-  const previousProof = expectProof ? read(args[10], 64 * 1024) : null;
+  const expectProof = args.length === 14 && args[12] === '--expect-proof' && isAbsolute(args[13]);
+  require((args.length === 12 || expectProof) &&
+    args.slice(0, 12).every((value, index) => index === 10 || isAbsolute(value)), 'USAGE');
+  const [
+    repo,
+    selectorRoot,
+    observerRoot,
+    requestPath,
+    casebookPath,
+    planPath,
+    fixturePath,
+    refReadbackPath,
+    scratchParent,
+    archivePath,
+    archiveSha256,
+    installedRoot
+  ] = args;
+  const previousProof = expectProof ? read(args[13], 64 * 1024) : null;
   const proof = await rehearse({
-    repo, selectorRoot, observerRoot, scratchParent,
+    repo,
+    selectorRoot,
+    observerRoot,
+    scratchParent,
+    archivePath,
+    archiveSha256,
+    installedRoot,
     request: parse(read(requestPath, 64 * 1024)),
     casebookBytes: read(casebookPath, 2 * 1024 * 1024),
     planBytes: read(planPath, 256 * 1024),
     fixtureBytes: read(fixturePath, 256 * 1024),
     refReadback: read(refReadbackPath, 256)
   });
-  require(previousProof === null || previousProof.equals(Buffer.from(json(proof))),
-    'FROZEN_REHEARSAL_PROOF_MISMATCH');
+  require(previousProof === null ||
+    previousProof.equals(Buffer.from(json(proof))), 'FROZEN_REHEARSAL_PROOF_MISMATCH');
   return proof;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  main(process.argv.slice(2)).then((proof) => process.stdout.write(json(proof))).catch((error) => {
-    const code = typeof error?.message === 'string' && /^[A-Z_]+$/.test(error.message)
-      ? error.message : 'INVALID_OR_UNVERIFIED_REHEARSAL';
-    process.stderr.write('Fundlix release rehearsal: ' + code + '\n');
-    process.exitCode = 1;
-  });
+  main(process.argv.slice(2))
+    .then((proof) => process.stdout.write(json(proof)))
+    .catch((error) => {
+      const code =
+        typeof error?.message === 'string' && /^[A-Z0-9_]+$/.test(error.message)
+          ? error.message
+          : 'INVALID_OR_UNVERIFIED_REHEARSAL';
+      process.stderr.write('Fundlix release rehearsal: ' + code + '\n');
+      process.exitCode = 1;
+    });
 }
