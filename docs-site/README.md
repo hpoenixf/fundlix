@@ -47,7 +47,7 @@ Layout references: [Actual Budget](https://actualbudget.org/) separates product 
 
 ### Browser trial examples
 
-Four questions link from both homepages to the localized Try page. The benchmark and holdings overlap examples reuse the public synthetic ETF fixtures reproducing +8% versus +3% and 80% overlap with the compare CLI. The three-year drawdown exercise uses explicitly invented checkpoint values, not licensed historical prices or an actual backtest. The dated fee snapshot points to page 3 of the issuer's product summary on the Shanghai Stock Exchange (510300). It does not equate the two operating fees with all costs. No browser submissions, credentials or live model calls are involved in any of these examples.
+Five questions link from both homepages to the localized Try page. The benchmark and holdings overlap examples reuse the public synthetic ETF fixtures reproducing +8% versus +3% and 80% overlap with the compare CLI. The three-year drawdown exercise uses explicitly invented checkpoint values, not licensed historical prices or an actual backtest. The same synthetic holdings show why a fictional Nasdaq-100 fund and global equity fund can overlap without claiming any real constituents. The retirement example compares ages 60 and 62 using the existing offline calculator and fixed pension assumptions; the half-year income gap is a hypothetical cash buffer check, not an insurance recommendation. In More examples, the dated fee snapshot points to page 3 of the issuer's product summary on the Shanghai Stock Exchange (510300). It does not equate the two operating fees with all costs. No browser submissions, credentials or live model calls are involved in any of these examples.
 
 ### Advanced example: IVV disclosure
 

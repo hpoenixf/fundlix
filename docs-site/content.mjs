@@ -57,7 +57,7 @@ export const copy = {
       ]
     ],
     mascot: 'Xiaoling, the Fundlix mascot',
-    demoLine: 'Try it in your browser without a key, signing in or uploading holdings. The return and overlap examples use fictional data.',
+    demoLine: 'Try investing, retirement and household protection examples right in the browser. No key, account or personal data needed.',
     homeTitle: 'Three ways to get to know Fundlix',
     homeChoices: [
       [
@@ -316,7 +316,7 @@ export const copy = {
       ]
     ],
     mascot: 'Fundlix 吉祥物小翎',
-    demoLine: '浏览器里直接试，不用密钥、登录或上传持仓。收益和重合度用合成例子。',
+    demoLine: '投资、退休和家庭保障，在浏览器里直接试。不用密钥、登录或上传个人资料。',
     homeTitle: '按你想做的事进入',
     homeChoices: [
       [
