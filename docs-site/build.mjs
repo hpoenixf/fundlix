@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chapters, copy, matrix, navOrder, packages, slugs } from './content.mjs';
 import { checkedIvvDisclosure, feePercentage, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
+import { cases, csi300Fees, examples, indexSources, samplePathMetrics, trialRoute } from './trial-cases.mjs';
 
 const root = fileURLToPath(new URL('public/', import.meta.url));
 const canonical = 'https://hpoenixf.com/fundlix/';
@@ -102,6 +103,7 @@ function overview(lang) {
     '',
     c.demoLine,
     c.limits,
+    ...cases[lang].map(([id, title]) => title + ' ' + url(lang, 2) + '#' + id),
     '',
     matrix[lang].title,
     matrix[lang].relation,
@@ -120,8 +122,98 @@ function overview(lang) {
   ].join('\n');
 }
 
-const formatIvv = (lang) =>
-  lang === 'zh' ? '免安装：核对 IVV 费用原表 →' : 'No setup: verify the IVV fee →';
+function trialCards(lang, toTrial) {
+  const isZh = lang === 'zh';
+  return section(
+    isZh ? '拿一个投资问题试试' : 'Start with an investing question',
+    para(isZh ? '不用登录、安装或填写持仓。标为合成的例子不是真实收益。' : 'No sign-in, installation or holdings upload. Synthetic examples are not real performance.') +
+      cols(cases[lang].map(([id, title, teaser], j) =>
+        card(
+          title,
+          teaser,
+          '<p>' + link(toTrial + '#' + id, isZh ? ['拆开看差在哪', '看两条路径', '算一次重合度', '查费用原表'][j] + ' →' : ['See what to check', 'Compare the paths', 'Calculate overlap', 'Find the fee in the filing'][j] + ' →') + '</p>',
+          tag(isZh ? (j === 3 ? '公开披露' : '合成样例') : (j === 3 ? 'Public filing' : 'Synthetic example'))
+        )
+      )),
+    'investing-questions'
+  );
+}
+
+function trialTable(caption, headers, rows) {
+  return '<table class="filing-table"><caption>' + text(caption) + '</caption><thead><tr>' +
+    headers.map((v) => '<th scope="col">' + text(v) + '</th>').join('') +
+    '</tr></thead><tbody>' +
+    rows.map(([label, ...cells]) => '<tr><th scope="row">' + text(label) + '</th>' +
+      cells.map((v) => '<td>' + text(v) + '</td>').join('') + '</tr>').join('') +
+    '</tbody></table>';
+}
+
+function browserTrials(lang) {
+  const isZh = lang === 'zh';
+  const questions = cases[lang];
+  const bounds = examples.dates.join(' → ');
+  const fee = csi300Fees;
+  const metric = (key) => examples.paths.map((path) => Math.round(samplePathMetrics(path)[key] * 100) + '%');
+  const pathRows = examples.paths[0].map((_, i) => [
+    isZh ? (i === 0 ? '起点' : '第 ' + i + ' 年末') : (i === 0 ? 'Start' : 'Year ' + i + ' end'),
+    ...examples.paths.map((path) => path[i])
+  ]);
+  const render = [
+    para(isZh
+      ? '合成样例：同一段时间、人民币、都算上分红再投资。模拟基金涨了 3%，模拟基准涨了 8%，基金落后 5 个百分点：3% − 8% = −5 个百分点。'
+      : 'Synthetic example: same dates, in CNY, with dividends reinvested in both figures. The mock fund gained 3%, the mock benchmark gained 8%, and the fund lagged by 5 percentage points: 3% − 8% = −5 pp.') +
+    trialTable(
+      (isZh ? '两条合成总收益序列 · ' : 'Two synthetic total-return series · ') + bounds,
+      isZh ? ['样例角色', '起点', '终点'] : ['Role in exercise', 'Start', 'End'],
+      [[isZh ? '模拟基金（Beta）' : 'Mock fund (Beta)', 200, 206], [isZh ? '模拟基准（Alpha）' : 'Mock benchmark (Alpha)', 100, 108]]
+    ) +
+    para(isZh
+      ? '第一步看日期、币种、是否计入分红，以及指数是不是合同约定的基准。如果对不上，先别做减法。口径相同仍有差距，再检查费用、持仓偏离、现金和调仓。这个样例只有期初期末数，不能断定是哪一项造成的。'
+      : 'Check dates, currency, dividend treatment and whether the index is the fund’s stated benchmark. If those differ, don’t subtract the returns yet. Once aligned, review fees, holdings, cash and rebalancing. Endpoints alone do not establish the cause.') +
+    '<p>' + link(guide('docs/etf-snapshot-comparison.md'), isZh ? '看原始样例文件和复算步骤 →' : 'See the fixture and reproduce the calculation →') + '</p>',
+
+    para(isZh
+      ? '比较沪深300（000300）和科创50（000688），先按同一日期区间、频率和分红口径取序列，再统一从 100 开始。下面两条曲线只用来演示算法，是合成数据，不是两个指数的历史走势。'
+      : 'For a fair comparison of CSI 300 (000300) and STAR 50 (000688), align dates, frequency and dividend treatment, then rebase both to 100. The paths below are invented to explain the calculation, not historical levels of either index.') +
+    trialTable(
+      isZh ? '三年合成路径 · 年末检查点' : 'Synthetic three-year paths · year-end checkpoints',
+      isZh ? ['时间', '情景 A', '情景 B'] : ['Time', 'Path A', 'Path B'],
+      [...pathRows,
+        [isZh ? '累计收益' : 'Total return', ...metric('total')],
+        [isZh ? '样本内最大回撤' : 'Max drawdown in sample', ...metric('drawdown')]]
+    ) +
+    para(isZh
+      ? '两条路径最后都涨 20%，A 从 110 跌到 99、回撤 10%，B 从 125 跌到 100、回撤 20%。四个检查点会漏掉年内峰谷，不能当成日频回测，也不能用于预测。'
+      : 'Both end 20% higher. A falls 10% from 110 to 99; B falls 20% from 125 to 100. Four checkpoints can miss intra-year peaks and troughs, so this is neither a daily backtest nor a forecast.') +
+    '<p>' + link(indexSources.csi, isZh ? '中证指数：沪深300编制方案' : 'CSI: CSI 300 methodology') + ' · ' +
+      link(indexSources.star, isZh ? '上交所：科创50指数资料' : 'SSE: STAR 50 index profile') + '</p>',
+
+    para(isZh
+      ? '接着看同一批合成基金的持仓。基金 Alpha 持有 A 60%、B 40%，基金 Beta 持有 A 40%、B 60%。每个相同持仓取两边较小的权重：A 40% + B 40% = 80% 重合。'
+      : 'Look at the holdings of the same synthetic funds. Alpha owns 60% A and 40% B; Beta owns 40% A and 60% B. Use the smaller weight for each common asset: 40% in A + 40% in B = 80% overlap.') +
+    para(isZh
+      ? '重合度不是集中度。如果两只各买一半，合起来是 A 50%、B 50%。真实基金要先对披露日期和证券代码；只有前十大时，不把未知部分当零，也不报整只基金的重合度。'
+      : 'Overlap is not concentration. Holding half of each fund gives 50% A and 50% B. For real funds, align disclosure dates and security identifiers. If only the top ten are known, don’t treat the rest as zero or quote a whole-fund overlap.') +
+    '<p>' + link(guide('docs/etf-snapshot-comparison.md'), isZh ? '看输入、公式和本地复算 →' : 'See the inputs, formula and offline reproduction →') + '</p>',
+
+    para((isZh ? fee.name : 'Huatai-PineBridge CSI 300 ETF') + '（' + fee.ticker + '） · ' +
+      fee.date + (isZh ? '《基金产品资料概要更新》第 3 页' : ' · fund product summary update, page 3 (Chinese)')) +
+    trialTable(isZh ? '基金运作相关费用 · 原文两行' : 'Fund operating fees · two selected lines',
+      isZh ? ['费用项目', '年费率'] : ['Expense', 'Annual rate'],
+      [[isZh ? '管理费' : 'Management fee', fee.management], [isZh ? '托管费' : 'Custody fee', fee.custody]]
+    ) +
+    para(isZh
+      ? '两项费用都从基金资产中扣除。管理费与基金管理有关，托管费由托管人收取；原文还有其他费用，不能把这两项相加当作基金全部成本。'
+      : 'Both are deducted from fund assets. The management fee relates to managing the fund; the custodian receives the custody fee. The filing lists other costs too, so adding these two does not give the total cost.') +
+    '<p>' + link(fee.source, isZh ? '去上交所看原始 PDF 第 3 页 ↗' : 'Open the original SSE PDF at page 3 ↗', 'button') + '</p>' +
+    para(isZh ? '这是有日期的公开披露示例，不是实时报价。' : 'This is a dated public disclosure, not a live quote.')
+  ];
+  return questions.map(([id, title], j) =>
+    section(title, para(isZh
+      ? (j === 3 ? '公开披露 · 不调用模型' : '合成样例 · 不代表真实业绩 · 无需密钥')
+      : (j === 3 ? 'Public disclosure · no model call' : 'Synthetic example · not real performance · no key needed')) + render[j], id)
+  ).join('') + '<p>' + link('#' + ivvRoute, isZh ? '进阶：回到 IVV 的 SEC 费用原表 →' : 'Advanced example: follow the IVV SEC fee filing →') + '</p>';
+}
 
 function ivvExample(lang) {
   const isZh = lang === 'zh';
@@ -348,9 +440,9 @@ function pageContent(lang, i) {
       '</h1>' +
       para(description) +
       '<div class="actions">' +
-      link(inner(2), c.cta[0], 'button primary') +
+      link(inner(2) + '#' + trialRoute, cases[lang][0][1], 'button primary') +
+      link(inner(2) + '#try', c.cta[0], 'button') +
       link(inner(1), c.cta[1], 'button') +
-      link(inner(2) + '#' + ivvRoute, formatIvv(lang), 'button') +
       '</div><small>' +
       text(c.demoLine) +
       '</small><p>' + link(overviewName, overviewLabel(lang)) + '</p></div>' +
@@ -390,7 +482,7 @@ function pageContent(lang, i) {
       'operate'
     );
     const limits = section(c.limitsTitle, para(c.limits), 'limits');
-    return [hero, productMatrix(lang, i) + home + proof + operate + limits];
+    return [hero, trialCards(lang, inner(2)) + productMatrix(lang, i) + home + proof + operate + limits];
   }
 
   if (i === 1) {
@@ -448,7 +540,7 @@ function pageContent(lang, i) {
       '<nav class="jump" aria-label="' +
       esc(isZh ? '本页目录' : 'On this page') +
       '">' +
-      [ivvRoute, 'try', 'verify', 'operate', 'limits']
+      [trialRoute, 'try', 'verify', 'operate', 'limits']
         .map((id, j) =>
           link(
             '#' + id,
@@ -480,6 +572,7 @@ function pageContent(lang, i) {
     return [
       intro(c, i),
       links +
+        browserTrials(lang) +
         ivvExample(lang) +
         section(
           c.trialTitle,
