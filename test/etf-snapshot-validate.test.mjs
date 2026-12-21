@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os';
 const alpha = 'fixtures/etf-compare/alpha.json';
 const beta = 'fixtures/etf-compare/beta.csv';
 const validate = (...args) =>
-  spawnSync(process.execPath, ['src/etf-compare-cli.mjs', 'validate', ...args], { encoding: 'utf8' });
+  spawnSync(process.execPath, ['src/etf-compare-cli.mjs', 'validate', ...args], {
+    encoding: 'utf8'
+  });
 
 test('single snapshot validation accepts the synthetic JSON and CSV fixtures without a comparison', () => {
   for (const file of [alpha, beta]) {
@@ -90,5 +92,7 @@ test('comparison CLI behaviour is unchanged by the validate subcommand', () => {
     { encoding: 'utf8' }
   );
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.stdout.startsWith('metric,value,unit,status\r\nholdings_overlap,8000,bps,ok\r\n'));
+  assert.ok(
+    result.stdout.startsWith('metric,value,unit,status\r\nholdings_overlap,8000,bps,ok\r\n')
+  );
 });

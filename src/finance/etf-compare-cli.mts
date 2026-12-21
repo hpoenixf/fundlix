@@ -61,9 +61,12 @@ else if (process.argv[2] === 'validate')
       options: { input: { type: 'string' } },
       tokens: true
     });
-    if (tokens.length !== Object.keys(values).length || !values.input) throw new Error('INVALID_OPTIONS');
+    if (tokens.length !== Object.keys(values).length || !values.input)
+      throw new Error('INVALID_OPTIONS');
     const { snapshot } = await load(values.input);
-    process.stdout.write(JSON.stringify({ status: 'valid', ...validateEtfSnapshot(snapshot) }) + '\n');
+    process.stdout.write(
+      JSON.stringify({ status: 'valid', ...validateEtfSnapshot(snapshot) }) + '\n'
+    );
   } catch (error) {
     process.stderr.write(
       (error instanceof Error && /^[A-Z_]{3,60}$/.test(error.message)
