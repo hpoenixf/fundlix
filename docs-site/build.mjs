@@ -14,7 +14,7 @@ const repository = 'https://github.com/hpoenixf/fundlix';
 const evalRepository = 'https://github.com/hpoenixf/fundlix-eval';
 const suiteRepository = 'https://github.com/hpoenixf/agent-engineering-suite';
 const blob = repository + '/blob/main/';
-const articleSite = 'https://hpoenixf.com/eff-agent-article/';
+const articleSite = 'https://hpoenixf.com/fundlix-article/';
 const check = process.argv[2] === '--check';
 const esc = (value) =>
   String(value).replace(
@@ -445,6 +445,7 @@ function pageContent(lang, i) {
   const latest = repository + '/releases/latest';
   const issues = repository + '/issues/new/choose';
   const story = c.scenario;
+  const starLink = link(repository, isZh ? '☆ 去 GitHub 点 Star' : '☆ Star on GitHub', 'button');
 
   if (i === 7) return dataPage(lang, inner);
   if (i === 0) {
@@ -455,7 +456,7 @@ function pageContent(lang, i) {
       link('https://www.npmjs.com/org/fundlix', 'npm ↗') + link(latest, isZh ? '版本发布 ↗' : 'Releases ↗') +
       link(tech(lang), c.techSite + ' ↗') + '</div></section>';
     return [
-      welcome(lang, c, inner, parentPrefix(lang, i), repository, link),
+      welcome(lang, c, inner, parentPrefix(lang, i), starLink, link),
       scenarios(lang, inner(2)) + ecosystem(lang, inner, link) + community +
         '<div class="fine" id="limits">' + text(c.limits) + ' ' + link(overviewName, overviewLabel(lang)) + '</div>'
     ];
@@ -550,6 +551,10 @@ function pageContent(lang, i) {
       intro(c, i),
       links +
         browserTrials(lang) +
+        '<p class="actions">' + starLink +
+        text(isZh ? '在仓库页点 Star，以后就能在 GitHub 的 Stars 列表里找到 Fundlix。'
+          : 'Select Star on the repository page to save Fundlix to your GitHub stars.') +
+        '</p>' +
         ivvExample(lang) +
         retirementExample(lang, local(lang, i, isZh ? 'en' : 'zh', i)) +
         section(
@@ -836,6 +841,7 @@ function render(lang, i) {
     '<html lang="' + esc(c.language) + '"><head>',
     '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
     metadata(lang, i),
+    '<script type="module" src="' + p + 'analytics.js"></script>',
     '<link rel="icon" type="image/png" href="' + p + 'assets/xiaoling.png">',
     '<link rel="stylesheet" href="' + p + 'docs.css">',
     '</head><body><a class="skip" href="#content">' + text(c.skip) + '</a>',
