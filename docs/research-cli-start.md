@@ -99,9 +99,48 @@ Maintainer replay (Linux, Node 24.24.0, published `@fundlix/cli@2.0.2`, optional
 
 The list must show exactly one `pdf` and its `originalSha256`. The manifest hash identifies the frozen selection, not the issuer. `run inspect` should show the same `sourceManifestSha256` and `rootUsage.model: 0`; `ready` is not answered. A second PDF is rejected (`PROJECT_SOURCE_LIMIT_PDFS`). Running `work` on this offline project refuses (`CLI_LIVE_WORK_REQUIRED`); attempting to read a report now returns `PROJECT_REPORT_NOT_READY`. / 清单应只列出一份 PDF 和原文件摘要；清单摘要绑定所选文件，不验证发行方身份。检查 Run 上的 `sourceManifestSha256` 一致、模型用量为 0；`ready` 不是已作答。两份 PDF 会被拒绝；演练项目不能 `work`，此时也没有可读报告。
 
-**Real research is a separate decision / 真实研究要另行确认。** Use a new project with the [authorized provider configuration](research-project.md#run-with-an-authorized-real-provider), capability `pdf`, and a fresh manifest imported into that project. Check the exact question and file, provider/model, execution limits and provider pricing before granting the three approvals. The execution limits do not cap a currency amount. Use the documented `run submit` then `run work` route; `run ask` above does not attach files. After publication, `run report` or the loopback `report serve` reads the same Run, without asking the model again. If a request may already have gone out, inspect the original Run; do not create a new ID to retry.
+### Research the selected PDF / 用选定的 PDF 做真实研究
 
-新建获授权的真实项目，启用 `pdf` 并在新项目重建文件清单。确认题目、所选文件、模型和提供方、执行次数及计费后，再显式批准并按文档使用 `run submit`、`run work`。次数不是金额上限；上面的 `run ask` 不带文件。报告发布后，用同一 Run 的 `run report` 或本地 `report serve` 回查，不再发模型。无法确认请求是否已发出时，先查原 Run，不换 ID 重试。扫描件应使用[单页图像流程](selected-pdf-page.md)，不属于本例。
+Stay in the same directory and keep the `cli` function from above. The npm and archive routes use the same commands below; no `src/` checkout is required. Edit `first-pdf/question.txt` to ask your own question, then set `LIVE_CONFIG` to your reviewed [full live configuration](research-project.md#run-with-an-authorized-real-provider), with capability `pdf`. Do not reuse the fixture configuration above. The text-only `fundlix ask` shortcut cannot attach a file. Use your existing authorized credential workflow; never put a key in the configuration or question.
+
+仍在上面的目录，沿用已经定义好的 `cli` 函数，不需要源码。先将 `first-pdf/question.txt` 改为自己的问题，例如“这份报告的管理费率是多少？请给出物理页码”。将 `LIVE_CONFIG` 指向自己已审核并启用 `pdf` 的[真实配置](research-project.md#run-with-an-authorized-real-provider)，不要使用前面的演练配置；继续沿用已有密钥管理方式。
+
+Prepare a new local project without submitting a task or calling a model. These commands reuse the single selected PDF, build its new project's immutable manifest, and show the provider/model, execution limits and original file digest. Inspect the question locally before proceeding. / 以下只做本地准备：新建项目、选定同一份 PDF、核对模型、调用限额、文件摘要和题目，不提交 Run、不调用模型。
+
+```sh
+(
+  set -eu
+  umask 077
+  mkdir first-pdf/live
+  cli project init --project first-pdf/live/project --config "${LIVE_CONFIG:?Set the reviewed live configuration path}"
+  cli source import --project first-pdf/live/project --files first-pdf/files.json > first-pdf/live/import.json
+  manifest=$(node -p 'require("./first-pdf/live/import.json").manifestSha256')
+  cli project inspect --project first-pdf/live/project
+  cli source list --project first-pdf/live/project --manifest "$manifest"
+  cat first-pdf/question.txt
+)
+```
+
+Only if you explicitly approve the configured provider/model, selected material and question, and the execution limits, run the next block. Counts and time limits are not a currency cap: review your provider's pricing first. `run submit` records the approved task and requires a persisted report artifact; `run work` can send its first model request. / 确认模型与提供方、所选文件和题目、执行次数及时长以及实际计费后，才运行下一段。次数不是金额上限。`run submit` 登记授权任务并要求保留报告，`run work` 才可能发出模型请求。
+
+```sh
+(
+  set -eu
+  manifest=$(node -p 'require("./first-pdf/live/import.json").manifestSha256')
+  cli run submit --project first-pdf/live/project --run pdf-first --question first-pdf/question.txt --manifest "$manifest" --report-delivery artifact-required@1 --approve-provider --approve-data --approve-cost
+  cli run work --project first-pdf/live/project --run pdf-first
+)
+```
+
+Use the same Run ID after success or failure, without sending the question again. The following reads its state and published result; the final command opens the saved artifact on loopback only (open the printed `origin` in your browser, then follow the original PDF-page citation). An unready or absent report is not an answer. Stop the reader with Ctrl-C when finished. / 无论成功、超时或结果未知，都先查同一 Run，不换编号重发。最后一条命令在有已发布报告时开启本地只读页面，打开输出中的 `origin`，点引用核对原 PDF 页码；未发布报告时会明确拒绝。看完按 Ctrl-C 关闭读回页面。
+
+```sh
+cli run inspect --project first-pdf/live/project --run pdf-first
+cli run report --project first-pdf/live/project --run pdf-first
+cli report serve --project first-pdf/live/project --run pdf-first --port 0
+```
+
+These are the existing live research commands, not evidence of a completed live PDF answer or a five-minute first-use test. Scans require the separate [selected-page image flow](selected-pdf-page.md). / 这里复用已有真实研究入口，不代表已完成真实 PDF 问答或初访五分钟实测。扫描件使用单独的[单页图像流程](selected-pdf-page.md)。
 
 ### 原答发布后自动交给 Fundlix Eval（可选）
 
