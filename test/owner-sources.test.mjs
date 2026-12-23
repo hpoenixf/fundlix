@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   ownerDataAuthority,
   ownerDataExtensions,
@@ -61,6 +62,68 @@ test('one Run may read multiple observations, with exact-day missingness, no dup
     /BUDGET/
   );
   assert.equal(n, 2);
+});
+test('legacy SOFR descriptor identifies the locked and actually installed SDK', () => {
+  const name = '@fundlix/data';
+  const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages[
+    'node_modules/' + name
+  ];
+  const pkg = JSON.parse(readFileSync('node_modules/' + name + '/package.json', 'utf8'));
+  assert.equal(pkg.version, lock.version);
+  const legacyScope = { ...scope, profile: 'fundlix-public-sofr@1' };
+  const legacy = ownerDataAuthority(legacyScope);
+  const [search] = ownerDataExtensions(legacy, legacyScope);
+  assert.equal(search.execute({ text: '' }).items[0].revision, name + '@' + lock.version);
+});
+test('historical CPI uses the installed SDK to request only the requested year, without a key', async () => {
+  // A synthetic provider transport: GET only contains recent rows, while the
+  // official one-year read-only POST can retrieve an older monthly observation.
+  const calls = [];
+  const result = (year) =>
+    Response.json({
+      status: 'REQUEST_SUCCEEDED',
+      Results: {
+        series: [{ seriesID: 'CUUR0000SA0', data: [{ year, period: 'M01', value: '123.45' }] }]
+      }
+    });
+  const auth = ownerDataAuthority({
+    ...scope,
+    keys: {},
+    fetchImpl: async (url, init) => {
+      calls.push({
+        url: String(url),
+        method: init.method,
+        body: init.body ?? null,
+        auth: new Headers(init.headers).get('authorization')
+      });
+      return result(init.method === 'POST' ? '2010' : '2026');
+    }
+  });
+  const args = { handle: 'bls-cpi-u', on: '2010-01-01' };
+  for (const row of [
+    await ownerDirectRead(auth, scope, args),
+    await ownerDataExtensions(auth, scope)[2].execute(args, { callId: 'call_cpi_history' })
+  ]) {
+    assert.equal(row.status, 'available');
+    assert.equal(row.requestedMonth, '2010-01');
+    assert.equal(row.observedMonth, '2010-01');
+    assert.equal(row.value, '123.45');
+  }
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.url, 'https://api.bls.gov/publicAPI/v1/timeseries/data/');
+    assert.equal(call.method, 'POST');
+    assert.deepEqual(JSON.parse(call.body), {
+      seriesid: ['CUUR0000SA0'],
+      startyear: '2010',
+      endyear: '2010'
+    });
+    assert.equal(call.auth, null);
+  }
+  const wrong = ownerDataAuthority({ ...scope, keys: {}, fetchImpl: async () => result('2026') });
+  const rejected = await ownerDirectRead(wrong, scope, args);
+  assert.equal(rejected.status, 'invalid-response');
+  assert.equal(rejected.value, null);
 });
 test('private feed delivered only through direct view, including IEX isolation and restricted symbol list', async () => {
   let n = 0;
