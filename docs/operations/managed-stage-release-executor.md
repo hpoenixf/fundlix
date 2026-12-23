@@ -55,6 +55,14 @@ FUNDLIX_STAGE_CONFIG="$MANAGED_STAGE_CONFIG" python3 -B scripts/fundlix-stage/st
 
 执行入口不生成临时脚本，不清理真实批次。临时演练只复制冻结题单并使用合成答案，退出即清理自己的临时目录。**不删除**持久 claim、intent/unknown、原 Run、私有原答和评分、任何历史版本证据。
 
+**首个进程错误（只读旁证）**：在新执行器上，已登记的操作员可按冻结回执中的
+`planSha256` 和 `tasksSha256` 定位同一批：将两个十六进制字符串依次拼接（ASCII，无换行），
+取 SHA-256；仅读受管 control 下的 `batch-<该摘要>.process-failed.json`，核对文件里的
+`candidateSha`、`planSha256`、`tasksSha256` 都匹配。它只记录第一次失败的阶段、题序
+（整批评分时为空）、耗时与助手退出码或超时，不存命令、输出或原答。退出非零不等于未发给模型。
+旧批次或中断时可能只有零字节的失败标记；缺少旁证表示原因未知，不补造、不重发。
+此文件不进入 GitHub 回执或资格判定；现有 `inventoryKey` 仍只覆盖原派发清单。
+
 ### 无模型回归
 
 ```sh

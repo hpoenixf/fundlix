@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Version-neutral entrypoint for the existing supervised Stage service. No credentials accepted."""
 import argparse, fcntl, hashlib, json, os, re, secrets, stat, subprocess, sys, time
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,12 +18,18 @@ def private_json(path):
     check(stat.S_ISREG(s.st_mode) and s.st_uid in (0,os.geteuid()) and not s.st_mode & 0o077,"UNSAFE_REGISTRATION")
     return hand.decode(hand.read_regular(path,131072))
 
+# The registered transport can wrap call(); keep its legacy None/timeout contract.
+_measured_child = ContextVar("stage_measured_child", default=None)
+
 def call(argv, timeout, want_json=True):
     # Fixed helpers obtain their own scoped identity from the existing supervisor, never from the event.
     # Do not pass model credentials to the observer/read path. Never log their stdout or stderr.
     try:
         r=subprocess.run(list(map(str,argv)),stdin=subprocess.DEVNULL,stdout=subprocess.PIPE if want_json else subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,timeout=timeout,env={"PATH":os.defpath,"LC_ALL":"C","LANG":"C"},check=False)
+        detail=_measured_child.get()
+        if detail is not None and r.returncode:
+            detail["helperExitCode"]=r.returncode
         if want_json=="prepare":
             if r.returncode==0: return True if not r.stdout else None
             if r.returncode==2 and 0<len(r.stdout)<=256: return hand.decode(r.stdout)
@@ -107,22 +114,39 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
     # A later cold read may recover all original answers, but cannot erase an
     # observed process failure from the same admitted tiered batch.
     fault_path=None
-    def measured(phase,argv,timeout,want_json=True):
+    def measured(phase,argv,timeout,want_json=True,*,ordinal=None):
         start=time.monotonic()
         stamp=lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         at=stamp()
         emit(dict(phase=phase,event="start",time=at,timeoutSeconds=timeout))
+        detail={}
+        token=_measured_child.set(detail)
         try:
             value=execute_child(argv,timeout,want_json)
             succeeded=value is True if want_json=="prepare" else value is not None
             status="ok" if succeeded else "failed"
         except TimeoutError: value=None; status="timeout"
+        finally: _measured_child.reset(token)
+        elapsed=round((time.monotonic()-start)*1000)
         if fault_path is not None and phase in ("ask","cold_read","open_eval") and status != "ok":
             try: fd=os.open(fault_path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
             except FileExistsError: pass
             else:
                 os.close(fd); os.fsync(lockfd)
-        emit(dict(phase=phase,event="end",time=stamp(),startedAt=at,elapsedMs=round((time.monotonic()-start)*1000),result=status))
+                # Only the creator of the original marker can describe this first failure.
+                # Keep the zero-byte marker unchanged for legacy recovery and fail closed.
+                rc=detail.get("helperExitCode") if status!="timeout" else None
+                record=dict(schema="fundlix-stage-first-process-failure@1",candidateSha=binding["sha"],
+                            planSha256=binding["planSha256"],tasksSha256=binding["tasksSha256"],
+                            ordinal=ordinal,phase=phase,kind="timeout" if status=="timeout" else
+                            ("helper-exit" if rc is not None else "unclassified"),elapsedMs=elapsed,helperExitCode=rc)
+                try:
+                    fd=os.open(str(fault_path)+".json",os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+                    with os.fdopen(fd,"wb") as f:
+                        f.write((json.dumps(record,separators=(",",":"))+"\n").encode());f.flush();os.fsync(f.fileno())
+                    os.fsync(lockfd)
+                except OSError: pass  # Auxiliary evidence must not change the original stop/retry policy.
+        emit(dict(phase=phase,event="end",time=stamp(),startedAt=at,elapsedMs=elapsed,result=status))
         return value,status
     slots=("control","inbox","projectPath","installs","evaluators","node","prepare","submit","read")
     for k in slots: cfg[k]=resolve_only(cfg[k])
@@ -252,8 +276,9 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
                     os.path.lexists(batch/t["reportFile"]) for t in tasks):
                 return bound_outcome("waiting","STAGE_PREFLIGHT_EXISTING_BATCH","READ_SAME_RUNS_ONLY")|selection
             return bound_outcome("preflight","STAGE_PREFLIGHT_READ_ONLY_OK","RUN_PROTECTED_STAGE_WORKFLOW")|selection
+        ordinals={task["runId"]:i for i,task in enumerate(tasks,1)}
         def read_only(t):
-            measured("cold_read",[cfg["read"],cli,"research","run","report","--project",proj,"--run",t["runId"],"--eval-batch",batch],cfg["readTimeout"],False)
+            measured("cold_read",[cfg["read"],cli,"research","run","report","--project",proj,"--run",t["runId"],"--eval-batch",batch],cfg["readTimeout"],False,ordinal=ordinals[t["runId"]])
         def progress(phase,code,nxt):
             runtime={}
             if fault_path is not None:
@@ -329,7 +354,7 @@ def dispatch(cfg_path,bundle_path,run=call,emit=lambda x: None,*,preflight_only=
             attempt=secrets.token_hex(32)
             note("intent",rid,attempt)
             x,call_status=measured("ask",[cfg["submit"],cli,"research","run","ask","--project",proj,"--run",rid,"--question",question,"--approve-provider",
-                   "--approve-data","--approve-cost","--eval-batch",batch],cfg["askTimeout"])
+                   "--approve-data","--approve-cost","--eval-batch",batch],cfg["askTimeout"],ordinal=i+1)
             expected=dict(schema="fundlix-stage-submit-local@1",state="never-launched",reason="STAGE_BROKER_REFUSED",
                           candidateSha=sha,runId=rid,attempt=attempt)
             if call_status=="ok" and x==expected:

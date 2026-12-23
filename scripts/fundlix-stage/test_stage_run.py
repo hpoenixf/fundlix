@@ -174,6 +174,80 @@ class Wire(unittest.TestCase):
         self.assertEqual(self.go()["code"],"STAGE_RUNTIME_FAILED")
         self.assertEqual(len(self.asks()),20)
 
+    def test_first_helper_exit_is_private_bound_and_cannot_authorize_a_second_ask(self):
+        self.load_tier(30);self.quality_misses=set()
+        rid=self.tasks[24]["runId"]; transport=self.broker_transport()
+        def child(argv,*rest):
+            a=list(map(str,argv))
+            if "--run" in a and a[a.index("--run")+1]==rid:
+                if "ask" in a:
+                    self.seen.append(a)
+                    # A real local process exits; neither stream is evidence or copied into the receipt.
+                    return app.call([sys.executable,"-c",
+                        "import sys;print('PRIVATE_STDOUT');sys.stderr.write('PRIVATE_STDERR');sys.exit(7)"],2)
+                if "report" in a: return None
+            return transport(argv,*rest)
+        def inventory(result):
+            b=(self.h.control/("inventory-"+result["inventoryKey"]+".json")).read_bytes()
+            self.assertEqual(prior.sha(b),result["inventoryKey"])
+            self.assertNotIn(b"PRIVATE_",b)
+            return json.loads(b)
+        original=app.safe_dispatch(self.config,self.h.bundle_path,child)
+        self.assertEqual((original["code"],original["counts"]["confirmedSent"],original["counts"]["unknown"]),
+                         ("SUBMISSION_UNKNOWN",24,1))
+        inv=inventory(original)
+        self.assertEqual(set(inv),{"schema","candidateSha","planSha256","rows"})
+        binding=self.h.payload["binding"]
+        batch_key=prior.sha((binding["planSha256"]+binding["tasksSha256"]).encode("ascii"))
+        marker=self.h.control/("batch-"+batch_key+".process-failed")
+        evidence=Path(str(marker)+".json")
+        fact=json.loads(evidence.read_bytes())
+        self.assertEqual(set(fact),{"schema","candidateSha","planSha256","tasksSha256",
+                                    "phase","ordinal","kind","helperExitCode","elapsedMs"})
+        self.assertEqual((fact["schema"],fact["candidateSha"],fact["planSha256"],fact["tasksSha256"]),
+                         ("fundlix-stage-first-process-failure@1",binding["sha"],binding["planSha256"],binding["tasksSha256"]))
+        self.assertNotIn(b"PRIVATE_",evidence.read_bytes())
+        self.assertEqual((fact["phase"],fact["ordinal"],fact["kind"],fact["helperExitCode"]),
+                         ("ask",25,"helper-exit",7))
+        self.assertGreaterEqual(fact["elapsedMs"],0)
+        self.assertEqual(marker.read_bytes(),b"")
+        self.assertEqual(evidence.stat().st_mode & 0o777,0o600)
+        self.assertEqual(json.loads(evidence.read_bytes()),fact)
+        for i in range(24): self.h.payload["runs"][i]["state"]="returned"
+        self.h.payload["runs"][24]["state"]="unknown"
+        second=app.safe_dispatch(self.config,self.h.bundle_path,child)
+        self.assertEqual(second["inventoryKey"],original["inventoryKey"])
+        self.assertEqual(json.loads(evidence.read_bytes()),fact)
+        self.assertEqual(len(self.asks()),25)
+        # A legacy marker with no diagnostic must not be backfilled by a subsequent failed report.
+        evidence.unlink()
+        third=app.safe_dispatch(self.config,self.h.bundle_path,child)
+        self.assertEqual(third["inventoryKey"],original["inventoryKey"])
+        self.assertFalse(evidence.exists());self.assertEqual(len(self.asks()),25)
+
+    def test_first_fault_classifies_local_timeouts_and_tolerates_old_clean_receipts(self):
+        self.load_tier(10);self.quality_misses=set();self.fault="ask"
+        def timed(argv,*rest):
+            if "ask" in argv:
+                self.seen.append(list(map(str,argv)))
+                return app.call([sys.executable,"-c","import time;time.sleep(4)"],0.05)
+            return self.invoke(argv,*rest)
+        result=app.safe_dispatch(self.config,self.h.bundle_path,timed)
+        doc=json.loads((self.h.control/("inventory-"+result["inventoryKey"]+".json")).read_bytes())
+        self.assertEqual(set(doc),{"schema","candidateSha","planSha256","rows"})
+        fact=json.loads(next(self.h.control.glob("*.process-failed.json")).read_bytes())
+        self.assertEqual((result["code"],fact["ordinal"],fact["kind"],fact["helperExitCode"]),
+                         ("ASK_TIMEOUT_RESULT_UNKNOWN",1,"timeout",None))
+        self.assertGreaterEqual(fact["elapsedMs"],1)
+
+    def test_clean_tier_keeps_exact_legacy_inventory_without_sidecar(self):
+        self.load_tier(10); clean=self.go()
+        expected=dict(schema="fundlix-stage-dispatch-inventory@1",candidateSha=self.h.payload["binding"]["sha"],
+                      planSha256=self.h.payload["binding"]["planSha256"],
+                      rows=[dict(caseId=t["caseId"],runId=t["runId"],dispatch="sent") for t in self.tasks])
+        self.assertEqual(clean["inventoryKey"],prior.sha(prior.js(expected)+b"\n"))
+        self.assertFalse(list(self.h.control.glob("*.process-failed*")))
+
     def test_preflight_reuses_registered_authority_for_two_versions_without_claim_or_provider(self):
         for version in ("3.36.2","12.14.7"):
             self.variant(version,"same registration, distinct exact UTF-8: 预发")
