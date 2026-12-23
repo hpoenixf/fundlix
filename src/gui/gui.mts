@@ -2457,14 +2457,19 @@ function renderTurn(m: Turn, settleCharts = false) {
               redirect: 'error'
             });
           },
-          async () => {
+          async (unknown) => {
             if (
               selection !== state.selection ||
               state.workspace?.usageScope !== scope ||
               !state.detail?.messages.some((turn) => turn.id === m.id && turn.runId === runId)
             )
               throw Error('GUI_ORIGINAL_RUN_CHANGED');
-            await refresh({ scope, messageId: m.id, runId });
+            return refresh({
+              scope,
+              messageId: m.id,
+              runId,
+              ...(unknown ? { unknownClarification: { questionId, questionHash, responseId } } : {})
+            });
           }
         )
       );
@@ -2761,7 +2766,15 @@ async function retryPausedPoll() {
     controls();
   }
 }
-async function refresh(original?: { scope: string; messageId: string; runId: string }) {
+async function refresh(original?: {
+  scope: string;
+  messageId: string;
+  runId: string;
+  unknownClarification?: Pick<
+    NonNullable<Turn['clarification']>,
+    'questionId' | 'questionHash' | 'responseId'
+  >;
+}) {
   const scope = original?.scope;
   const selected = state.conversation,
     selection = state.selection;
@@ -2813,6 +2826,20 @@ async function refresh(original?: { scope: string; messageId: string; runId: str
       seq < (state.pinnedTurnReads.get(visible) ?? 0)
     )
       return;
+    const pendingReply = original.unknownClarification;
+    if (pendingReply && item.clarification) {
+      const clarification = item.clarification;
+      if (
+        clarification.questionId !== pendingReply.questionId ||
+        clarification.questionHash !== pendingReply.questionHash ||
+        clarification.responseId !== pendingReply.responseId
+      )
+        throw Error('GUI_ORIGINAL_RUN_CHANGED');
+      // A delayed original write may still arrive. If the read shows no
+      // receipt yet, do not rerender away the owner's submitted text.
+      if (clarification.state === 'waiting' && clarification.answer === undefined)
+        return 'still-waiting' as const;
+    }
     state.pinnedTurnReads.set(item, seq);
     current.messages = current.messages.map((turn) => (turn.id === item.id ? item : turn));
     render();

@@ -3,7 +3,7 @@ import type { Clarification } from '../gui-host/owner-clarification.mts';
 export function clarificationPanel(
   original: Clarification,
   submit: (text: string) => Promise<Response>,
-  reload: () => Promise<void>
+  reload: (unknown: boolean) => Promise<'still-waiting' | void>
 ) {
   const panel = document.createElement('section');
   panel.className = 'research-context';
@@ -50,26 +50,42 @@ export function clarificationPanel(
     ' 前提交。将继续原研究，可能产生模型费用。';
   const status = line(hint, true);
   status.setAttribute('role', 'status');
-  let confirmed = false;
-  async function refreshConfirmed() {
+  let readback: 'confirmed' | 'unknown' | undefined;
+  function enableReadback() {
+    button.textContent = readback === 'confirmed' ? '刷新原任务状态' : '核对原任务状态';
+    button.hidden = false;
+    button.disabled = false;
+  }
+  async function refreshOriginal() {
+    const confirmed = readback === 'confirmed';
     button.disabled = true;
     button.hidden = true;
-    status.textContent = '已收到补充。';
+    status.textContent = confirmed ? '已收到补充。' : '正在核对原任务状态，不会重新提交…';
     try {
-      await reload();
+      const result = await reload(!confirmed);
+      if (!panel.isConnected || confirmed) return;
+      // If the original is still waiting, retain the submitted text and the
+      // unknown outcome. A read is not permission to send the reply again.
+      status.textContent =
+        result === 'still-waiting'
+          ? '原任务仍在等待补充，尚未确认本次提交。输入已保留。'
+          : '请查看原任务的最新记录，提交结果仍待核对。';
+      enableReadback();
     } catch (error) {
       if (!panel.isConnected) return;
       if (
         error instanceof Error &&
         ['GUI_ORIGINAL_RUN_CHANGED', 'OWNER_TIMELINE_WORKSPACE_CHANGED'].includes(error.message)
       ) {
-        status.textContent = '已收到补充。账号或原任务已变化，未刷新。';
+        status.textContent = confirmed
+          ? '已收到补充。账号或原任务已变化，未刷新。'
+          : '提交结果仍未知。账号或原任务已变化，未刷新。';
         return;
       }
-      status.textContent = '已收到补充，但任务状态暂未刷新。无需再次提交。';
-      button.textContent = '刷新原任务状态';
-      button.hidden = false;
-      button.disabled = false;
+      status.textContent = confirmed
+        ? '已收到补充，但任务状态暂未刷新。无需再次提交。'
+        : '暂时无法核对原任务，提交结果仍未知。输入已保留。';
+      enableReadback();
     }
   }
   input.addEventListener('input', () => {
@@ -80,31 +96,37 @@ export function clarificationPanel(
   });
   button.addEventListener('click', async () => {
     if (button.disabled || !panel.isConnected) return;
-    if (confirmed) return refreshConfirmed();
+    if (readback) return refreshOriginal();
     button.disabled = true;
     input.readOnly = true;
     status.textContent = '正在提交给原任务…';
     try {
       const response = await submit(input.value);
       if (!response.ok) {
+        if ([401, 403, 404, 412].includes(response.status)) {
+          status.textContent = '账号或任务已变化，请重新打开原任务。';
+          return;
+        }
+        readback = 'unknown';
         status.textContent =
           response.status === 409
-            ? '补充已收到或任务状态已变化，请重新打开原任务查看。'
-            : [401, 404, 412].includes(response.status)
-              ? '账号或任务已变化，请重新打开原任务。'
-              : '提交未确认，请先重新打开原任务查看。';
+            ? '任务状态可能已变化，请先核对原任务。'
+            : '提交未确认，请先核对原任务。';
+        enableReadback();
         return;
       }
       const saved = await response.json();
       if (saved?.text !== input.value || !Number.isSafeInteger(saved.receivedAt))
         throw Error('INVALID_RECEIPT');
-      confirmed = true;
+      readback = 'confirmed';
     } catch {
       // Do not replay the write on an unknown result.
-      status.textContent = '未能读回结果，请重新打开原任务确认。';
+      readback = 'unknown';
+      status.textContent = '未能读回结果，请先核对原任务。';
+      enableReadback();
       return;
     }
-    await refreshConfirmed();
+    await refreshOriginal();
   });
   return panel;
 }
