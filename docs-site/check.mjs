@@ -238,6 +238,12 @@ for (const prefix of ['', zh]) {
   const firstProductAction = productHtml.match(/<main[^>]*>[\s\S]*?class="actions"><a href="([^"]+)"/)?.[1];
   assert.equal(firstProductAction, '#fee-source', productPage + ' starts with an in-page fee source');
   for (const id of ['fee-source', 'synthetic-report', 'report-receipt']) assert.ok(productHtml.includes('id="' + id + '"'));
+  // A direct receipt link remains visible on reload. Do not hide it in details.
+  const receiptBlock = productHtml.match(/<div id="report-receipt"><h3>[^<]+<\/h3><p>[^<]+<\/p><dl>[\s\S]+?<\/dl><p>[\s\S]+?<\/p><\/div>/)?.[0];
+  assert.ok(receiptBlock && receiptBlock.includes('orion-revenue-growth'), productPage + ' has a visible receipt');
+  assert.doesNotMatch(receiptBlock, /<details|\shidden(?:=|\s|>)/);
+  assert.ok(hasLink(productHtml, productPage, base + productPage + '#report-receipt'));
+  assert.ok(hasLink(productHtml, productPage, base + (prefix ? '' : zh) + 'product/#report-receipt'));
   assert.doesNotMatch(productHtml, /<img[^>]+fundlix-report-readback\.gif/);
   assert.ok(!productHtml.includes('#ivv-disclosure'), productPage + ' does not send first-time readers to IVV');
   assert.ok(hasLink(productHtml, productPage, csi300Fees.source));

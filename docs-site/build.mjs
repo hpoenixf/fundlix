@@ -482,8 +482,11 @@ function productReadback(lang, inner) {
       [t('Period', '期间'), t('As reported', '原表金额'), t('In USD millions', '统一为百万美元')],
       r.rows.map(row => [row.period, row.raw + ' ' + (sourceUnits[row.reportedUnit] ?? row.reportedUnit),
         format.format(row.normalizedValue)])) +
-    '<ul>' + rows + '</ul><details id="report-receipt"><summary>' +
-    text(t('Open the calculation and file receipt', '展开本次计算与文件清单摘录')) + '</summary>' +
+    '<ul>' + rows + '</ul><p>' +
+    link('#report-receipt', t('Direct link to this receipt', '直达本次回执')) + ' · ' +
+    link(local(lang, 1, zh ? 'en' : 'zh', 1) + '#report-receipt',
+      t('简体中文 · 同一回执', 'English · same receipt')) + '</p><div id="report-receipt"><h3>' +
+    text(t('Calculation and file receipt', '本次计算与文件清单摘录')) + '</h3>' +
     para(t('One offline run over synthetic PDFs. The receipt pairs the two data rows with this calculation. It is not a model conversation and is unrelated to the ETF filing above.',
       '这是同一次离线运行留下的计算记录，两个原始数据行对应下方同一个计算。它不属于上面的基金披露，也不是模型对话。')) +
     '<dl><dt>' + text(t('Calculation', '计算项')) + '</dt><dd>' + text(r.calculationId) + '</dd><dt>' + text(t('Report digest', '报告摘要')) +
@@ -491,7 +494,7 @@ function productReadback(lang, inner) {
     '</dt><dd><code class="filing-digest">' + text(r.manifestSha256) + '</code></dd></dl><p>' +
     link(guide('docs-site/report-example.json'), t('Inspect the same-run source and calculation IDs ↗', '查看同次运行的来源和计算编号 ↗')) +
     ' · ' + link(guide(zh ? 'docs/financial-report.md' : 'docs/financial-report.en.md'), t('Reproduce the report', '复现这份合成报告')) +
-    '</p></details><p>' + link(guide('docs/assets/fundlix-report-readback.gif'), t('Optional: open the workbench animation ↗', '可选：另开工作台演示动画 ↗')) +
+    '</p></div><p>' + link(guide('docs/assets/fundlix-report-readback.gif'), t('Optional: open the workbench animation ↗', '可选：另开工作台演示动画 ↗')) +
     '</p><p>' + link(inner(2) + '#retirement-two-years', t('Explore a retirement-budget example →', '再试一道退休资金题 →')) + '</p>', 'synthetic-report');
   return [hero, filing + calc];
 }
