@@ -336,11 +336,12 @@ test('uncertain POST is checked without a blind retry; a failed or unreadable up
   assert.equal(await recovered.pr(), 'already-replied')
   assert.equal(recovered.prPosts().length, 1)
   const unknown = fixture({ unknownWrite: true })
-  await assert.rejects(unknown.pr(), /outcome unknown; no automatic retry/u)
+  assert.equal(await unknown.pr(), 'reply-unknown')
+  assert.match(unknown.notes[0], /outcome unknown; no automatic retry/u)
   assert.equal(unknown.prPosts().length, 1)
 })
 
-test('single failed acknowledgement reports only whitelisted POST and reconciliation evidence', async () => {
+test('a failed optional acknowledgement reports only whitelisted evidence and does not fail the run', async () => {
   const http = (status, id = 'BEEF:CAFE:1234', headers = {}) => () => lifecycleResponse(new Response(
     'private body is never logged', { status, headers: { 'x-github-request-id': id, ...headers } }))
   const interrupted = () => { throw new DOMException('sensitive request details', 'TimeoutError') }
@@ -355,13 +356,37 @@ test('single failed acknowledgement reports only whitelisted POST and reconcilia
   ]) {
     let reconciliations = 0
     const f = fixture({ diagnosticWrite: write, diagnosticRead: () => { reconciliations++; return read() } })
-    await assert.rejects(f.pr(), { message: 'GitHub contributor reply ' + outcome })
+    assert.equal(await f.pr(), outcome.startsWith('rejected') ? 'reply-rejected' : 'reply-unknown')
+    assert.deepEqual(f.notes, ['GitHub contributor reply ' + outcome])
     assert.equal(f.prPosts().length, 1)
     assert.equal(reconciliations, 1)
   }
   const answered = fixture({diagnosticWrite: interrupted, diagnosticRead: () => [steward('Answered after we attempted')]})
   assert.equal(await answered.pr(), 'already-replied')
   assert.equal(answered.prPosts().length, 1)
+})
+
+test('a rejected optional claim courtesy reply leaves the maintainer review label intact', async () => {
+  const forbidden = () => lifecycleResponse(new Response('do not print body', { status: 403 }))
+  const f = fixture({ timeline: [{ event: 'connected' }], diagnosticWrite: forbidden })
+  assert.equal(await f.claim(), 'reply-rejected')
+  assert.deepEqual(f.writes.map(([path]) => path), [
+    root + '/issues/17/labels', root + '/issues/17/comments'
+  ])
+  assert.ok(f.liveIssue.labels.some(label => label.name === 'claim: review'))
+  assert.deepEqual(f.liveIssue.assignees, [])
+  assert.match(f.notes.at(-1), /reply rejected; no automatic retry; POST: HTTP 403; readback: marker-absent/u)
+})
+
+test('rejection of the authoritative approval comment is not a courtesy reply outcome', async () => {
+  const f = fixture({
+    diagnosticWrite: () => lifecycleResponse(new Response('forbidden', { status: 403 })),
+    issue: { body: 'Starter first-time priority', labels: [{ name: 'good first issue' }, { name: 'first-time-priority' }] }
+  })
+  await assert.rejects(f.claim(), { message: 'HTTP 403' })
+  assert.deepEqual(f.liveIssue.assignees, [{ login: alice.login }])
+  assert.equal(f.claimPosts().length, 1)
+  assert.ok(!f.notes.some(note => note.includes('Assigned and replied.')))
 })
 
 test('fork metadata can only resolve one exact current PR, even when the run association is empty', async () => {

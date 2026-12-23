@@ -1,0 +1,10 @@
+{
+  "schemaVersion": "deposit-maturity@1",
+  "currency": "CNY",
+  "openingCashCents": 20000,
+  "deposits": [{ "id": "term-1", "maturityDate": "2027-01-15", "proceedsCents": 30000 }],
+  "bills": [
+    { "id": "bill-rent", "dueDate": "2027-01-10", "amountCents": 30000 },
+    { "id": "bill-utility", "dueDate": "2027-01-20", "amountCents": 5000 }
+  ]
+}
