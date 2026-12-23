@@ -18,6 +18,7 @@ const list = element('saved-items');
 const listStatus = element('saved-list-status');
 const title = element('saved-title');
 const detailStatus = element('saved-detail-status');
+const retryDetail = element('saved-detail-retry') as HTMLButtonElement;
 const report = element('saved-report');
 const citations = element('saved-citations');
 const integrity = element('saved-integrity');
@@ -34,9 +35,12 @@ let listRead = 0;
 let detailRead = 0;
 let query = '';
 const currentRef = () => location.hash.slice(1);
+const networkReadFailed = Symbol('network read failed');
 
 async function get<T>(url: string): Promise<T> {
-  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => {
+    throw networkReadFailed;
+  });
   if (!response.ok) throw response.status;
   return (await response.json()) as T;
 }
@@ -91,6 +95,8 @@ async function loadDetail(focus = false) {
   const reading = ++detailRead;
   const reference = currentRef();
   markSelection();
+  retryDetail.hidden = true;
+  retryDetail.onclick = null;
   report.replaceChildren();
   jump.hidden = report.hidden = citations.hidden = integrity.hidden = true;
   title.textContent = '原报告';
@@ -101,7 +107,7 @@ async function loadDetail(focus = false) {
   detailStatus.textContent = '正在核对原报告…';
   try {
     const result = await get<Detail>(prefix + '/' + reference);
-    if (reading !== detailRead) return;
+    if (reading !== detailRead || reference !== currentRef()) return;
     title.textContent = result.title;
     report.append(renderMarkdown(document, result.report.text));
     report.hidden = false;
@@ -125,7 +131,16 @@ async function loadDetail(focus = false) {
     integrity.hidden = false;
     if (focus) title.focus();
   } catch (status) {
-    if (reading !== detailRead) return;
+    if (reading !== detailRead || reference !== currentRef()) return;
+    if (status === 503 || status === networkReadFailed) {
+      detailStatus.textContent = '暂时读不到原报告。可以重新读取，不会重新研究。';
+      retryDetail.hidden = false;
+      retryDetail.onclick = () => {
+        if (!retryDetail.hidden && reading === detailRead && reference === currentRef())
+          void loadDetail(true);
+      };
+      return;
+    }
     detailStatus.textContent =
       status === 401
         ? '请返回工作台登录后查看。'
