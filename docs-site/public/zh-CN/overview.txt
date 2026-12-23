@@ -34,6 +34,7 @@ npx @fundlix/suite@0.5.1 demo
 - incident · 哪些工单还没解决？
 - recovery · 报告能再发一次吗？
 https://github.com/hpoenixf/agent-engineering-suite
+Fundlix DevOps: https://hpoenixf.com/fundlix/zh-CN/#devops
 
 首页: https://hpoenixf.com/fundlix/zh-CN/
 Fundlix Agent: https://hpoenixf.com/fundlix/zh-CN/product/

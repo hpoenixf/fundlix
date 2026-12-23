@@ -7,6 +7,7 @@ This directory owns the bilingual product introduction, trial and operator paths
 - Both languages: home, product, trial, Data, Eval, Suite, roadmap and selected reading.
 - Data: /fundlix/data/ and /fundlix/zh-CN/data/. Pin the public Data and Eval commands to versions verified in clean registry installations. The home and product pages link all four projects under #ecosystem.
 - Eval: /fundlix/eval/ and /fundlix/zh-CN/eval/. Suite: /fundlix/suite/ and /fundlix/zh-CN/suite/, with a developer entry under product/#developer-suite.
+- Fundlix DevOps: the Developers menu links to the home section at /fundlix/#devops or /fundlix/zh-CN/#devops. It points to the public rollback demo and host guide, not a live deployment.
 
 ## Edit, check and preview
 

@@ -41,7 +41,7 @@ for (const [lang, prefix] of [['en', ''], ['zh', zh]]) {
   assert.ok(indexTargets.includes(base + prefix + 'overview.txt'));
   assert.match(docs.get(prefix), /href="(?:\.\.\/)?llms\.txt"/, 'homepage links to index');
 }
-for (const target of ['fundlix', 'fundlix-data', 'fundlix-eval', 'agent-engineering-suite', 'fundlix/blob/main/LICENSE'])
+for (const target of ['fundlix', 'fundlix-data', 'fundlix-eval', 'agent-engineering-suite', 'fundlix-devops', 'fundlix/blob/main/LICENSE'])
   assert.ok(indexTargets.includes('https://github.com/hpoenixf/' + target), 'index source: ' + target);
 assert.ok(indexTargets.some(u => u.startsWith('https://hpoenixf.com/fundlix-article/en/articles/')));
 assert.ok(indexTargets.some(u => u.startsWith('https://hpoenixf.com/fundlix-article/articles/')));
@@ -127,7 +127,8 @@ for (const [page, html] of docs) {
     );
     return destination;
   });
-  const expectedTabs = navOrder.map((index) => base + (chinese ? zh : '') + slugs[index]);
+  const home = base + (chinese ? zh : '');
+  const expectedTabs = navOrder.flatMap(index => index === 6 ? [home + slugs[index], home + '#devops'] : [home + slugs[index]]);
   assert.deepEqual(tabs, expectedTabs, label + ' product destinations and order');
   assert.ok(html.includes('<link rel="canonical" href="' + label + '">'), label);
   assert.ok(html.includes('hreflang="en" href="' + base + route + '"'), label);
@@ -137,6 +138,11 @@ for (const [page, html] of docs) {
   assert.ok(html.includes('property="og:image" content="' + base + 'assets/xiaoling.png"'), label);
   assert.ok(!html.includes('noindex'), label);
   if (route === '') {
+    const devops = html.match(/<section class="section" id="devops">([\s\S]*?)<\/section>/)?.[1];
+    assert.ok(devops?.includes('<h2>Fundlix DevOps</h2>'), label + ' DevOps section');
+    for (const anchor of ['optional-try-the-local-example', 'connect-an-authorized-host'])
+      assert.ok(devops.includes('href="https://github.com/hpoenixf/fundlix-devops#' + anchor + '"'), label + ' DevOps guide: ' + anchor);
+    assert.ok(devops.includes(chinese ? '不会部署到真实服务器' : 'does not deploy to a live server'), label + ' distinguishes the local demo');
     const picker = html.split('<section class="open-tools" id="ecosystem">')[1]?.split('</section>')[0] ?? '';
     for (const pkg of ['cli', 'data', 'eval', 'suite'])
       assert.equal(picker.split('<code>@fundlix/' + pkg + '</code>').length - 1, 1, label + ' package picker: ' + pkg);
