@@ -48,6 +48,34 @@ test('counts physical attempts once, charges only uncached input at full price, 
     assert.equal(inspect({ ...first, ...change }).unknown, 1);
   }
 });
+test('fractional per-token prices round once per physical estimate and never replace a bill', () => {
+  const row = syntheticAttempt();
+  const inspect = () => taskCosts({ runId: 'rates', attempts: [row] }).rows[0].charge;
+  row.rates = { currency: 'USD', version: 'test', regularInput: 8, cachedInput: 0.4, output: 40 };
+  // Synthetic 100 input (25 cached) and 20 output, not a provider bill.
+  assert.deepEqual(inspect(), {
+    source: 'estimated',
+    version: 'test',
+    micros: 1410,
+    currency: 'USD'
+  });
+  row.rates = { ...row.rates, regularInput: 0.001, cachedInput: 0.001, output: 0.001 };
+  assert.equal(inspect().micros, 1); // 0.075 + 0.025 + 0.020 rounds once, not three times.
+  row.rates.output = 1.001;
+  assert.equal(inspect().micros, 21); // exact decimal arithmetic, 20.12 microdollars.
+  row.outcome = 'unknown';
+  assert.equal(inspect().source, 'unknown');
+  row.invoice = { currency: 'USD', micros: 3 };
+  assert.deepEqual(inspect(), { source: 'billed', ...row.invoice });
+  row.invoice = null;
+  row.outcome = 'completed';
+  for (const price of [-0.001, 0.0001, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    row.rates.output = price;
+    assert.throws(inspect);
+  }
+  row.rates.output = Number.MAX_SAFE_INTEGER;
+  assert.throws(inspect, /COST_RANGE/);
+});
 test('native usage stays bound to original ordinal, without copying provider keys, raw prompts or receipts', () => {
   const d = ticketDiagnostic({
     state: 'completed',

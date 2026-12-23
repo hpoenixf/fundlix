@@ -18,7 +18,7 @@ node src/evaluation/task-cost-cli.mts run < "$PRIVATE_RUN"
 node src/evaluation/task-cost-cli.mts compare < "$PRIVATE_COMPARISON"
 ```
 
-输入格式见 [合成数据](../test/fixtures/task-cost-trial.mjs)。单次运行提供 runId 与 attempts。宿主按原 Run 和物理请求序号关联 CLI usageDiagnostics，或使用 ticketDiagnostic 提取已完成的 Admission 用量。另行提供任务、提供方和模型别名、耗时、是否重试或回退、缓存计数、单次账单或价目。不得传入原答、密钥或个人标识。缺失字段用 null。缓存命中是输入的子集，计费公式为普通输入单价乘未命中数，加缓存单价乘命中数，再加输出费用。价目单位为每 Token 百万分之一货币单位。实付优先。未知费用单列，各币种分开汇总。相同序号的相同记录只计一次，内容冲突直接拒绝。
+输入格式见 [合成数据](../test/fixtures/task-cost-trial.mjs)。单次运行提供 runId 与 attempts。宿主按原 Run 和物理请求序号关联 CLI usageDiagnostics，或使用 ticketDiagnostic 提取已完成的 Admission 用量。另行提供任务、提供方和模型别名、耗时、是否重试或回退、缓存计数、单次账单或价目。不得传入原答、密钥或个人标识。缺失字段用 null。缓存命中是输入的子集，计费公式为普通输入单价乘未命中数，加缓存单价乘命中数，再加输出费用。价目单位为每 Token 百万分之一货币单位，最多三位小数。例如缓存输入每百万 Token 0.40 美元，填 0.4，不填 0 或 1。三类费用先精确相加，再按每次物理请求向上取整至整微单位，仅用于估算；实付不取整重算。实付优先。未知费用单列，各币种分开汇总。相同序号的相同记录只计一次，内容冲突直接拒绝。
 
 对照须使用同一已核验计划的 candidateSha 和 cases，两组各十条独立 Run。上游负责验证原始账单、归属、题目、原答和质量判定。这里检查候选提交、顺序、题目摘要、评分规则摘要、请求分母及币种。elapsedMs 是单题端到端耗时，不能用并发请求的耗时总和替代。缺项或混币时不判断 20% 目标。账单达标还要求两组均有完整实付记录及逐题关键约束和证据通过。工具不会据此启用任何模型。
 

@@ -24,12 +24,22 @@ export function ticketDiagnostic(ticket: UsageTicket) {
     normalized: receipt
   });
 }
+// Quoted in micros/token; accept exact decimals down to nanos, never silently truncate a rate.
+const rate = z
+  .number()
+  .nonnegative()
+  .max(Number.MAX_SAFE_INTEGER)
+  .refine((n) => /^\d+(?:\.\d{1,3})?$/.test(String(n)));
+function nanosPerToken(value: number) {
+  const [whole, fraction = ''] = String(value).split('.');
+  return BigInt(whole + fraction.padEnd(3, '0'));
+}
 const price = z.strictObject({
   version: label,
   currency,
-  regularInput: count,
-  cachedInput: count,
-  output: count
+  regularInput: rate,
+  cachedInput: rate,
+  output: rate
 });
 const attempt = z.strictObject({
   ordinal: count.positive(),
@@ -65,11 +75,11 @@ function priceOf(row: Attempt) {
     row.outcome === 'timeout'
   )
     return { source: 'unknown' as const, micros: null, currency: null };
-  const micros = safe(
-    BigInt(input - cached) * BigInt(rates.regularInput) +
-      BigInt(cached) * BigInt(rates.cachedInput) +
-      BigInt(output) * BigInt(rates.output)
-  );
+  const nanos =
+    BigInt(input - cached) * nanosPerToken(rates.regularInput) +
+    BigInt(cached) * nanosPerToken(rates.cachedInput) +
+    BigInt(output) * nanosPerToken(rates.output);
+  const micros = safe((nanos + 999n) / 1000n);
   return { source: 'estimated' as const, version: rates.version, micros, currency: rates.currency };
 }
 const run = z.strictObject({ runId: label, attempts: attempt.array().min(1).max(256) });
