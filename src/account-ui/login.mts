@@ -34,6 +34,7 @@ async function refresh() {
     throw new LoginNotice(statusUnknown);
   form.hidden = value.authenticated;
   scope.hidden = !value.authenticated;
+  return value.authenticated;
 }
 async function submit(path: string, body: object) {
   const response = await fetch(path, {
@@ -61,9 +62,10 @@ form.addEventListener('submit', async (event) => {
   status.textContent = '';
   try {
     await submit('/api/auth/sign-in/email', { email: email.value, password: password.value });
-    await refresh();
-    if (!scope.hidden && stillAtAction(login, password))
-      scope.querySelector<HTMLAnchorElement>('a')?.focus();
+    if (!(await refresh())) throw new LoginNotice(statusUnknown);
+    // Only this explicit sign-in enters the workspace. Opening the account page
+    // with a current session still lets the owner manage it or sign out.
+    window.location.replace('/');
   } catch (error) {
     status.textContent = message(error);
     if (error instanceof LoginNotice && error.checkCredentials && stillAtAction(login, password))

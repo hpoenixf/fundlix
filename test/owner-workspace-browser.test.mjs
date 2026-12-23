@@ -185,10 +185,8 @@ test(
       }
       await page.type('#password', app.signIn.password);
       await page.click('#login button');
-      await page.waitForSelector('#session a', { visible: true });
-      assert.ok(await page.$eval('#session a', (node) => node === document.activeElement));
-      await page.click('#session a');
       await page.waitForSelector('#owner-memory-link:not([hidden])');
+      assert.equal(page.url(), app.origin + '/');
       await viewportFits('workspace at ' + width);
       const nav = await page.evaluate(() => {
         const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
