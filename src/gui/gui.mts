@@ -333,9 +333,13 @@ async function api<T = unknown>(
         },
         body: JSON.stringify(body)
       }
-    : {};
+    : scope
+      ? { headers: { 'x-owner-timeline-workspace': scope }, redirect: 'error', cache: 'no-store' }
+      : {};
   if (timeoutMs) options.signal = AbortSignal.timeout(timeoutMs);
   const result = await workspaceFetch(path, options);
+  if (!post && scope && [401, 403, 404, 412].includes(result.status))
+    throw Error('GUI_ORIGINAL_RUN_CHANGED');
   const data = await result.json();
   if (!result.ok) throw Error(data.error ?? 'HTTP_' + result.status);
   return data;
@@ -2447,7 +2451,13 @@ function renderTurn(m: Turn, settleCharts = false) {
             });
           },
           async () => {
-            if (selection === state.selection) await refresh();
+            if (
+              selection !== state.selection ||
+              state.workspace?.usageScope !== scope ||
+              !state.detail?.messages.some((turn) => turn.id === m.id && turn.runId === m.runId)
+            )
+              throw Error('GUI_ORIGINAL_RUN_CHANGED');
+            await refresh({ scope, messageId: m.id, runId: m.runId });
           }
         )
       );
@@ -2744,12 +2754,16 @@ async function retryPausedPoll() {
     controls();
   }
 }
-async function refresh() {
+async function refresh(original?: { scope: string; messageId: string; runId?: string }) {
+  const scope = original?.scope;
   const selected = state.conversation,
     selection = state.selection;
   if (!selected) return;
   const seq = ++state.refreshSequence;
-  const stale = () => state.selection !== selection || seq < state.appliedRefresh;
+  const stale = () =>
+    state.selection !== selection ||
+    seq < state.appliedRefresh ||
+    (scope !== undefined && state.workspace?.usageScope !== scope);
   let detail;
   const paged = activeWorkspace().turnPagination === true;
   const pageQuery = paged
@@ -2759,13 +2773,19 @@ async function refresh() {
     detail = await api<Conversation>(
       '/api/conversations/' + selected + pageQuery,
       undefined,
-      15000
+      15000,
+      scope
     );
   } catch (error) {
     if (!stale()) throw error;
     return;
   }
   if (stale()) return;
+  if (
+    original &&
+    !detail.messages.some((turn) => turn.id === original.messageId && turn.runId === original.runId)
+  )
+    throw Error('GUI_ORIGINAL_RUN_CHANGED');
   state.appliedRefresh = seq;
   state.pollRecovery = 'idle';
   // Whichever read wins for this selection also settles its loading UI.
