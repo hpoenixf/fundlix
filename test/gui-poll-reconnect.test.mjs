@@ -156,6 +156,7 @@ test('a scoped clarification read verifies its expanded older turn without repla
     selection: 1,
     refreshSequence: 0,
     appliedRefresh: 0,
+    pinnedTurnReads: new WeakMap(),
     workspace: { usageScope: 'owner-a', turnPagination: true },
     detail: { id: 'c', messages: [...turns] }
   };
@@ -287,3 +288,124 @@ test(
     ]);
   }
 );
+test('a full reconnect and the original-turn read settle independently in both orders', async () => {
+  for (const mode of [
+    'pinned-first',
+    'full-first',
+    'full-fails',
+    'run-changed',
+    'left',
+    'older-page',
+    'newer-full'
+  ]) {
+    const row = { id: 'turn', runId: 'original', status: 'active' };
+    const pinnedRow = { ...row, status: 'confirmed' };
+    const other = { id: 'other', runId: 'other', status: 'completed' };
+    const state = {
+      workspace: { usageScope: 'owner', turnPagination: true, conversations: [] },
+      conversation: 'chat',
+      selection: 1,
+      pollRecovery: 'paused',
+      failures: 3,
+      refreshSequence: 0,
+      appliedRefresh: 0,
+      pinnedTurnReads: new WeakMap(),
+      detail: { id: 'chat', messages: [row] },
+      stopping: new Map(),
+      progress: new Map()
+    };
+    const requests = [];
+    const context = {
+      state,
+      turnHistory: {},
+      activeWorkspace: () => state.workspace,
+      controls() {},
+      render() {},
+      clearTimeout() {},
+      setTimeout() {
+        assert.fail('these turns do not need another poll');
+      },
+      api(path, body) {
+        assert.equal(body, undefined);
+        return new Promise((resolve, reject) => requests.push({ path, resolve, reject }));
+      }
+    };
+    runInNewContext(
+      gui.slice(
+        gui.indexOf('function scheduleRefresh()'),
+        gui.indexOf('function conversationHash(')
+      ),
+      context
+    );
+    const original = { scope: 'owner', messageId: 'turn', runId: 'original' };
+    const olderPage = mode === 'older-page';
+    const pinnedStarts = olderPage || mode === 'newer-full';
+    const pending = pinnedStarts ? context.refresh(original) : context.retryPausedPoll();
+    const second = pinnedStarts ? context.retryPausedPoll() : context.refresh(original);
+    await context.retryPausedPoll();
+    assert.equal(requests.length, 2, 'online/manual reconnect must coalesce');
+    const partial = requests.find((r) => r.path.endsWith('through=turn'));
+    const full = requests.find((r) => !r.path.includes('through='));
+    const pinned = pinnedStarts ? pending : second;
+    const reconnect = pinnedStarts ? second : pending;
+    const answer = (request, messages) => request.resolve({ id: 'chat', messages });
+    if (mode === 'pinned-first' || mode === 'full-fails') {
+      answer(partial, [pinnedRow]);
+      await pinned;
+      assert.equal(state.pollRecovery, 'retrying');
+      assert.equal(state.failures, 3);
+      if (mode === 'full-fails') {
+        full.reject(Error('full read offline'));
+        await reconnect;
+        assert.equal(state.pollRecovery, 'paused');
+        continue;
+      }
+      answer(full, [{ ...row }, other]);
+      await reconnect;
+    } else {
+      const fullRow = mode === 'run-changed' ? { ...row, runId: 'different' } : { ...row };
+      answer(full, olderPage ? [other] : [fullRow, other]);
+      await reconnect;
+      if (mode === 'left') {
+        state.selection++;
+        state.workspace.usageScope = 'another-owner';
+      }
+      answer(partial, [pinnedRow]);
+      if (mode === 'run-changed' || mode === 'left') {
+        await assert.rejects(pinned, /GUI_ORIGINAL_RUN_CHANGED/);
+        assert.equal(state.detail.messages[0], fullRow);
+        continue;
+      }
+      await pinned;
+      if (mode === 'newer-full') {
+        assert.equal(
+          state.detail.messages[0],
+          fullRow,
+          'an older scoped answer cannot replace a newer full read of the same row'
+        );
+        assert.equal(state.pollRecovery, 'idle');
+        continue;
+      }
+    }
+    assert.equal(state.pollRecovery, 'idle', mode);
+    assert.equal(state.failures, 0, mode);
+    assert.equal(
+      state.detail.messages.find((m) => m.id === 'turn'),
+      pinnedRow,
+      mode
+    );
+    assert.equal(
+      state.detail.messages.find((m) => m.id === 'other'),
+      other
+    );
+    const latest = context.refresh();
+    const final = { ...row, status: 'completed' };
+    answer(requests.at(-1), [final, other]);
+    await latest;
+    assert.equal(
+      state.detail.messages[0],
+      final,
+      'a future full read must not be pinned to an old row'
+    );
+  }
+});

@@ -134,6 +134,7 @@ type PageState = {
   selection: number;
   refreshSequence: number;
   appliedRefresh: number;
+  pinnedTurnReads: WeakMap<Turn, number>;
   progress: Map<string, ProgressEntry>;
   stopping: Map<
     string,
@@ -267,6 +268,7 @@ const state: PageState = {
   selection: 0,
   refreshSequence: 0,
   appliedRefresh: 0,
+  pinnedTurnReads: new WeakMap(),
   progress: new Map(),
   stopping: new Map()
 };
@@ -2763,10 +2765,14 @@ async function refresh(original?: { scope: string; messageId: string; runId: str
     throw Error('GUI_ORIGINAL_RUN_CHANGED');
   if (!selected) return;
   const seq = ++state.refreshSequence;
-  const stale = () =>
-    state.selection !== selection ||
-    seq < state.appliedRefresh ||
-    (scope !== undefined && state.workspace?.usageScope !== scope);
+  const atStart = original && state.detail?.messages.find((turn) => turn.id === original.messageId);
+  const stale = () => {
+    const left =
+      state.selection !== selection ||
+      (scope !== undefined && state.workspace?.usageScope !== scope);
+    if (original && left) throw Error('GUI_ORIGINAL_RUN_CHANGED');
+    return left || (!original && seq < state.appliedRefresh);
+  };
   let detail;
   const paged = activeWorkspace().turnPagination === true;
   const through = paged ? (original?.messageId ?? turnHistory.anchor) : undefined;
@@ -2788,21 +2794,40 @@ async function refresh(original?: { scope: string; messageId: string; runId: str
   if (original) {
     const current = state.detail;
     const item = detail.messages.find((turn) => turn.id === original.messageId);
+    const visible = current?.messages.find((turn) => turn.id === original.messageId);
     if (
       current?.id !== selected ||
       detail.id !== selected ||
       item?.runId !== original.runId ||
-      !current.messages.some(
-        (turn) => turn.id === original.messageId && turn.runId === original.runId
-      )
+      visible?.runId !== original.runId
     )
       throw Error('GUI_ORIGINAL_RUN_CHANGED');
-    // The pinned window verifies this turn, not the surrounding history or other running turns.
-    state.appliedRefresh = seq;
+    // A newer full read might not include this older page. Only yield when the
+    // visible original row was actually replaced, not just because a GET finished.
+    if (
+      (seq < state.appliedRefresh && visible !== atStart) ||
+      seq < (state.pinnedTurnReads.get(visible) ?? 0)
+    )
+      return;
+    state.pinnedTurnReads.set(item, seq);
     current.messages = current.messages.map((turn) => (turn.id === item.id ? item : turn));
     render();
-    scheduleRefresh();
+    if (state.pollRecovery === 'idle') scheduleRefresh();
     return;
+  }
+  // A full read settles reconnect even when a later pinned read finished first.
+  // Preserve only newer, same-run rows; a future full read replaces them normally.
+  if (state.detail?.id === selected) {
+    const ahead = new Map(
+      state.detail.messages
+        .filter((m) => (state.pinnedTurnReads.get(m) ?? 0) > seq)
+        .map((m) => [m.id, m])
+    );
+    if (ahead.size)
+      detail.messages = detail.messages.map((m) => {
+        const verified = ahead.get(m.id);
+        return verified && verified.runId === m.runId ? verified : m;
+      });
   }
   state.appliedRefresh = seq;
   state.pollRecovery = 'idle';
