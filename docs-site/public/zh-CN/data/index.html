@@ -43,8 +43,8 @@
       <a href="https://github.com/hpoenixf/fundlix-data/blob/v1.3.0/API.md">TypeScript API ↗</a>
       <a href="https://github.com/hpoenixf/fundlix-data/blob/v1.3.0/MCP.md">MCP ↗</a></p>
     <p class="note">MCP 默认离线，仅可按需开启公开 SOFR 查询。</p>
-    <small>This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</small></section><section class="section" id="install"><h2>从 npm 安装 Fundlix Data</h2><div class="split"><div><span class="tag">1.6.3 已在 npm 发布</span><p>在空目录中使用 Node.js 24.24.0 和 npm。数据包没有运行时依赖。安装后，无需联网或密钥就能运行 ETF 样例。</p><pre><code>npm init -y
-npm install --save-exact @fundlix/data@1.6.3
+    <small>This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</small></section><section class="section" id="install"><h2>从 npm 安装 Fundlix Data</h2><div class="split"><div><span class="tag">1.6.4 已在 npm 发布</span><p>在空目录中使用 Node.js 24.24.0 和 npm。数据包没有运行时依赖。安装后，无需联网或密钥就能运行 ETF 样例。</p><pre><code>npm init -y
+npm install --save-exact @fundlix/data@1.6.4
 npx fundlix-data</code></pre><p>同一只 ETF、同一天，样例里的单位净值是 1.2345，场内收盘价是 1.3200。默认查询返回单位净值。两个数都来自合成样例。</p></div><div><h3>命令行、TypeScript 与 MCP</h3><p>从命令行试一个查询，或在项目里接入独立数据包。</p><p class="actions"><a href="https://www.npmjs.com/package/@fundlix/data" class="button primary">在 npm 查看 @fundlix/data</a><a href="https://github.com/hpoenixf/fundlix-data" class="button">查看独立仓库</a><a href="https://www.npmjs.com/org/fundlix" class="button">@fundlix ↗</a></p></div></div></section><section class="section" id="custom-source"><h2>换成自己的数据</h2><p>先导出样例。将自己的记录按 observations 的格式保存为本地 JSON 数组，每条保留出处。去掉 --source 即可恢复样例。</p><pre><code>npx fundlix-data --example &gt; sample.json
 node -e &quot;console.log(JSON.stringify(require(&#39;./sample.json&#39;).observations))&quot; &gt; rows.json
 npx fundlix-data --input sample.json --source rows.json --from 2028-02-28</code></pre></section><section class="section" id="reference-rates"><h2>免 Key 核对一条真实数据</h2><p>在刚建好的目录里，先查加拿大央行公布的美元兑加元参考汇率。第二条命令会从欧洲央行和德国联邦银行分别查询同一笔欧元参考汇率。</p><pre><code>npx fundlix-data boc-usd-cad --on 2026-12-16

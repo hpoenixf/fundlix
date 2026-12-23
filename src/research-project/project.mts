@@ -1019,8 +1019,6 @@ function assertOpenAITextOnlyScope(
   manifest: string | null,
   restricted: readonly unknown[]
 ) {
-  if (config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE && manifest !== null)
-    fail('PROJECT_OWNER_OPENAI_ATTACHMENT_UNSUPPORTED');
   if (
     config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE &&
     (manifest !== null || restricted.some((v) => v !== undefined))
@@ -1377,6 +1375,33 @@ async function assemble(
     sources.manifest?.schemaVersion === 'project-sources@1' &&
     sources.manifest.files.length === 1 &&
     !!sources.pdfSnapshot;
+  // Native Owner attachments use exactly one immutable local PDF and the already
+  // approved direct route. Never inherit a public web acquisition, text catalog,
+  // scheduled grant, visual upload or alternate provider from an attached turn.
+  const nativeOwnerAttachment =
+    !freeform && config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE;
+  if (
+    nativeOwnerAttachment &&
+    (!binding ||
+      !ownerPdf ||
+      sources.manifest?.files[0]?.kind !== 'pdf' ||
+      sources.catalog ||
+      definition.visualPdf ||
+      definition.schedule ||
+      definition.reportDelivery ||
+      definition.dailyBriefBudget ||
+      definition.authorization?.dailyOpenAIPrimary ||
+      definition.authorization?.scheduledWatchRun ||
+      definition.geminiPublicSha256 ||
+      definition.ownerLinkedPdfRevision ||
+      definition.chartSkill ||
+      definition.ownerMemoryCaptureBinding ||
+      definition.ownerData ||
+      definition.authorization?.providerApproved !== true ||
+      definition.authorization?.dataApproved !== true ||
+      definition.authorization?.costApproved !== true)
+  )
+    fail('PROJECT_OWNER_OPENAI_ATTACHMENT_UNSUPPORTED');
   if (sources.pdfSnapshot && !ownerPdf && !caps.includes('pdf')) fail('PROJECT_PDF_NOT_ENABLED');
   if (sources.pdfSnapshot && caps.includes('child')) fail('PROJECT_PDF_CHILD_UNSUPPORTED');
   let documents = [
@@ -2374,6 +2399,24 @@ async function assemble(
                       (name) => !isNativeMemoryTool(name) || available.includes(name)
                     )
                   : config.allowedTools) ?? available);
+    // Existing PDF composition exposes only locally bounded evidence and methods.
+    // Fail before provider dispatch if a future extension leaks external tools.
+    if (
+      nativeOwnerAttachment &&
+      allowedTools.some(
+        (name) =>
+          ![
+            'read_result',
+            'read_pdf_page',
+            'read_pdf_cell',
+            'save_report',
+            'select_research_intent',
+            'update_research_needs',
+            'read_research_skill'
+          ].includes(name)
+      )
+    )
+      fail('PROJECT_OWNER_OPENAI_ATTACHMENT_UNSUPPORTED');
     if (
       allowedTools.some((t) => !available.includes(t)) ||
       (!publicSofr && !freeform && !allowedTools.includes('save_report'))

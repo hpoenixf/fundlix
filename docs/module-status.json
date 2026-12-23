@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "reviewedVersion": "2.1.5",
-  "reviewedSource": "4fc2f1decdbfa49ec69a126ce76c119a91e379de",
+  "reviewedSource": "8e1830f28989d44d7d18a6ad2d69ed01e33da96d",
   "articleSource": "https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
   "evidence": "docs/handoffs/v2.1.5-release-preflight.md",
   "layers": [
@@ -784,11 +784,11 @@
         "zh": "本机按原页提取 PDF 证据"
       },
       "boundary": {
-        "en": "Bounded parser frames; text only",
-        "zh": "解析回执有大小上限，只支持文字层"
+        "en": "Explicit consent; text layer only",
+        "zh": "明确同意，只支持文字层"
       },
-      "status": "enhanced",
-      "source": "src/pdf/parser-channel.mts",
+      "status": "bounded",
+      "source": "src/gui-host/live-config.mts",
       "kind": "module",
       "article": {
         "slug": "024-agent-pdf-from-text-to-evidence",
@@ -1105,14 +1105,14 @@
       "group": "delivery",
       "name": "Local Research GUI",
       "summary": {
-        "en": "Authenticated attachment availability",
-        "zh": "按已认证空间显示附件能力"
+        "en": "Authenticated Owner OpenAI route",
+        "zh": "已认证 Owner 的 OpenAI 主路由"
       },
       "boundary": {
         "en": "Existing Owner PostgreSQL only",
         "zh": "仅绑定现有 Owner PostgreSQL"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/gui-host/server.mts",
       "kind": "call-site",
       "article": {

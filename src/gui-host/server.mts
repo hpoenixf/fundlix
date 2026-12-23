@@ -691,7 +691,6 @@ async function openWorkspace(
       scheduleManagement)
   )
     reject(400, 'GUI_PDF_EVIDENCE_LOCAL_ONLY');
-  const acceptsPdf = (freeform && !primaryOwner) || localPdf;
   const materialPreflight = localPdf && !freeform;
   const admissionMode = env.ETF_GUI_CONCURRENT_ADMISSION;
   if (admissionMode !== undefined && !['0', '1'].includes(admissionMode))
@@ -741,6 +740,9 @@ async function openWorkspace(
   };
   const authenticatedOwnerResearch =
     authenticatedMount && freeform && demo.persistence === 'postgres@1';
+  // The native primary can use the original upload flow only inside the existing
+  // authenticated, Project-bound PostgreSQL Web mount.
+  const acceptsPdf = (freeform && (!primaryOwner || authenticatedOwnerResearch)) || localPdf;
   const ownerData = ownerDataAuthority !== undefined;
   if (ownerData && (!primaryOwner || !authenticatedOwnerResearch || processRole !== 'web'))
     reject(403, 'GUI_OWNER_DATA_MOUNT_REQUIRED');
