@@ -555,7 +555,8 @@ test(
     hosts.push(app);
     const send = (path, body, status = 200, authenticated = true) =>
       new Promise((done, reject) => {
-        const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
+        const file = Buffer.isBuffer(body);
+        const data = body === undefined ? null : file ? body : Buffer.from(JSON.stringify(body));
         const req = request(
           {
             hostname: '127.0.0.1',
@@ -568,7 +569,8 @@ test(
               ...(data
                 ? {
                     Origin: origin,
-                    'Content-Type': 'application/json',
+                    'Content-Type': file ? 'application/pdf' : 'application/json',
+                    ...(file ? { 'X-PDF-Name': 'original.pdf' } : {}),
                     'Content-Length': data.length
                   }
                 : {})
@@ -597,7 +599,13 @@ test(
       200,
       false
     );
+    const workspace = await send('/api/workspace');
+    assert.ok(!workspace.capabilities.includes('pdf-attachment'));
+    assert.ok(!workspace.toolCatalog.tools.some(({ id }) => id === 'pdf-attachment'));
+    assert.ok(workspace.toolCatalog.tools.some(({ id }) => id === 'web-read'));
     const path = '/api/conversations/' + (await send('/api/conversations', {}, 201)).id;
+    await send(path + '/pdf', await readFile('fixtures/financial-report/orion-fy2024.pdf'), 404);
+    assert.equal(calls.length, 0);
     await send(
       path + '/messages',
       { messageId: 'one', question: 'Test the approved tool boundary.' },

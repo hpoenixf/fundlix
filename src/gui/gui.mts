@@ -657,6 +657,10 @@ function configureToolCatalog() {
       return option;
     })
   );
+  byId('chat-tool-help').textContent =
+    catalog && !activeWorkspace().capabilities.includes('pdf-attachment')
+      ? '本工作区不支持上传本地 PDF。选好分析方式后可以继续提问。'
+      : '选好后继续输入问题；分析方式不会自行发起请求。';
   const tools = catalog?.tools ?? [];
   byId('owner-tool-inventory').hidden = tools.length === 0;
   byId('owner-tool-list').replaceChildren(
