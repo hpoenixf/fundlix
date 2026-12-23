@@ -346,8 +346,10 @@ function intro(c, i) {
 }
 
 const dataRepository = repository + '-data';
-const dataRevision = 'v' + packages.data;
-const evalRevision = 'v' + packages.eval;
+// These snapshots substantiate the displayed catalog, casebook and recorded pilot results.
+// An npm publication updates install examples, never the evidence behind a historical claim.
+const dataRevision = 'v1.3.0';
+const evalRevision = 'v0.5.0';
 const installPackage = (name) => 'npm install --save-exact @fundlix/' + name + '@' + packages[name];
 const projects = [
   [7, 'Fundlix Data', 'M4 6c0-5 16-5 16 0s-16 5-16 0v12c0 5 16 5 16 0V6M4 12c0 5 16 5 16 0'],

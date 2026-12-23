@@ -23,10 +23,10 @@ Fundlix Data · @fundlix/data returns the date, unit and source. Try its offline
 Fundlix · Use the workspace to follow a citation, or try @fundlix/cli in a terminal. The CLI demo needs no key; live model research uses your own credentials.
 Fundlix Eval · Give @fundlix/eval a saved answer and a rubric. Its sample shows which checks passed, failed or were not scored; it does not call a model.
 Agent Engineering Suite · @fundlix/suite checks development evidence: for example, did the worker and the web app both update? It does not grade investment research.
-@fundlix/data · 1.3.0 on npm
-npm install --save-exact @fundlix/data@1.3.0
-npm install --save-exact @fundlix/eval@0.5.0
-npx @fundlix/suite@0.2.0 demo
+@fundlix/data · 1.6.3 on npm
+npm install --save-exact @fundlix/data@1.6.3
+npm install --save-exact @fundlix/eval@0.7.5
+npx @fundlix/suite@0.5.1 demo
 
 Agent Engineering Suite for developers
 - work · Who edits this file first?
