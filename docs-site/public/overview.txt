@@ -34,6 +34,7 @@ Agent Engineering Suite for developers
 - incident · Which jobs still need attention?
 - recovery · Is it safe to send the report again?
 https://github.com/hpoenixf/agent-engineering-suite
+Fundlix DevOps: https://hpoenixf.com/fundlix/#devops
 
 Home: https://hpoenixf.com/fundlix/
 Fundlix Agent: https://hpoenixf.com/fundlix/product/

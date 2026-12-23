@@ -15,6 +15,7 @@ const root = fileURLToPath(new URL('public/', import.meta.url));
 const canonical = 'https://hpoenixf.com/fundlix/';
 const repository = 'https://github.com/hpoenixf/fundlix';
 const evalRepository = 'https://github.com/hpoenixf/fundlix-eval';
+const devopsRepository = 'https://github.com/hpoenixf/fundlix-devops';
 const suiteRepository = 'https://github.com/hpoenixf/agent-engineering-suite';
 const blob = repository + '/blob/main/';
 const articleSite = 'https://hpoenixf.com/fundlix-article/';
@@ -114,6 +115,7 @@ function overview(lang) {
     c.suite.title,
     ...c.suite.commands.map(([title], j) => '- ' + suiteTasks[j][0] + ' · ' + title),
     suiteRepository,
+    'Fundlix DevOps: ' + url(lang, 0) + '#devops',
     '',
     ...navOrder.map((i) => c.labels[i] + ': ' + url(lang, i)),
     c.github + ': ' + repository,
@@ -559,6 +561,16 @@ function pageContent(lang, i) {
 
   if (i === 7) return dataPage(lang, inner);
   if (i === 0) {
+    const devops = section('Fundlix DevOps',
+      para(isZh
+        ? '从 GitHub Issue 发起部署。目标服务器执行后，把结果写回原 Issue，GitHub Actions 不必挂着等。通用流程开源；部署目标、凭据和私有回执不公开。'
+        : 'Start a deployment from a GitHub issue. The target server sends the result back to that issue, so Actions need not wait. The workflow is open source; targets, credentials and private receipts stay private.') +
+      para(isZh
+        ? '先试免 Key 的本地示例：切换到新制品，再回滚到之前验收过的制品。它不会部署到真实服务器。'
+        : 'Try the no-key local demo: switch to a new artifact, then roll back to the one you previously accepted. The demo does not deploy to a live server.') +
+      '<p class="actions">' + link(devopsRepository + '#optional-try-the-local-example',
+        isZh ? '试本地回滚' : 'Try the local rollback', 'button primary') +
+      link(devopsRepository + '#connect-an-authorized-host', isZh ? '查看服务器接入方式' : 'Connect a server') + '</p>', 'devops');
     const community = '<section class="community" id="operate"><div><div class="eyebrow">Fundlix</div>' +
       heading(isZh ? '一起建设 Fundlix' : 'Build with us') + '</div><div class="actions">' +
       link(repository + '/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22',
@@ -567,7 +579,7 @@ function pageContent(lang, i) {
       link(tech(lang), c.techSite + ' ↗') + '</div></section>';
     return [
       welcome(lang, c, inner, parentPrefix(lang, i), starLink, link),
-      scenarios(lang, inner(2)) + ecosystem(lang, inner, link) + community +
+      scenarios(lang, inner(2)) + ecosystem(lang, inner, link) + devops + community +
         '<div class="fine" id="limits">' + text(c.limits) + ' ' + link(overviewName, overviewLabel(lang)) +
         ' · ' + link(parentPrefix(lang, 0) + indexName, isZh ? '双语试用与文档索引' : 'Bilingual guide to examples and docs') + '</div>'
     ];
@@ -953,12 +965,12 @@ function render(lang, i) {
   const zh = lang === 'zh';
   const tab = j => '<a href="' + esc(local(lang, i, lang, j)) + '"' +
     (i === j ? ' aria-current="page"' : '') + '>' + text(c.labels[j]) + '</a>';
-  const group = (id, label, tabs) =>
+  const group = (id, label, tabs, extra = '') =>
     '<button type="button" popovertarget="' + id + '"' +
     (tabs.includes(i) ? ' class="active"' : '') + '>' + label + '</button>' +
-    '<div popover id="' + id + '">' + tabs.map(tab).join('') + '</div>';
+    '<div popover id="' + id + '">' + tabs.map(tab).join('') + extra + '</div>';
   const menu = group('products', zh ? '产品' : 'Product', [0, 1]) +
-    group('developers', zh ? '开发者' : 'Developers', [7, 5, 6]) +
+    group('developers', zh ? '开发者' : 'Developers', [7, 5, 6], link(local(lang, i, lang, 0) + '#devops', 'Fundlix DevOps')) +
     [2, 4, 3].map(tab).join('');
   const [hero, main] = pageContent(lang, i);
   return [
@@ -1034,6 +1046,7 @@ function productIndex() {
     item('Fundlix Data', dataRepository),
     item('Fundlix Eval', evalRepository),
     item('Agent Engineering Suite', suiteRepository),
+    item('Fundlix DevOps', devopsRepository),
     item('MIT code license / 主仓代码许可', guide('LICENSE'), 'Third-party source documents retain their own terms. 第三方披露材料不适用主仓代码许可。'), '');
   return lines.join('\n');
 }

@@ -61,4 +61,5 @@ The browser exercises use synthetic inputs unless marked as dated public disclos
 - [Fundlix Data](https://github.com/hpoenixf/fundlix-data)
 - [Fundlix Eval](https://github.com/hpoenixf/fundlix-eval)
 - [Agent Engineering Suite](https://github.com/hpoenixf/agent-engineering-suite)
+- [Fundlix DevOps](https://github.com/hpoenixf/fundlix-devops)
 - [MIT code license / 主仓代码许可](https://github.com/hpoenixf/fundlix/blob/main/LICENSE): Third-party source documents retain their own terms. 第三方披露材料不适用主仓代码许可。
