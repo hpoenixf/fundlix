@@ -275,6 +275,13 @@ test('two accounts have distinct durable Projects and old cookies cannot replay 
   const report = await createSyntheticReport(app, a);
   const own = await send(app, report.reportPath, { cookie: a });
   assert.equal(sha256(own.text), report.sha256);
+  const progressPath = report.reportPath.replace(/report[.]md$/, 'progress');
+  const progress = await send(app, progressPath, { cookie: a });
+  assert.equal(progress.status, 200);
+  assert.equal(progress.value.schemaVersion, 'gui-research-progress@1');
+  assert.doesNotMatch(progress.text, /fixture report for isolation/);
+  assert.equal((await send(app, progressPath)).status, 401);
+  assert.equal((await send(app, progressPath, { cookie: b })).status, 404);
   const sibling = await send(app, '/api/workspace', { cookie: b });
   assert.notEqual(report.projectId, sibling.value.projectId);
   assert.deepEqual(sibling.value.conversations, []);
@@ -296,6 +303,11 @@ test('two accounts have distinct durable Projects and old cookies cannot replay 
     sha256((await send(reopen, report.reportPath, { cookie: again })).text),
     report.sha256
   );
+  const coldProgress = await send(reopen, progressPath, { cookie: again });
+  assert.equal(coldProgress.status, 200);
+  assert.equal(coldProgress.text, progress.text);
+  assert.equal((await send(reopen, progressPath, { cookie: a })).status, 401);
+  assert.equal((await send(reopen, progressPath, { cookie: b })).status, 404);
 });
 test('operator cookie policy fails closed and unsafe subject cannot become a filesystem path', async (t) => {
   const root = await workspace(t);
