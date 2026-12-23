@@ -28,7 +28,7 @@ For cancellation, invoke `action cancel --revision "$revision"` while the card i
 | `failed` | The executor established a definite refusal. The record includes its bounded domain error code. |
 | `execution-unconfirmed` | A confirmation won. Its executor can still be active, or it could have stopped before recording a result. Inspect again to adopt a receipt that proves the same operation. A repeated confirm never redispatches. |
 
-If the native store is temporarily inaccessible after dispatch, inspection returns `execution-unconfirmed` with `recovery: "native-read-unavailable"`. Restore read access and inspect the same card again.
+If the native lookup fails or returns no receipt, inspection reads the same immutable journal outcome once more in case the original executor completed concurrently. If no outcome exists and the native store is temporarily inaccessible, inspection returns `execution-unconfirmed` with `recovery: "native-read-unavailable"`. Restore read access and inspect the same card again.
 
 ## Existing host intents and cards
 

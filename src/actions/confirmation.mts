@@ -178,11 +178,12 @@ export function createActionConfirmations<Intent, Card, Result>({
 
     let result = await readRecord(path, 'outcome.json');
     if (!result && adapter.lookup) {
-      let receipt;
+      let receipt: unknown;
+      let nativeReadUnavailable = false;
       try {
         receipt = await adapter.lookup(draft);
       } catch {
-        return { ...draft, state: 'execution-unconfirmed', recovery: 'native-read-unavailable' };
+        nativeReadUnavailable = true;
       }
       if (receipt != null) {
         if (
@@ -194,6 +195,13 @@ export function createActionConfirmations<Intent, Card, Result>({
           fail('ACTION_EXECUTION_RECEIPT_MISMATCH');
         }
         result = await recordOutcome(path, revision, { state: 'executed', result: receipt.result });
+      } else {
+        // The original executor might have committed its immutable outcome while
+        // our read-only native lookup was waiting. Never report an older unknown
+        // state over that outcome, and never dispatch the action again.
+        result = await readRecord(path, 'outcome.json');
+        if (!result && nativeReadUnavailable)
+          return { ...draft, state: 'execution-unconfirmed', recovery: 'native-read-unavailable' };
       }
     }
     if (!result) return { ...draft, state: 'execution-unconfirmed' };
