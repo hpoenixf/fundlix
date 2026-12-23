@@ -52,7 +52,7 @@ or its authorization system.
 
 | Layer | What it owns | Where to look |
 | --- | --- | --- |
-| Published Data SDK | Public fund query and observation types, data identity and history selection, and source-specific readers. The installed root export points to `dist/index.mjs` and `dist/index.d.mts`. | [Data package manifest](https://github.com/hpoenixf/fundlix-data/blob/v1.4.1/package.json), [SDK exports](https://github.com/hpoenixf/fundlix-data/blob/v1.4.1/src/index.mts) |
+| Published Data SDK | Public fund query and observation types, data identity and history selection, and source-specific readers. The installed root export points to `dist/index.mjs` and `dist/index.d.mts`. | [Data package manifest](https://github.com/hpoenixf/fundlix-data/blob/v1.6.4/package.json), [SDK exports](https://github.com/hpoenixf/fundlix-data/blob/v1.6.4/src/index.mts) |
 | Portable Data Bridge | Provider descriptors, discovery and dated reads through local handles; validation of returned observations. The package exports a JavaScript API and a JSON schema; it has no SDK dependency or credentials. | [Runtime](../packages/data-bridge/index.mjs), [package manifest](../packages/data-bridge/package.json), [query schema](../packages/data-bridge/query.schema.json) |
 | Fundlix local CLI and adapters | Session configuration and the opt-in choice of local, official-fixture, MCP, HTTP or Wind routes. The official-fixture adapter calls the SDK's `readFund`; it does not implement a second fund-history selector. Transport mapping, untrusted display text, and report rendering stay on the host side. | [Session](../src/data/session.mjs), [official fixture adapter](../src/data/official.mjs), [connector mapping](../src/data/connectors.mjs), [report rendering](../src/data/report.mjs) |
 | Fundlix Owner workspace | Project/config/Run binding, source visibility, read budgets and credential selection. The SOFR path calls the SDK after these host checks and validates the result it receives; the direct Owner view is not a way to expose Owner-only sources to the model. | [Authority](../src/data/owner-authority.mts), [read-only dispatch](../src/data/owner-readonly.mjs), [source routing](../src/data/owner-sources.mjs) |
@@ -65,11 +65,13 @@ Data release does not mean the host, Bridge, or this binary has been upgraded.
 ### Keep versions and failure behavior visible
 
 At the baseline for this map, the Agent manifest and lockfile both select
-`@fundlix/data@1.3.0` as optional, and the legacy Owner SOFR descriptor records
-that same revision. Read the [manifest](../package.json),
+`@fundlix/data@1.6.4` as optional, and the legacy Owner SOFR descriptor reads
+the actual installed SDK revision (or unknown if unavailable). Read the [manifest](../package.json),
 [lockfile](../package-lock.json) and [descriptor](../src/data/owner-readonly.mjs)
-together when upgrading. The independently packaged 1.4.1 SDK is not the
-version selected by this consumer. Do not change only a displayed source
+together when upgrading. The host now selects the published 1.6.4 SDK. For CPI-U the previous 1.3.0 SDK
+only queried a rolling three-year window; the new SDK can request a specific historical year
+through the BLS read-only JSON query. The host delegates this read unchanged; neither
+the Bridge nor the Owner adapter duplicates the historical source implementation. Do not change only a displayed source
 revision or use an unpinned installation to validate a pinned consumer.
 
 The bridge fixture needs no SDK. The explicit official-fixture adapter reports
@@ -100,7 +102,7 @@ through the installed SDK and rejects an inconsistent projection. For a change
 to Owner wiring, also run `test/owner-readonly-data.test.mjs` with the existing
 synthetic fixtures; never introduce real credentials into the Bridge package.
 If the SDK update changes behavior, roll back the package manifest, lockfile
-and any matching source revision as one unit and reinstall the previous pin
+as one unit and reinstall the previous pin
 before re-running the same checks.
 
 This map establishes ownership for the paths above. It does not prove that every

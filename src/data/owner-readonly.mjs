@@ -17,6 +17,8 @@ import {
 // Keep the original SOFR-only permission and tool definitions for existing Runs.
 import { SOURCES_PROFILE, catalog, readSource, validateRead } from './owner-sources.mjs';
 import { isDeepStrictEqual } from 'node:util';
+import { readFileSync } from 'node:fs';
+import { findPackageJSON } from 'node:module';
 import { isSofrDate as validDate, expectedSofrSource } from './public-sofr-profile.mjs';
 
 const { ownerDataAuthority, checkBinding } = createAuthorityStore();
@@ -25,7 +27,23 @@ export { ownerDataAuthority };
 const CONNECTION = 'nyfed-sofr';
 const METRIC = 'rates.sofr';
 const TITLE = 'New York Fed SOFR';
-const REVISION = '@fundlix/data@1.3.0';
+function sdkRevision() {
+  try {
+    const path = findPackageJSON('@fundlix/data', import.meta.url);
+    if (path) {
+      const manifest = JSON.parse(readFileSync(path, 'utf8'));
+      if (
+        manifest.name === '@fundlix/data' &&
+        typeof manifest.version === 'string' &&
+        /^\d+\.\d+\.\d+$/.test(manifest.version)
+      )
+        return '@fundlix/data@' + manifest.version;
+    }
+  } catch {
+    // Optional SDK missing or unreadable: metadata must not claim a version.
+  }
+  return '@fundlix/data@unknown';
+}
 const SUBJECT = 'New York Fed: Secured Overnight Financing Rate';
 const UNIT = 'percent';
 const BASIS = 'effective-date';
@@ -49,7 +67,7 @@ function descriptor(handle) {
     connection: CONNECTION,
     metric: METRIC,
     title: TITLE,
-    revision: REVISION,
+    revision: sdkRevision(),
     subject: SUBJECT,
     unit: UNIT,
     currency: null,
