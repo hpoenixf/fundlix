@@ -34,7 +34,6 @@ import {
   type OwnerRecentContextBinding,
   type OwnerRecentContextGrant
 } from '../recent-context/dispatch.mts';
-import type { StoredSource } from '../artifacts/result-store.mts';
 import {
   ownerCaptureBinding,
   readConversationMemoryCard,
@@ -66,12 +65,6 @@ import {
 } from '../finance/chart/compute.mts';
 import { AGENT_CHART_SKILL, agentChartChoice } from '../finance/chart/agent.mts';
 import { OWNER_CHART_SKILL, OWNER_CHART_AUTO } from '../finance/chart/owner.mts';
-import {
-  readResearchIntent,
-  isAutoResearchProfile,
-  isDeepResearchProfile,
-  readDeepResearchProgress
-} from '../tools/research-intent.mts';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import type { Dirent } from 'node:fs';
 import { createServer } from 'node:http';
@@ -143,7 +136,12 @@ import {
 import { createSkillCatalog } from '../skills/catalog.mts';
 import { offerReasoningEffort } from '../providers/chat.mts';
 import { readConversationProgress, readConversationRecovery } from '../conversation/progress.mts';
-import { readGuiResearchProgress, readGuiReasoningEffort } from './progress.mts';
+import {
+  readGuiConversationProgress,
+  readGuiReasoningEffort,
+  projectedOutput,
+  projectGuiResearchState
+} from './progress.mts';
 import { createGoHealth } from '../providers/go-health.mts';
 import { prepareGuiLiveConfig } from './live-config.mts';
 import { OWNER_OPENAI_PRIMARY_PROFILE } from '../providers/openai-responses.mts';
@@ -161,7 +159,6 @@ import {
   type AnswerReference
 } from '../conversation/answer-reference.mts';
 import { ownerAnswerFeedback } from '../feedback/workspace.mts';
-import { sha256 } from '../artifacts/source.mts';
 import { verifiedPostgresTables } from '../postgres/async-transaction.mts';
 import { dailyTables, memoryTables } from '../postgres/schema.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
@@ -180,32 +177,6 @@ type CaptureInput = {
   sourceManifestSha256: string | null;
   approveGeminiPublic?: boolean;
   geminiPublicSha256?: string;
-};
-type RunView = {
-  status: string;
-  definition?: { config?: { researchControl?: string; researchProfile?: string } };
-  snapshot?: {
-    messages?: Parameters<typeof readResearchIntent>[0];
-    proposal?: unknown;
-  };
-};
-type Outlook = {
-  kind?: string;
-  publicationStatus?: string | null;
-  answer?: { text?: string; warning?: string };
-  publication?: { content?: { text?: string }; receipt?: { revision?: number } };
-  report?: { text: string; sha256: string } | null;
-  deliveryWarning?: string;
-  revision?: {
-    revisionId: string;
-    sources?: readonly {
-      sourceId: string;
-      text: string;
-      sha256: string;
-      page?: number;
-      pdf?: StoredSource['pdf'];
-    }[];
-  } | null;
 };
 type MailReceipt = { status: string; attempts?: number };
 type MailJob = {
@@ -418,43 +389,6 @@ const assets = new Map([
   ['/financial-chart-view.mjs', ['financial-chart-view.mjs', 'text/javascript']]
 ]);
 
-const readableDelivery = (output: ReturnType<typeof projectedOutput> | null) =>
-  Boolean(output?.answer || output?.report?.text);
-function projectedOutput(output: Outlook, feedback = false) {
-  const answer = output.answer ?? output.publication?.content;
-  return {
-    kind: output.kind,
-    publicationStatus: output.publicationStatus ?? null,
-    answer: answer?.text ?? null,
-    ...(feedback &&
-    output.publicationStatus === 'published' &&
-    answer?.text &&
-    answer.text === output.publication?.content?.text &&
-    output.publication.receipt?.revision
-      ? {
-          feedbackTarget: {
-            revision: output.publication.receipt.revision,
-            bodySha256: sha256(answer.text)
-          }
-        }
-      : {}),
-    report: output.report
-      ? {
-          text: output.report.text,
-          sha256: output.report.sha256,
-          revisionId: output.revision?.revisionId
-        }
-      : null,
-    sources:
-      output.revision?.sources?.map(({ sourceId, text, sha256, page, pdf }) => ({
-        sourceId,
-        text,
-        sha256,
-        ...(pdf ? { pdfPage: page } : {})
-      })) ?? [],
-    warning: output.deliveryWarning ?? output.answer?.warning ?? null
-  };
-}
 function demoGateway(source: PublicSource | undefined) {
   const proposed = (name: string, args: Record<string, unknown>) => ({
     kind: 'calls',
@@ -1026,37 +960,6 @@ async function openWorkspace(
       reject(409, 'GUI_WORKER_BUSY');
     submitting.add(key);
   };
-  function observedResearchRoute(
-    input: Pick<ConversationInput, 'researchDepth'>,
-    run: RunView | null | undefined
-  ) {
-    if (!run) return null;
-    if (
-      input.researchDepth === 'auto' &&
-      run.definition?.config?.researchControl === 'research-control@1' &&
-      isDeepResearchProfile(run.definition.config.researchProfile)
-    )
-      return 'deep';
-    if (
-      input.researchDepth === 'auto' &&
-      isAutoResearchProfile(run.definition?.config?.researchProfile)
-    ) {
-      const adopted = readResearchIntent(run.snapshot?.messages ?? []);
-      return adopted !== 'direct' ? adopted : run.status === 'completed' ? 'direct' : null;
-    }
-    const mode = input.researchDepth,
-      profile = run.definition?.config?.researchProfile;
-    if (!(
-      (mode === 'deep' && isDeepResearchProfile(profile)) ||
-      (mode === 'standard' && profile === 'standard-research@1')
-    ))
-      return null;
-    return run.status === 'completed' ||
-      run.snapshot?.proposal ||
-      run.snapshot?.messages?.some((m) => m.role === 'assistant' && m.calls?.length)
-      ? mode
-      : null;
-  }
   function setOrigin(value: string) {
     if (origin !== undefined) throw new Error('GUI_ORIGIN_ALREADY_SET');
     origin = value;
@@ -1191,12 +1094,7 @@ async function openWorkspace(
           ? eligibleAnswer({ input, run, output: m.output })
           : undefined;
       const status = run?.status ?? 'admission-pending';
-      const effectiveResearchIntent = observedResearchRoute(input, run);
-      const deepProgress = readDeepResearchProgress(
-        run?.definition?.config?.researchProfile,
-        run?.snapshot,
-        { deliveryReadback: status === 'completed' && readableDelivery(output) }
-      );
+      const { effectiveResearchIntent, deepProgress } = projectGuiResearchState(input, run, output);
       const effort = await readGuiReasoningEffort(projectDir, run, input.reasoningEffort);
       let memoryCapture;
       if (m.input.ownerMemoryCaptureBinding && run?.status === 'completed') {
@@ -2388,34 +2286,13 @@ async function openWorkspace(
         const progressMatch = progressPath.exec(target);
         if (progressMatch) {
           const [, conversationId, messageId] = progressMatch;
-          const turn = await readConversationTurn({ projectDir, conversationId, messageId });
-          if (!turn) reject(404, 'NOT_FOUND');
-          const { input } = turn,
-            run = turn.task?.run ?? null;
-          const timeline = await readGuiResearchProgress(projectDir, run);
-          const researchIntent = observedResearchRoute(input, run);
-          let deepProgress = readDeepResearchProgress(
-            run?.definition?.config?.researchProfile,
-            run?.snapshot
-          );
-          if (run && deepProgress?.phase === 'delivery-unverified') {
-            try {
-              const view = await readConversationMessage({ projectDir, conversationId, messageId });
-              if (readableDelivery(projectedOutput(view.output)))
-                deepProgress = readDeepResearchProgress(
-                  run.definition.config.researchProfile,
-                  run.snapshot,
-                  { deliveryReadback: true }
-                );
-            } catch {
-              /* A terminal Run by itself does not prove readable delivery. */
-            }
-          }
-          return send(200, {
-            ...timeline,
-            ...(researchIntent && researchIntent !== 'direct' ? { researchIntent } : {}),
-            ...(deepProgress ? { deepProgress } : {})
+          const result = await readGuiConversationProgress({
+            projectDir,
+            conversationId,
+            messageId
           });
+          if (!result) reject(404, 'NOT_FOUND');
+          return send(200, result);
         }
         const usageMatch = usagePath.exec(target);
         if (usageMatch) {

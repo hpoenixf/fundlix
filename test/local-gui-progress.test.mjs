@@ -61,9 +61,18 @@ test('own GUI progress is scoped by conversation and stable across cold reopen; 
   const { runId } = await response.json();
   assert.equal((await terminal(g, path)).status, 'completed');
   const endpoint = path + '/messages/my-turn/progress';
-  assert.equal((await g.get(other + '/messages/my-turn/progress')).status, 404);
+  const foreign = await g.get(other + '/messages/my-turn/progress');
+  assert.equal(foreign.status, 404);
+  assert.equal(await foreign.text(), JSON.stringify({ error: 'NOT_FOUND' }));
   const { run } = await inspectResearchTask({ projectDir: fixture.projectDir, runId });
-  const clean = await g.get(endpoint).then((r) => r.json());
+  const progressResponse = await g.get(endpoint);
+  assert.equal(progressResponse.status, 200);
+  const bytes = await progressResponse.text();
+  const clean = JSON.parse(bytes);
+  const head = await g.get(endpoint, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('content-length'), String(Buffer.byteLength(bytes)));
+  assert.equal(await head.text(), '');
   assert.equal(clean.status, 'available', JSON.stringify(clean));
   assert.deepEqual(
     clean.steps.map((x) => x.code),

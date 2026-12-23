@@ -5,7 +5,8 @@ import {
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startLocalGui } from '../src/gui-host/server.mts';
 import { inspectResearchTask } from '../src/research-project/project.mts';
@@ -231,10 +232,31 @@ test('manual depth frozen across exact replay and cold history; default remains 
   assert.equal(m.code, 'PROVIDER_PROTOCOL_INVALID');
   assert.equal(m.output, null);
   assert.equal(m.deepProgress.phase, 'stopped');
+  assert.deepEqual(
+    (await get(cold, path + '/messages/deep-fail/progress')).deepProgress,
+    m.deepProgress
+  );
   await cold.close();
   const reopen = await launch();
   assert.equal((await get(reopen, path)).messages[0].researchDepth, 'deep');
   assert.equal((await post(reopen, path + '/messages', failure)).status, 202);
+  assert.equal(requests.length, 4);
+
+  const db = new DatabaseSync(join(projectDir, 'sessions', d.m.runId, 'session.sqlite'));
+  try {
+    db.prepare('UPDATE publication_versions SET body=? WHERE run_id=?').run(
+      'synthetic unavailable original',
+      d.m.runId
+    );
+  } finally {
+    db.close();
+  }
+  const invalid = (await get(reopen, d.path)).messages[0];
+  assert.equal(invalid.status, 'completed');
+  assert.equal(invalid.output, null);
+  assert.equal(invalid.deepProgress.phase, 'delivery-unverified');
+  const invalidProgress = await get(reopen, d.path + '/messages/deep-id/progress');
+  assert.deepEqual(invalidProgress.deepProgress, invalid.deepProgress);
   assert.equal(requests.length, 4);
 });
 
