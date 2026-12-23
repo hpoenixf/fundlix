@@ -80,7 +80,13 @@ export function parsePdfBytes(bytes: Buffer, options?: ParseOptions): Promise<Pa
 }
 async function parseBoundedPdfBytes(
   bytes: Buffer,
-  { signal, timeoutMs = 5000, workerUrl = parserWorkerUrl(), onSpawn, onReady }: ParseOptions = {},
+  {
+    signal,
+    timeoutMs = 5000,
+    workerUrl = new URL('./parser-channel.mts', import.meta.url),
+    onSpawn,
+    onReady
+  }: ParseOptions = {},
   linked = false,
   allowPrefix = false
 ) {
@@ -135,7 +141,6 @@ async function parseBoundedPdfBytes(
         [
           '--max-old-space-size=128',
           '--disallow-code-generation-from-strings',
-          fileURLToPath(new URL('./parser-channel.mts', import.meta.url)),
           fileURLToPath(workerUrl),
           ...(linked ? [allowPrefix ? 'linked-web-pdf-bounded@1' : 'linked-web-pdf@1'] : [])
         ],

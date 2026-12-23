@@ -1,4 +1,3 @@
-import { pathToFileURL } from 'node:url';
 import { UPLOADED_PDF_LIMITS, LINKED_PDF_LIMITS } from './parse-limits.mts';
 
 // One ready and one terminal JSON frame. Check the header before allocating or
@@ -30,26 +29,28 @@ export function readPdfFrames(maxBytes: number, receive: (value: unknown) => voi
   };
 }
 
+export function writePdfFrame(message: unknown) {
+  const body = Buffer.from(JSON.stringify(message));
+  const header = Buffer.allocUnsafe(4);
+  header.writeUInt32BE(body.length);
+  process.stdout.write(header);
+  return process.stdout.write(body);
+}
+
 // Compatibility adapter inside the owned child only. The extraction worker is
 // still the same byte-for-byte file whose hash is frozen in existing snapshots.
 // The parent opens ordinary pipes, never a Node IPC deserialization channel.
 if (import.meta.main) {
-  const [workerPath, profile] = process.argv.slice(2);
+  const [profile, ...extra] = process.argv.slice(2);
   if (
-    !workerPath ||
-    (profile && profile !== 'linked-web-pdf@1' && profile !== 'linked-web-pdf-bounded@1')
+    extra.length ||
+    (profile !== undefined &&
+      profile !== 'linked-web-pdf@1' &&
+      profile !== 'linked-web-pdf-bounded@1')
   )
     throw new Error('PDF_WORKER_INPUT');
-  Object.defineProperty(process, 'send', {
-    value: (message: unknown) => {
-      const body = Buffer.from(JSON.stringify(message));
-      const header = Buffer.allocUnsafe(4);
-      header.writeUInt32BE(body.length);
-      process.stdout.write(header);
-      return process.stdout.write(body);
-    }
-  });
-  await import(pathToFileURL(workerPath).href);
+  Object.defineProperty(process, 'send', { value: writePdfFrame });
+  await import('./parser-worker.mts');
   const limit = (profile ? LINKED_PDF_LIMITS : UPLOADED_PDF_LIMITS).bytes;
   const chunks: Buffer[] = [];
   let total = 0;
