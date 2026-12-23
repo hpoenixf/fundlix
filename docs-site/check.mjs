@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { copy, navOrder, slugs } from './content.mjs';
+import { copy, navOrder, packages, slugs } from './content.mjs';
 import { readingPilot } from './reading-pilot.mjs';
 import { checkedIvvDisclosure, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
 import { cases, csi300Fees, examples, feeRoute, samplePathMetrics, trialRoute } from './trial-cases.mjs';
@@ -11,6 +11,7 @@ import { cases, csi300Fees, examples, feeRoute, samplePathMetrics, trialRoute } 
 const root = fileURLToPath(new URL('public/', import.meta.url));
 const build = fileURLToPath(new URL('build.mjs', import.meta.url));
 execFileSync(process.execPath, [build, '--check'], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--test', fileURLToPath(new URL('sync-package-versions.test.mjs', import.meta.url))], { stdio: 'inherit' });
 const base = 'https://hpoenixf.com/fundlix/';
 const zh = 'zh-CN/';
 const files = ['llms.txt', 'analytics.js', 'local-address.js', 'assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml', 'overview.txt', zh + 'overview.txt'];
@@ -140,6 +141,10 @@ for (const [page, html] of docs) {
     for (const pkg of ['cli', 'data', 'eval', 'suite'])
       assert.equal(picker.split('<code>@fundlix/' + pkg + '</code>').length - 1, 1, label + ' package picker: ' + pkg);
     const overview = readFileSync(resolve(root, page, 'overview.txt'), 'utf8');
+    for (const [name, version] of Object.entries(packages)) {
+      const command = name === 'suite' ? 'npx @fundlix/suite@' + version + ' demo' : 'npm install --save-exact @fundlix/' + name + '@' + version;
+      assert.ok(overview.split('\n').includes(command), label + ' overview install: ' + name);
+    }
     const localized = chinese ? copy.zh : copy.en;
     assert.ok(html.includes('<a href="overview.txt">'), label + ' directs readers to plain text');
     assert.ok(html.includes('<link rel="alternate" type="text/plain" href="' + label + 'overview.txt">'), label);
@@ -190,7 +195,7 @@ for (const prefix of ['', zh]) {
   const hasLink = (html, page, exact) =>
     [...html.matchAll(/\bhref="([^"]+)"/g)].some(([, href]) => new URL(href, base + page).href === exact);
   const data = docs.get(prefix + 'data/');
-  for (const fragment of ['npm install --save-exact @fundlix/data@1.3.0', 'https://www.npmjs.com/package/@fundlix/data', 'https://github.com/hpoenixf/fundlix-data', 'npx fundlix-data --example', '--source rows.json --from', 'boc-usd-cad --on', 'check-eur-usd --on', 'id="custom-source"'])
+  for (const fragment of ['npm install --save-exact @fundlix/data@' + packages.data, 'https://www.npmjs.com/package/@fundlix/data', 'https://github.com/hpoenixf/fundlix-data', 'npx fundlix-data --example', '--source rows.json --from', 'boc-usd-cad --on', 'check-eur-usd --on', 'id="custom-source"'])
     assert.ok(data.includes(fragment), prefix + ' data page: ' + fragment);
   assert.doesNotMatch(data, /尚未发布到 npm|public release pending|fundlix-data-0\.1\.0\.tgz/);
   for (const route of ['', 'product/']) {
@@ -258,12 +263,13 @@ for (const prefix of ['', zh]) {
     assert.ok(docs.get(localPage).includes('id="' + row.anchor + '"'), 'pilot destination must exist: ' + row.anchor);
   }
   const suiteHtml = docs.get(suitePage);
-  for (const fragment of ['npm install --save-exact @fundlix/eval@0.5.0', 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
+  for (const fragment of ['npm install --save-exact @fundlix/eval@' + packages.eval, 'npx fundlix-eval pilot demo', 'npx fundlix-eval batch demo demo-cli-batch', 'href="https://www.npmjs.com/package/@fundlix/eval"'])
     assert.ok(evalHtml.includes(fragment), evalPage + ' missing ' + fragment);
   assert.ok(evalHtml.indexOf('id="casebook"') < evalHtml.indexOf('id="offline-demo"'));
   for (const fact of ['>8/30<','>10/30<','>25/30<','>2.329 s<','>4.819 s<','>64<','>8<','3 + 3 + 4','/v0.5.0/pilot/results','/docs/roadmap-2.0.md','/docs/agent-matrix.md'])
     assert.ok(evalHtml.includes(fact), evalPage + ' study and casebook: ' + fact);
   assert.ok(suiteHtml.indexOf('id="module-guide"') < suiteHtml.indexOf('id="quick-demo"'));
+  assert.ok(suiteHtml.includes('npx @fundlix/suite@' + packages.suite + ' demo'), suitePage + ' current package');
   const suiteRoot = 'https://github.com/hpoenixf/agent-engineering-suite';
   for (const id of ['quick-demo', 'module-guide', 'suite-roadmap', 'suite-commands', 'release-example'])
     assert.equal(suiteHtml.split('id="' + id + '"').length - 1, 1, suitePage + ' unique ' + id);

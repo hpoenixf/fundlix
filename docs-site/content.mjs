@@ -1,4 +1,5 @@
-export const packages = { data: '1.3.0', eval: '0.5.0', suite: '0.2.0' };
+import packages from './package-versions.json' with { type: 'json' };
+export { packages };
 
 export const copy = {
   en: {
