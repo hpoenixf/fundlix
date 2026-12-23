@@ -2429,7 +2429,8 @@ function renderTurn(m: Turn, settleCharts = false) {
       encodeURIComponent(m.id);
     if (m.clarification) {
       const { questionId, questionHash, responseId } = m.clarification;
-      const selection = state.selection;
+      const selection = state.selection,
+        runId = m.runId;
       response.append(
         clarificationPanel(
           m.clarification,
@@ -2454,10 +2455,10 @@ function renderTurn(m: Turn, settleCharts = false) {
             if (
               selection !== state.selection ||
               state.workspace?.usageScope !== scope ||
-              !state.detail?.messages.some((turn) => turn.id === m.id && turn.runId === m.runId)
+              !state.detail?.messages.some((turn) => turn.id === m.id && turn.runId === runId)
             )
               throw Error('GUI_ORIGINAL_RUN_CHANGED');
-            await refresh({ scope, messageId: m.id, runId: m.runId });
+            await refresh({ scope, messageId: m.id, runId });
           }
         )
       );
@@ -2754,10 +2755,12 @@ async function retryPausedPoll() {
     controls();
   }
 }
-async function refresh(original?: { scope: string; messageId: string; runId?: string }) {
+async function refresh(original?: { scope: string; messageId: string; runId: string }) {
   const scope = original?.scope;
   const selected = state.conversation,
     selection = state.selection;
+  if (original && (!selected || state.workspace?.usageScope !== scope))
+    throw Error('GUI_ORIGINAL_RUN_CHANGED');
   if (!selected) return;
   const seq = ++state.refreshSequence;
   const stale = () =>
@@ -2766,8 +2769,9 @@ async function refresh(original?: { scope: string; messageId: string; runId?: st
     (scope !== undefined && state.workspace?.usageScope !== scope);
   let detail;
   const paged = activeWorkspace().turnPagination === true;
+  const through = paged ? (original?.messageId ?? turnHistory.anchor) : undefined;
   const pageQuery = paged
-    ? '?turns=50' + (turnHistory.anchor ? '&through=' + encodeURIComponent(turnHistory.anchor) : '')
+    ? '?turns=50' + (through ? '&through=' + encodeURIComponent(through) : '')
     : '';
   try {
     detail = await api<Conversation>(
@@ -2781,11 +2785,25 @@ async function refresh(original?: { scope: string; messageId: string; runId?: st
     return;
   }
   if (stale()) return;
-  if (
-    original &&
-    !detail.messages.some((turn) => turn.id === original.messageId && turn.runId === original.runId)
-  )
-    throw Error('GUI_ORIGINAL_RUN_CHANGED');
+  if (original) {
+    const current = state.detail;
+    const item = detail.messages.find((turn) => turn.id === original.messageId);
+    if (
+      current?.id !== selected ||
+      detail.id !== selected ||
+      item?.runId !== original.runId ||
+      !current.messages.some(
+        (turn) => turn.id === original.messageId && turn.runId === original.runId
+      )
+    )
+      throw Error('GUI_ORIGINAL_RUN_CHANGED');
+    // The pinned window verifies this turn, not the surrounding history or other running turns.
+    state.appliedRefresh = seq;
+    current.messages = current.messages.map((turn) => (turn.id === item.id ? item : turn));
+    render();
+    scheduleRefresh();
+    return;
+  }
   state.appliedRefresh = seq;
   state.pollRecovery = 'idle';
   // Whichever read wins for this selection also settles its loading UI.

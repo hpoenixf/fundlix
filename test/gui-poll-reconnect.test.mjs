@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { startLocalGui } from '../src/gui-host/server.mts';
+import { readTurnIndex } from '../src/conversation/turn-index.mts';
 import { createConversation } from '../src/conversation/service.mts';
 import { hasBrowser, openSystemChrome } from './fixtures/system-chrome.mjs';
 
@@ -37,10 +38,10 @@ test('three failed reads pause; manual and online recovery coalesce and never re
       });
     }
   };
-  runInNewContext(
-    gui.slice(gui.indexOf('function scheduleRefresh()'), gui.indexOf('async function refresh()')),
-    context
-  );
+  const start = gui.indexOf('function scheduleRefresh()');
+  const end = gui.indexOf('async function refresh(', start);
+  assert.ok(start >= 0 && end > start, 'isolate polling without compiling the rest of the GUI');
+  runInNewContext(gui.slice(start, end), context);
   context.scheduleRefresh();
   for (let n = 0; n < 3; n++) {
     assert.equal(typeof timer, 'function');
@@ -122,6 +123,89 @@ test('a newer successful read cannot inherit the failure count of an older poll'
   assert.equal(state.failures, 0);
   assert.equal(state.appliedRefresh, 2);
   assert.equal(timer, undefined);
+});
+
+test('a scoped clarification read verifies its expanded older turn without replacing the current window', async (t) => {
+  await mkdir('test-output', { recursive: true });
+  const directory = await mkdtemp(resolve('test-output/clarification-page-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const scope = { directory, projectId: 'p', conversationId: 'c' };
+  await mkdir(resolve(directory, 'messages'));
+  await writeFile(
+    resolve(directory, 'conversation.json'),
+    JSON.stringify({
+      schemaVersion: 'research-conversation@1',
+      projectId: 'p',
+      conversationId: 'c'
+    })
+  );
+  const turns = Array.from({ length: 72 }, (_, i) => ({
+    id: 't' + i,
+    runId: 'r' + i,
+    status: 'active'
+  }));
+  for (const [i, turn] of turns.entries()) {
+    const path = resolve(directory, 'messages', turn.id + '.json');
+    await writeFile(path, '{}');
+    await utimes(path, 1000 + i, 1000 + i);
+  }
+  const target = turns[5];
+  const original = { scope: 'owner-a', messageId: target.id, runId: target.runId };
+  const state = {
+    conversation: 'c',
+    selection: 1,
+    refreshSequence: 0,
+    appliedRefresh: 0,
+    workspace: { usageScope: 'owner-a', turnPagination: true },
+    detail: { id: 'c', messages: [...turns] }
+  };
+  const turnHistory = { anchor: 't70', before: 't0', opened: true };
+  const reads = [];
+  let changed = false;
+  const context = {
+    state,
+    turnHistory,
+    activeWorkspace: () => state.workspace,
+    render() {},
+    scheduleRefresh() {},
+    async api(path, body, timeout, owner) {
+      assert.equal(body, undefined);
+      assert.equal(owner, 'owner-a');
+      const url = new URL(path, 'https://example.test');
+      assert.equal(url.pathname, '/api/conversations/c');
+      reads.push(url.search);
+      const through = url.searchParams.get('through');
+      const page = await readTurnIndex(scope, {
+        limit: Number(url.searchParams.get('turns')),
+        through: through && through + '.json'
+      });
+      return {
+        id: 'c',
+        messages: page.newestFirst.reverse().map(({ name }) => {
+          const turn = turns.find((row) => name === row.id + '.json');
+          return { ...turn, runId: changed ? 'different-run' : turn.runId, status: 'completed' };
+        })
+      };
+    }
+  };
+  const start = gui.indexOf('async function refresh(', gui.indexOf('function scheduleRefresh()'));
+  runInNewContext(gui.slice(start, gui.indexOf('function conversationHash(', start)), context);
+  await context.refresh(original);
+  assert.deepEqual(reads, ['?turns=50&through=t5']);
+  assert.deepEqual(
+    state.detail.messages.map((m) => m.id),
+    turns.map((m) => m.id)
+  );
+  assert.equal(state.detail.messages[5].status, 'completed');
+  assert.equal(state.detail.messages[4], turns[4]);
+  assert.equal(state.detail.messages[71], turns[71]);
+  assert.deepEqual(turnHistory, { anchor: 't70', before: 't0', opened: true });
+  changed = true;
+  await assert.rejects(context.refresh(original), /GUI_ORIGINAL_RUN_CHANGED/);
+  assert.equal(state.detail.messages[5].runId, target.runId);
+  state.workspace.usageScope = 'owner-b';
+  await assert.rejects(context.refresh(original), /GUI_ORIGINAL_RUN_CHANGED/);
+  assert.equal(reads.length, 2, 'changed owner must not issue another GET');
 });
 
 test(
