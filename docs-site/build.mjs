@@ -1,7 +1,7 @@
 import { readingPilot } from './reading-pilot.mjs';
 import { reportReceipt } from './report-example.mjs';
 import { proof } from './proof.mjs';
-import { titleBreak, welcome, scenarios, ecosystem, directory, experiment, casebook } from './showcase.mjs';
+import { titleBreak, welcome, scenarios, ecosystem, developers, disclosure, directory, experiment, casebook } from './showcase.mjs';
 import assert from 'node:assert/strict';
 import { retirementExample } from './retirement.mjs';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -369,7 +369,8 @@ function productMatrix(lang, i) {
       text(role) + '</span><strong>' + name + '</strong><span>' + text(task) +
       '</span><span class="go">' + text(action) + ' <span aria-hidden="true">→</span></span></a>';
   });
-  return section(m.title, para(m.relation) + '<div class="projects">' + cells.join('') + '</div>', 'ecosystem');
+  return section(m.title, para(m.relation) + '<div class="projects">' + cells.slice(0, 3).join('') + '</div>' +
+    disclosure(lang === 'zh' ? '研发套件 · Agent Engineering Suite' : 'Engineering tools · Agent Engineering Suite', cells[3]), 'ecosystem');
 }
 
 function dataPage(lang, inner) {
@@ -579,7 +580,7 @@ function pageContent(lang, i) {
       link(tech(lang), c.techSite + ' ↗') + '</div></section>';
     return [
       welcome(lang, c, inner, parentPrefix(lang, i), starLink, link),
-      scenarios(lang, inner(2)) + ecosystem(lang, inner, link) + devops + community +
+      scenarios(lang, inner(2)) + ecosystem(lang, inner, link) + developers(lang, inner, link, devops) + community +
         '<div class="fine" id="limits">' + text(c.limits) + ' ' + link(overviewName, overviewLabel(lang)) +
         ' · ' + link(parentPrefix(lang, 0) + indexName, isZh ? '双语试用与文档索引' : 'Bilingual guide to examples and docs') + '</div>'
     ];
@@ -615,7 +616,7 @@ function pageContent(lang, i) {
             link(inner(2), c.cta[0]) +
             '</p>'
         ) +
-        section(
+        reportExecution(isZh) + disclosure(isZh ? '研发套件 · Agent Engineering Suite' : 'Engineering tools · Agent Engineering Suite', section(
           c.suite.title,
           para(c.suite.detail) +
             '<p class="actions">' +
@@ -624,7 +625,7 @@ function pageContent(lang, i) {
             link(inner(5), c.suite.eval) +
             '</p>',
           'developer-suite'
-        ) + reportExecution(isZh) + productMatrix(lang, i)
+        )) + productMatrix(lang, i)
     ];
   }
 

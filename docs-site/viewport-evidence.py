@@ -17,7 +17,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 PUBLIC = Path(__file__).resolve().parent / 'public'
-PAGES = [f'/fundlix/{lang}{route}/' for lang in ('', 'zh-CN/') for route in ('product', 'suite', 'try')]
+PAGES = [f'/fundlix/{lang}{route}' for lang in ('', 'zh-CN/') for route in ('', 'product/', 'suite/', 'try/')]
 KEYS = {'Tab': '\ue004', 'Enter': '\ue007', 'Escape': '\ue00c'}
 METRICS = """
 const visible = e => e.checkVisibility({checkVisibilityCSS:true}) && e.getClientRects().length;
@@ -166,6 +166,37 @@ nonblank:masks.every(mask=>/[1-9]/.test(mask))};
                             raise ValueError('layout/link/resource check failed; see metrics')
                         if path.endswith('/product/') and row['adjacentRepeatedHeadings']:
                             raise ValueError('adjacent repeated Product headings; see measured text')
+                        if path in ('/fundlix/', '/fundlix/zh-CN/'):
+                            # A summary is a keyboard control even when no page scripts run.
+                            targets = ('suite', 'devops', 'eval-details', 'builder-path')
+                            state = js("return [...document.querySelectorAll('details.tool-disclosure')].map(e=>e.open)")
+                            if state != [False] * 4:
+                                raise ValueError('optional engineering and evaluation detail opened by default')
+                            row['tabsToSuiteSummary'] = tab_to('details.tool-disclosure:has(#suite)>summary')
+                            key('Enter')
+                            if not js("return document.getElementById('suite').closest('details').open"):
+                                raise ValueError('Suite summary did not respond to keyboard')
+                            key('Enter')
+                            if js("return document.getElementById('suite').closest('details').open"):
+                                raise ValueError('Suite disclosure could not be closed again with keyboard')
+                            # Native fragment revealing must work across a fresh document without JavaScript.
+                            cdp('Emulation.setScriptExecutionDisabled', {'value': True})
+                            try:
+                                revealed = []
+                                for target in targets:
+                                    post('/url', {'url': origin + path + 'suite/'})
+                                    post('/url', {'url': origin + path + '#' + target})
+                                    root = cdp('DOM.getDocument', {'depth': 0})['root']['nodeId']
+                                    node = cdp('DOM.querySelector', {'nodeId': root, 'selector': 'details.tool-disclosure:has(#' + target + ')' })['nodeId']
+                                    if not node:
+                                        raise ValueError('missing disclosure target: ' + target)
+                                    attrs = cdp('DOM.getAttributes', {'nodeId': node})['attributes']
+                                    if 'open' not in attrs[::2]:
+                                        raise ValueError('native fragment did not reveal disclosure without JavaScript: ' + target)
+                                    revealed.append(target)
+                                row['nativeFragmentRevealWithoutJS'] = revealed
+                            finally:
+                                cdp('Emulation.setScriptExecutionDisabled', {'value': False})
                         if path.endswith('/try/'):
                             row['tabsToExample'] = tab_to('a[href$="#fund-vs-benchmark"]')
                             row['exampleLinkText'] = js('return document.activeElement.innerText.trim()')

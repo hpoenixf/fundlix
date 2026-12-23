@@ -144,8 +144,22 @@ for (const [page, html] of docs) {
       assert.ok(devops.includes('href="https://github.com/hpoenixf/fundlix-devops#' + anchor + '"'), label + ' DevOps guide: ' + anchor);
     assert.ok(devops.includes(chinese ? '不会部署到真实服务器' : 'does not deploy to a live server'), label + ' distinguishes the local demo');
     const picker = html.split('<section class="open-tools" id="ecosystem">')[1]?.split('</section>')[0] ?? '';
-    for (const pkg of ['cli', 'data', 'eval', 'suite'])
+    for (const pkg of ['cli', 'data', 'eval'])
       assert.equal(picker.split('<code>@fundlix/' + pkg + '</code>').length - 1, 1, label + ' package picker: ' + pkg);
+    // The fragment targets must be *inside* native default-closed details, not on the details element itself.
+    const folds = [...html.matchAll(/<details class="tool-disclosure"><summary>([^<]+)<\/summary>([\s\S]*?)<\/details>/g)];
+    assert.equal(folds.length, 4, label + ' four optional disclosures');
+    for (const id of ['suite', 'devops', 'builder-path', 'eval-details']) {
+      const own = folds.filter(([, , body]) => body.includes('id="' + id + '"'));
+      assert.equal(own.length, 1, label + ' native fragment reveal: ' + id);
+    }
+    assert.ok(!picker.includes('@fundlix/suite') && !picker.includes('sample-suite'), label + ' research-first picker');
+    assert.equal(html.split('<code>@fundlix/suite</code>').length - 1, 1, label + ' Suite available on demand');
+    const suite = folds.find(([, , body]) => body.includes('id="suite"'))[2];
+    assert.ok(suite.includes('sample-suite'), label + ' Suite preview retained');
+    const evalDetail = folds.find(([, , body]) => body.includes('id="eval-details"'))[2];
+    assert.ok(evalDetail.includes('sample-eval') && evalDetail.includes('8/30') && evalDetail.includes('10/30'), label + ' original evaluation comparison retained');
+    assert.ok(html.indexOf('id="investing-questions"') < html.indexOf('id="developer-tools"'), label + ' prioritize consumer tasks');
     const overview = readFileSync(resolve(root, page, 'overview.txt'), 'utf8');
     for (const [name, version] of Object.entries(packages)) {
       const command = name === 'suite' ? 'npx @fundlix/suite@' + version + ' demo' : 'npm install --save-exact @fundlix/' + name + '@' + version;
@@ -211,10 +225,9 @@ for (const prefix of ['', zh]) {
     const projectLinks = [...block.matchAll(/<a class="project" href="([^"]+)">([\s\S]*?)<\/a>/g)];
     const homeTools = [
       ['Fundlix Data', 'data/'],
-      ['Fundlix Eval', 'eval/'],
-      ['Agent Engineering Suite', 'suite/']
+      ['Fundlix Eval', 'eval/']
     ];
-    assert.equal(projectLinks.length, route ? 4 : 3);
+    assert.equal(projectLinks.length, route ? 4 : 2);
     for (const [packageName, guide] of route ? [
       ['@fundlix/cli', 'product/#capabilities'],
       ['@fundlix/data', 'data/'],
@@ -225,8 +238,16 @@ for (const prefix of ['', zh]) {
       assert.equal(cards.length, 1, prefix + route + ' task card for ' + packageName);
       assert.equal(new URL(cards[0][1], base + prefix + route).href, base + prefix + guide);
     }
-    for (const slug of ['data/', 'product/', 'eval/', 'suite/'])
+    for (const slug of route ? ['data/', 'product/', 'eval/', 'suite/'] : ['data/', 'product/', 'eval/'])
       assert.ok(hasLink(block, prefix + route, base + prefix + slug + (slug === 'product/' ? '#capabilities' : '')), prefix + route + ' project link ' + slug);
+    if (!route) {
+      const suitePanel = docs.get(prefix).match(/<div id="suite">([\s\S]*?)<\/details>/)?.[1];
+      assert.ok(suitePanel && hasLink(suitePanel, prefix, base + prefix + 'suite/'), prefix + ' collapsed Suite card retains matching language guide');
+    } else {
+      const folds = [...docs.get(prefix + route).matchAll(/<details class="tool-disclosure"><summary>[^<]+<\/summary>([\s\S]*?)<\/details>/g)];
+      assert.equal(folds.filter(([, body]) => body.includes('id="developer-suite"')).length, 1, prefix + ' product Suite section is optional');
+      assert.equal(folds.filter(([, body]) => body.includes('@fundlix/suite')).length, 1, prefix + ' product Suite matrix card is optional');
+    }
   }
   assert.ok(data.indexOf('id="coverage"') < data.indexOf('id="install"'));
   assert.match(data, /id="coverage"[\s\S]+HiThink|id="coverage"[\s\S]+同花顺/);

@@ -119,6 +119,13 @@ meter::-moz-meter-bar{background:var(--leaf)}
 .extras{gap:.55rem 1.35rem;flex-wrap:wrap;margin-top:1rem}
 .tool-grid,.projects,.cards.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.25rem}
 .tool-grid{margin-top:2.25rem}
+.tool-grid.research-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tool-disclosure{border:1px solid var(--line);border-radius:12px;background:white;margin-top:.75rem;min-width:0}
+.tool-disclosure>summary{padding:1rem 1.15rem;margin-bottom:0;line-height:1.5;overflow-wrap:anywhere}
+.tool-disclosure[open]>summary{border-bottom:1px solid var(--line)}
+.tool-disclosure>.disclosure-content{padding:1.1rem 1.2rem}
+.tool-disclosure .section{padding:0;border:0}
+.tool-disclosure .sample{min-height:0}
 .project,.card{padding:clamp(1.2rem,2vw,1.85rem);border-radius:18px;border:1px solid var(--line);background:white;min-width:0}
 .project{display:flex;flex-direction:column;gap:.8rem;text-decoration:none;color:var(--sub);transition:box-shadow .18s,border-color .18s}
 .project:hover{border-color:#8bb7a9;box-shadow:0 12px 28px #1238340f}
@@ -238,7 +245,7 @@ thead th{font-size:.88rem}
   .hero h1{font-size:clamp(3.25rem,8vw,4.35rem)}
   .pitch p{max-width:33em}
   .report{width:min(100%,550px);padding:1.8rem;margin:auto}
-  .tool-grid,.cards.three{grid-template-columns:1fr}
+  .tool-grid,.tool-grid.research-pair,.cards.three{grid-template-columns:1fr}
   .sample{min-height:110px;padding:1rem 1.4rem}
   .scene{grid-template-columns:1fr 1fr}
   .visual{gap:1.5rem;font-size:.9rem}
