@@ -3637,15 +3637,19 @@ byId('new').addEventListener('click', () => {
     });
 });
 byId('stop').addEventListener('click', stopCurrentRun);
-window.addEventListener('online', () => void retryPausedPoll());
-byId('conversation-retry').addEventListener('click', () => {
+function retryConversationRead(online = false) {
   if (state.pollRecovery !== 'idle') {
     void retryPausedPoll();
     return;
   }
-  if (state.loadFailed && !state.submitting && state.conversation)
-    void select(state.conversation, conversationHash().messageId);
-});
+  if (!state.loadFailed || state.loading || state.submitting || !state.conversation) return;
+  // Initial reads fail before polling begins. Recover the same conversation
+  // and anchor, but never close a different workspace view on reconnect.
+  if (online && (scheduleMode() || byId('main').dataset.ownerMemory === 'true')) return;
+  void select(state.conversation, turnHistory.anchor);
+}
+window.addEventListener('online', () => retryConversationRead(true));
+byId('conversation-retry').addEventListener('click', () => retryConversationRead());
 byId('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (
