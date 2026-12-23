@@ -1,4 +1,5 @@
 import { run } from '../composition/runtime.mts';
+import type { Gateway } from '../runtime/contracts.mts';
 
 export type Turn = Readonly<{
   messages: readonly unknown[];
@@ -11,6 +12,7 @@ type LocalInput = Readonly<{
   outputRoot?: string;
   gateway:
     | { mode: string; next(turn: Turn): Promise<unknown> }
+    | Pick<Gateway, 'mode' | 'next'>
     | ReturnType<typeof import('../providers/fixture.mts').createFixtureGateway>
     | Awaited<ReturnType<typeof import('../mcp/extensions.mts').prepareSkillMcp>>['gateway'];
   extensions?: readonly { name: string }[];

@@ -259,7 +259,7 @@ export async function runAgentCli(
   }
   if (options.case === 'local-pdf') {
     try {
-      const { preparePdfDemo } = await import('../pdf-demo.mjs');
+      const { preparePdfDemo } = await import('./demos/local-pdf.mts');
       const selection = {
         path: options.pdf,
         page: Number(options['pdf-page'] || 1)
@@ -299,7 +299,7 @@ export async function runAgentCli(
   }
   if (options.case === 'result-consumption') {
     try {
-      const { prepareResultConsumption } = await import('../result-consumption-demo.mjs');
+      const { prepareResultConsumption } = await import('./demos/result-consumption.mts');
       const result = await run({
         question:
           'Resolve two exact original synthetic rows, calculate once, and deliver the same result in report and CSV.',
@@ -319,7 +319,7 @@ export async function runAgentCli(
   }
   if (options.case === 'artifact-table') {
     try {
-      const { createArtifactDemoGateway } = await import('../artifact-demo.mjs');
+      const { createArtifactDemoGateway } = await import('./demos/artifact-table.mts');
       const result = await run({
         question:
           'Generate an explicit synthetic CSV table and cited report through the ordinary tool chain.',

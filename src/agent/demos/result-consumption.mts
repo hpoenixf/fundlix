@@ -1,5 +1,8 @@
+import type { History, Proposal } from '../../runtime/contracts.mts';
+import type { Fields } from '../../providers/contracts.mts';
+
 import { readFile } from 'node:fs/promises';
-import { sha256 } from './artifacts/source.mts';
+import { sha256 } from '../../artifacts/source.mts';
 
 // One fixed original synthetic fixture through the existing Source/Result Host
 // extension seam. No arbitrary path, input importer or second execution loop.
@@ -10,13 +13,13 @@ export function prepareResultConsumption() {
       description: 'Acquire the fixed original synthetic same-snapshot table; no external data.',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
       sourceResult: true,
-      validate(args) {
+      validate(args: unknown) {
         if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length)
           throw new Error('No arguments accepted');
       },
       async execute() {
         const text = await readFile(
-          new URL('../fixtures/comparison-table.json', import.meta.url),
+          new URL('../../../fixtures/comparison-table.json', import.meta.url),
           'utf8'
         );
         return {
@@ -35,18 +38,28 @@ export function prepareResultConsumption() {
   let step = 0;
   const gateway = {
     mode: 'fixture',
-    async next({ messages }) {
+    async next({ messages }: { messages: History }): Promise<Proposal> {
       step++;
-      const results = messages.filter((m) => m.role === 'tool').map((m) => m.result);
+      const results = messages.filter((m) => m.role === 'tool').map((m) => m.result!);
       if (results.some((r) => r.status !== 'succeeded'))
         throw new Error('Fixture observed failed tool');
-      const values = results.map((r) => r.value);
-      const call = (name, args) => ({
+      const values = results.map((r) => r.value) as (
+        | Readonly<{
+            sourceId?: string;
+            resultRef?: string;
+            calculation?: string;
+            binding?: unknown;
+            format?: string;
+            artifactId?: string;
+          }>
+        | undefined
+      )[];
+      const call = (name: string, args: Fields): Proposal => ({
         kind: 'calls',
         calls: [{ id: 'comparison-' + step, name, arguments: args }]
       });
       if (step === 1) return call('read_comparison', {});
-      const source = values.find((v) => v?.sourceId);
+      const source = values.find((v) => v?.sourceId)!;
       if (step === 2)
         return call('calculate_change', {
           resultRef: source.resultRef,

@@ -1,11 +1,14 @@
+import type { History, Proposal } from '../../runtime/contracts.mts';
+import type { Fields } from '../../providers/contracts.mts';
+
 // Original synthetic structured rows; proposals use the same Runtime/Host as all other cases.
 export function createArtifactDemoGateway() {
   let step = 0;
   return {
     mode: 'fixture',
-    async next({ messages }) {
+    async next({ messages }: { messages: History }): Promise<Proposal> {
       step++;
-      const call = (name, args) => ({
+      const call = (name: string, args: Fields): Proposal => ({
         kind: 'calls',
         calls: [{ id: 'artifact-step-' + step, name, arguments: args }]
       });
@@ -20,12 +23,14 @@ export function createArtifactDemoGateway() {
             ['connection', 'online', 'online']
           ]
         });
-      const values = messages.filter((m) => m.role === 'tool').map((m) => m.result.value);
+      const values = messages.filter((m) => m.role === 'tool').map((m) => m.result!.value) as (
+        Readonly<{ sourceId?: string; artifactId?: string }> | undefined
+      )[];
       if (step === 4)
         return call('save_report', {
           text: '# Synthetic functionality change table\n\nThe attached CSV is deterministically encoded from explicit synthetic rows. Both acquired pages remain the source snapshots. Runtime evidence, not model quality scoring.',
-          sourceIds: values.filter((v) => v?.sourceId).map((v) => v.sourceId),
-          attachmentIds: [values.find((v) => v?.artifactId).artifactId]
+          sourceIds: values.filter((v) => v?.sourceId).map((v) => v!.sourceId),
+          attachmentIds: [values.find((v) => v?.artifactId)!.artifactId]
         });
       return { kind: 'final', text: 'Report and CSV saved with actual receipts.' };
     }

@@ -1,5 +1,8 @@
+import type { History, Proposal } from '../../runtime/contracts.mts';
+import type { Fields } from '../../providers/contracts.mts';
+
 // Scripted decisions; production local PDF parser, Host and file delivery.
-export function preparePdfDemo({ path, page = 1 } = {}) {
+export function preparePdfDemo({ path, page = 1 }: { path?: string; page?: number } = {}) {
   if (!Number.isSafeInteger(page) || page < 1 || page > 16) throw new Error('PDF_INVALID_PAGE');
   let step = 0;
   return {
@@ -7,9 +10,15 @@ export function preparePdfDemo({ path, page = 1 } = {}) {
     allowedTools: ['read_pdf_page', 'read_result', 'save_report'],
     gateway: {
       mode: 'fixture',
-      async next({ messages }) {
-        const values = messages.filter((m) => m.role === 'tool').map((m) => m.result.value);
-        const call = (name, args) => ({
+      async next({ messages }: { messages: History }): Promise<Proposal> {
+        const values = messages
+          .filter((m) => m.role === 'tool')
+          .map((m) => m.result!.value) as Readonly<{
+          sourceId: string;
+          resultRef: string;
+          text: string;
+        }>[];
+        const call = (name: string, args: Fields): Proposal => ({
           kind: 'calls',
           calls: [{ id: 'pdf-' + ++step, name, arguments: args }]
         });
