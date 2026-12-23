@@ -209,6 +209,85 @@ test('a scoped clarification read verifies its expanded older turn without repla
   assert.equal(reads.length, 2, 'changed owner must not issue another GET');
 });
 
+test('checking an unknown clarification reply keeps a waiting draft until the original receipt is read', async () => {
+  const question = { questionId: 'q', questionHash: 'hash', responseId: 'reply' };
+  const row = {
+    id: 'turn',
+    runId: 'original',
+    status: 'active',
+    working: false,
+    clarification: { ...question, state: 'waiting', canAnswer: true }
+  };
+  const state = {
+    conversation: 'chat',
+    selection: 1,
+    refreshSequence: 0,
+    appliedRefresh: 0,
+    pinnedTurnReads: new WeakMap(),
+    workspace: { usageScope: 'owner', turnPagination: true },
+    detail: { id: 'chat', messages: [row] }
+  };
+  const original = {
+    scope: 'owner',
+    messageId: row.id,
+    runId: row.runId,
+    unknownClarification: question
+  };
+  let renders = 0;
+  const requests = [];
+  const context = {
+    state,
+    turnHistory: {},
+    activeWorkspace: () => state.workspace,
+    render() {
+      renders++;
+    },
+    scheduleRefresh() {},
+    api(path, body, timeout, owner) {
+      assert.equal(path, '/api/conversations/chat?turns=50&through=turn');
+      assert.equal(body, undefined);
+      assert.equal(owner, 'owner');
+      return new Promise((resolve) => requests.push(resolve));
+    }
+  };
+  const start = gui.indexOf('async function refresh(', gui.indexOf('function scheduleRefresh()'));
+  runInNewContext(gui.slice(start, gui.indexOf('function conversationHash(', start)), context);
+  const read = async (item) => {
+    const pending = context.refresh(original);
+    requests.at(-1)({ id: 'chat', messages: [item] });
+    return pending;
+  };
+  assert.equal(await read({ ...row }), 'still-waiting');
+  assert.equal(renders, 0);
+  assert.equal(state.detail.messages[0], row);
+  await assert.rejects(
+    read({ ...row, clarification: { ...row.clarification, questionId: 'different' } }),
+    /GUI_ORIGINAL_RUN_CHANGED/
+  );
+  assert.equal(renders, 0);
+  const receipt = {
+    ...row,
+    clarification: { ...row.clarification, state: 'received', canAnswer: false, answer: '合成补充' }
+  };
+  const older = context.refresh(original);
+  await read(receipt);
+  assert.equal(renders, 1);
+  assert.equal(state.detail.messages[0], receipt);
+  requests.at(-2)({ id: 'chat', messages: [row] });
+  await older;
+  assert.equal(
+    state.detail.messages[0],
+    receipt,
+    'a delayed waiting response cannot erase the receipt'
+  );
+  assert.equal(renders, 1);
+  const changedOwner = context.refresh(original);
+  state.workspace.usageScope = 'other-owner';
+  requests.at(-1)({ id: 'chat', messages: [row] });
+  await assert.rejects(changedOwner, /GUI_ORIGINAL_RUN_CHANGED/);
+  assert.equal(renders, 1);
+});
+
 test(
   'installed Chrome reconnects a paused conversation by reading it once without resending the turn',
   {
@@ -288,6 +367,108 @@ test(
     ]);
   }
 );
+test(
+  'installed Chrome reads the original clarification after a lost submission response without another POST',
+  {
+    skip: hasBrowser ? false : 'System Chrome and matching ChromeDriver are not available',
+    timeout: 40_000
+  },
+  async (t) => {
+    await mkdir('test-output', { recursive: true });
+    const projectDir = await mkdtemp(resolve('test-output/clarification-readback-'));
+    const app = await startLocalGui({
+      projectDir,
+      env: {},
+      fetchImpl() {
+        assert.fail('No provider request is permitted');
+      }
+    });
+    t.after(async () => {
+      await app.close();
+      await rm(projectDir, { recursive: true, force: true });
+    });
+    const id = 'synthetic-clarification-readback';
+    await createConversation({ projectDir, conversationId: id });
+    const { command, js, until } = await openSystemChrome(t);
+    // Use the real browser UI and a synthetic same-origin HTTP response boundary.
+    // The first POST is deliberately not replayed. A read initially fails, then
+    // the original Run is still waiting, then its receipt arrives.
+    const setup = `const nativeFetch=window.fetch.bind(window);
+    window.receipt={reads:0,writes:0,committed:false,bodies:[],scopes:[]};
+    const path='/api/conversations/${id}';
+    window.fetch=async function(input, options){
+      const url=new URL(input,location.href), method=options?.method??'GET';
+      if(url.origin!==location.origin)throw Error('fixture origin');
+      if(url.pathname===path+'/messages/turn-a/clarification' && method==='POST'){
+        receipt.writes++;receipt.bodies.push(JSON.parse(options.body));
+        receipt.scopes.push(new Headers(options.headers).get('x-owner-timeline-workspace'));
+        throw new TypeError('fixture response lost');
+      }
+      if(method!=='GET')throw Error('unexpected write');
+      if(url.pathname==='/api/workspace'){
+        const response=await nativeFetch(input,options);
+        if(!response.ok)return response;
+        const data=await response.json();
+        return Response.json({...data,usageScope:'owner-synthetic',turnPagination:true});
+      }
+      if(url.pathname!==path)return nativeFetch(input,options);
+      const data={id:'${id}',messages:[],older:null};
+      const scoped=new Headers(options?.headers).get('x-owner-timeline-workspace');
+      if(scoped){
+        receipt.scopes.push(scoped);
+        receipt.reads++;
+        if(receipt.reads===1)throw new TypeError('fixture read offline');
+      }
+      data.messages=[{id:'turn-a',runId:'original',phase:null,status:'active',working:false,question:'合成研究',
+        clarification:{questionId:'q',questionHash:'hash',responseId:'reply',question:'请选择基金',deadlineAt:Date.now()+60000,
+          state:receipt.committed?'received':'waiting',canAnswer:!receipt.committed,...(receipt.committed?{answer:'合成补充'}:{})}}];
+      data.older=null;
+      return Response.json(data);
+    }`;
+    await command('/goog/cdp/execute', {
+      cmd: 'Page.addScriptToEvaluateOnNewDocument',
+      params: { source: setup }
+    });
+    await command('/url', { url: app.origin + '/#' + id });
+    const panel = 'document.querySelector(\'[aria-label="研究补充"]\')';
+    await until('return !!' + panel + '?.querySelector("textarea")');
+    await js(
+      `const input=${panel}.querySelector('textarea');input.value='合成补充';input.dispatchEvent(new Event('input')); ${panel}.querySelector('button').click();`
+    );
+    await until(`return ${panel}.querySelector('button').textContent==='核对原任务状态'`);
+    assert.deepEqual(await js('return [receipt.writes, receipt.reads]'), [1, 0]);
+    const click = `${panel}.querySelector('button').click()`;
+    await js(click);
+    await until(`return ${panel}.textContent.includes('提交结果仍未知。输入已保留')`);
+    assert.equal(await js(`return ${panel}.querySelector('textarea').value`), '合成补充');
+    await js(click);
+    await until(`return ${panel}.textContent.includes('仍在等待补充，尚未确认本次提交')`);
+    assert.equal(await js(`return ${panel}.querySelector('textarea').value`), '合成补充');
+    await js('receipt.committed=true; ' + click);
+    await until(
+      `return ${panel}.textContent.includes('你的补充：合成补充') && !${panel}.querySelector('textarea')`
+    );
+    assert.deepEqual(
+      await js('return [receipt.writes,receipt.reads,receipt.bodies,receipt.scopes,location.hash]'),
+      [
+        1,
+        3,
+        [
+          {
+            expectedRunId: 'original',
+            questionId: 'q',
+            questionHash: 'hash',
+            responseId: 'reply',
+            text: '合成补充'
+          }
+        ],
+        Array(4).fill('owner-synthetic'),
+        '#' + id
+      ]
+    );
+  }
+);
+
 test('a full reconnect and the original-turn read settle independently in both orders', async () => {
   for (const mode of [
     'pinned-first',
