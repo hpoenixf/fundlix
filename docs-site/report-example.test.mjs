@@ -19,6 +19,15 @@ test('a wrong PDF, another calculation receipt or a mismatched source page fails
   }
 });
 
+test('the same document and page cannot refer to a different material revision', () => {
+  const r = structuredClone(reportReceipt());
+  // This is the manifest of the synthetic FY2024 PDF with one extra newline.
+  // Its page number and document ID are unchanged, but its byte version differs.
+  r.rows[0].sourceRef =
+    'orion-fy2024@047d36ed0486757f30c1e7c342c4b5d5f1ecec2ffae29940c1746ad8e8a548d4:p1';
+  assert.throws(() => validateReceipt(r), /locked material version and page/);
+});
+
 test('each reported amount reproduces its comparable value in the units of that filing', () => {
   const { rows } = reportReceipt();
   assert.deepEqual(rows.map(({ period, raw, reportedUnit, scale, normalizedValue }) =>
