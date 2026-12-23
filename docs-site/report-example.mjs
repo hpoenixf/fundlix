@@ -8,6 +8,12 @@ import { financialScale, normalizeFinancialNumber, parseFinancialNumber } from '
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const readJSON = path => JSON.parse(readFileSync(path, 'utf8'));
 const ids = ['orion-revenue-2024', 'orion-revenue-2025'];
+// Fixture pins from the verified offline run's current-material manifests.
+// The version in a sourceRef is this manifest digest, not the original PDF digest.
+const orionMaterialManifests = [
+  '39d10239cf465d69a24ff6deaf56a18e67282e83da810dce201a9ba4ea8ddc3f',
+  '97f4c91756f59f30d925bbebbcdee64ee0e7c35c0dafa9f9b0bc69b2ad13f6d4'
+];
 const fixture = id => readFileSync(new URL('../fixtures/financial-report/' + id + '.pdf', import.meta.url));
 
 // Only public, deterministic fields. No environment, absolute paths, raw logs or accounts.
@@ -47,8 +53,12 @@ export function validateReceipt(r) {
     const disclosureId = 'orion-fy' + (2024 + i);
     assert.equal(row.disclosureId, disclosureId);
     assert.equal(row.originalSha256, digest(fixture(disclosureId)), 'Source does not match the cited PDF');
-    assert.ok(row.sourceRef.startsWith(disclosureId + '@') && row.sourceRef.endsWith(':p1'), 'Source page differs');
     assert.equal(row.page, 1);
+    assert.equal(
+      row.sourceRef,
+      `${disclosureId}@${orionMaterialManifests[i]}:p${row.page}`,
+      'Source reference does not match the locked material version and page'
+    );
     assert.equal(row.unit, 'USD million');
     assert.equal(row.period, 'FY' + (2024 + i));
     const scale = financialScale(row.reportedUnit, row.unit);
