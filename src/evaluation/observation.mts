@@ -2,7 +2,6 @@ import { readTimeline } from '../runtime/observe.mts';
 
 import type { evaluateRuns } from './evaluate.mts';
 import { isEvalIdentity as isIdentity, readEvalTimeline } from './run-timeline.mts';
-export { readEvalTimeline };
 
 type EvaluationRow = Awaited<ReturnType<typeof evaluateRuns>>['cases'][number];
 type IdFields = Partial<Readonly<Record<'artifactId' | 'revisionId' | 'sha256', unknown>>>;

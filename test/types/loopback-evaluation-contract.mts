@@ -1,4 +1,4 @@
-import { buildEvalObservation } from '../../src/eval-observation.mjs';
+import { buildEvalObservation } from '../../src/evaluation/observation.mts';
 import { evaluateRuns } from '../../src/evaluation/evaluate.mts';
 
 const result = await evaluateRuns({ cases: [] });

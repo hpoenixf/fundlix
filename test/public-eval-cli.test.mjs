@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-import { buildEvalObservation, readEvalTimeline } from '../src/eval-observation.mjs';
+import { buildEvalObservation } from '../src/evaluation/observation.mts';
+import { readEvalTimeline } from '../src/evaluation/run-timeline.mts';
 
 const cmd = promisify(execFile);
 const entry = fileURLToPath(new URL('../src/public-eval-cli.mjs', import.meta.url));

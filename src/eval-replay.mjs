@@ -3,7 +3,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import definitions from '../fixtures/cases.json' with { type: 'json' };
 import documents from '../fixtures/documents.json' with { type: 'json' };
-import { readEvalTimeline } from './eval-observation.mjs';
+import { readEvalTimeline } from './evaluation/run-timeline.mts';
 import { readTimeline } from './runtime/observe.mts';
 import { readFixturePage, sha256, validateSource } from './artifacts/source.mts';
 import { safeDirectory } from './storage/files.mts';
