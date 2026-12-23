@@ -1,5 +1,6 @@
 import { visualBinding, visualMarker, visualSourceId, type VisualPage } from './visual-proof.mts';
-import { fork, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { readPdfFrames } from './parser-channel.mts';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { open, constants, readFile, realpath } from 'node:fs/promises';
@@ -129,24 +130,36 @@ async function parseBoundedPdfBytes(
     timer = setTimeout(() => finish('PDF_TIMEOUT'), timeoutMs);
     try {
       cancelled(signal);
-      child = fork(fileURLToPath(workerUrl), [], {
-        execPath: process.execPath,
-        execArgv: ['--max-old-space-size=128', '--disallow-code-generation-from-strings'],
-        serialization: 'advanced',
-        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-        env: { LANG: 'C.UTF-8', TZ: 'UTC', PDF2JSON_DISABLE_LOGS: '1' }
-      });
+      child = spawn(
+        process.execPath,
+        [
+          '--max-old-space-size=128',
+          '--disallow-code-generation-from-strings',
+          fileURLToPath(new URL('./parser-channel.mts', import.meta.url)),
+          fileURLToPath(workerUrl),
+          ...(linked ? [allowPrefix ? 'linked-web-pdf-bounded@1' : 'linked-web-pdf@1'] : [])
+        ],
+        {
+          stdio: ['pipe', 'pipe', 'ignore'],
+          env: { LANG: 'C.UTF-8', TZ: 'UTC', PDF2JSON_DISABLE_LOGS: '1' }
+        }
+      );
       child.once('error', () => finish('PDF_PARSE_FAILED'));
-      child.once('exit', () => {
+      child.once('close', () => {
         exited = true;
         if (settled) deliver();
         else finish('PDF_PARSE_FAILED');
       });
-      child.on('message', (message) => {
+      // Worst case JSON-escaped page text, the already bounded serialized
+      // tables, and the envelope. Child stdout never enters an IPC decoder.
+      let ready = false;
+      const read = readPdfFrames(6 * limits.totalTextBytes + 131072 + 4096, (message) => {
         if (settled) return;
         try {
           if (!object(message)) throw new Error('protocol');
           if (message?.kind === 'ready') {
+            if (ready) throw new Error('protocol');
+            ready = true;
             onReady?.();
             return;
           }
@@ -197,19 +210,20 @@ async function parseBoundedPdfBytes(
           finish('PDF_PARSE_FAILED');
         }
       });
+      child.stdout!.on('data', (chunk: Buffer) => {
+        if (settled) return;
+        try {
+          read(chunk);
+        } catch {
+          finish('PDF_PARSE_FAILED');
+        }
+      });
+      child.stdout!.on('error', () => finish('PDF_PARSE_FAILED'));
+      child.stdin!.on('error', () => finish('PDF_PARSE_FAILED'));
       onSpawn?.(child.pid);
       cancelled(signal);
-      child.send(
-        {
-          bytes,
-          ...(linked
-            ? { profile: allowPrefix ? 'linked-web-pdf-bounded@1' : 'linked-web-pdf@1' }
-            : {})
-        },
-        (sendError) => {
-          if (sendError) finish('PDF_PARSE_FAILED');
-        }
-      );
+      // Preserve the caller's input at admission. Pipe writes can complete asynchronously.
+      child.stdin!.end(Buffer.from(bytes));
     } catch (e) {
       finish(failureCode(e) === 'PDF_CANCELLED' ? 'PDF_CANCELLED' : 'PDF_PARSE_FAILED');
     }
