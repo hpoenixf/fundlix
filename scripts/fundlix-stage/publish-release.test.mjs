@@ -115,7 +115,7 @@ function fake(initial = {}, input = args) {
   };
   const pr = () => ({
     number: 4,
-    user: { login: owner },
+    user: { login: state.wrongPR ? "not-the-owner" : owner },
     state: state.merged ? "closed" : "open",
     draft: false,
     merged: state.merged,
@@ -143,6 +143,8 @@ function fake(initial = {}, input = args) {
         ["heads/" + headBranch]: state.intentHead,
         ["tags/" + tag]: state.tagHead,
       }[target];
+      if (!sha && !options.missing)
+        throw Object.assign(Error("GITHUB_API_ERROR"), { status: 404 });
       return sha
         ? { ref: "refs/" + target, object: { type: "commit", sha } }
         : null;
@@ -154,7 +156,7 @@ function fake(initial = {}, input = args) {
             tag_name: tag,
             name: tag,
             body: JSON.parse(review).notes,
-            draft: false,
+            draft: state.draft ?? false,
             prerelease: false,
             published_at: "2026-12-20T00:00:00Z",
             id: 7,
@@ -361,6 +363,95 @@ test("one authorized owner PR followed by public readback; repeated run does not
   assert.equal(result.archiveSha256, sha256);
   assert.equal(state.uploads.length, 2);
   assert.equal(state.observedWrites.length, 4);
+});
+
+
+test("a completed release can be verified after both temporary branches are removed", async () => {
+  const { io, state } = fake({
+    merged: true,
+    pub: true,
+    tagHead: merge,
+    releaseHead: null,
+    intentHead: null,
+    expired: true,
+  });
+  const result = await reconcile(
+    { ...args, approval },
+    {
+      ...io,
+      verifyStage: async () =>
+        assert.fail("published readback must not request new authorization"),
+    },
+  );
+  assert.equal(result.phase, "PUBLISHED_VERIFIED");
+  assert.equal(result.pr, 4);
+  assert.equal(result.mergeSha, merge);
+  assert.equal(result.archiveSha256, sha256);
+  assert.equal(result.assetCount, 2);
+  assert.equal(state.uploads.length, 2);
+  assert.deepEqual(state.observedWrites, []);
+});
+
+test("missing release branch still blocks new, waiting, draft and interrupted recovery", async () => {
+  for (const [initial, override] of [
+    [{}, {}],
+    [{ merged: true }, {}],
+    [{ merged: true, pub: true, draft: true, tagHead: merge }, {}],
+    [
+      {
+        merged: true,
+        run: {
+          id: 14,
+          status: "completed",
+          conclusion: "cancelled",
+          run_attempt: 1,
+        },
+      },
+      { recoveryRun: 14 },
+    ],
+  ]) {
+    const { io, state } = fake({ ...initial, releaseHead: null });
+    await assert.rejects(
+      () => reconcile({ ...args, approval, ...override }, io),
+      (error) => error.message === "GITHUB_API_ERROR" && error.status === 404,
+    );
+    assert.deepEqual(state.observedWrites, []);
+    assert.deepEqual(state.uploads, []);
+  }
+});
+
+test("deleting branches cannot substitute for the exact merged PR and stable tag", async () => {
+  for (const [addition, pattern] of [
+    [{ tagHead: null }, /PUBLIC_RELEASE_NOT_EXACT/],
+    [{ tagHead: candidate }, /EXISTING_TAG_OR_MERGE_CONFLICT/],
+    [{ merged: false }, /EXISTING_RELEASE_NOT_OWNED_BY_THIS_PR/],
+    [{ wrongPR: true }, /PR_NOT_THE_OWNER_PUBLICATION/],
+    [{ wrongParent: true }, /PUBLICATION_FIRST_PARENT_DIFFERS/],
+    [{ extra: true }, /PUBLICATION_CHANGED_UNTESTED_FILES/],
+  ]) {
+    const { io, state } = fake({
+      merged: true,
+      pub: true,
+      tagHead: merge,
+      releaseHead: null,
+      ...addition,
+    });
+    await assert.rejects(() => reconcile({ ...args, approval }, io), pattern);
+    assert.deepEqual(state.observedWrites, []);
+    assert.deepEqual(state.uploads, []);
+  }
+});
+
+test("branch-independent terminal readback still verifies public asset bytes", async () => {
+  const { io, state } = fake({
+    merged: true,
+    pub: true,
+    tagHead: merge,
+    releaseHead: null,
+    badBytes: true,
+  });
+  await assert.rejects(() => reconcile(args, io), /PUBLIC_ASSET_BYTES_DIFFER/);
+  assert.deepEqual(state.observedWrites, []);
 });
 
 test("lost write results reconcile; a protected merge denial is not retried", async () => {
