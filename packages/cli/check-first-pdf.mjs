@@ -45,6 +45,12 @@ globalThis.fetch = () => { writeFileSync(${JSON.stringify(unexpectedFetch)}, 'at
     return result;
   }
   run(['project', 'init', ...project, '--config', config]);
+  const preview = JSON.parse(run(['project', 'inspect', ...project]).stdout);
+  assert.equal(preview.config.gateway.mode, 'fixture');
+  assert.equal(preview.config.gateway.provider, 'fixture');
+  assert.equal(preview.config.gateway.model, 'offline');
+  assert.ok(preview.config.capabilities.includes('pdf'));
+  assert.equal(preview.config.limits.model, 24);
   const { manifestSha256 } = JSON.parse(
     run(['source', 'import', ...project, '--files', manifestInput]).stdout
   );
@@ -71,5 +77,13 @@ globalThis.fetch = () => { writeFileSync(${JSON.stringify(unexpectedFetch)}, 'at
     assert.equal(saved.run.rootUsage.model, 0);
   }
   assert.match(run(['run', 'report', ...project, ...runId], 1).stderr, /PROJECT_REPORT_NOT_READY/);
+  assert.match(
+    run(['report', 'serve', ...project, ...runId, '--port', '0'], 1).stderr,
+    /PROJECT_REPORT_NOT_READY/
+  );
+  const after = JSON.parse(run(['run', 'inspect', ...project, ...runId]).stdout);
+  assert.equal(after.sourceManifestSha256, manifestSha256);
+  assert.equal(after.phase, 'ready');
+  assert.equal(after.run.rootUsage.model, 0);
   console.log('Verified one local text PDF and cold Run readback; no model request or answer');
 }
