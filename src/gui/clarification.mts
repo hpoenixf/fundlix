@@ -50,13 +50,37 @@ export function clarificationPanel(
     ' 前提交。将继续原研究，可能产生模型费用。';
   const status = line(hint, true);
   status.setAttribute('role', 'status');
+  let confirmed = false;
+  async function refreshConfirmed() {
+    button.disabled = true;
+    button.hidden = true;
+    status.textContent = '已收到补充。';
+    try {
+      await reload();
+    } catch (error) {
+      if (!panel.isConnected) return;
+      if (
+        error instanceof Error &&
+        ['GUI_ORIGINAL_RUN_CHANGED', 'OWNER_TIMELINE_WORKSPACE_CHANGED'].includes(error.message)
+      ) {
+        status.textContent = '已收到补充。账号或原任务已变化，未刷新。';
+        return;
+      }
+      status.textContent = '已收到补充，但任务状态暂未刷新。无需再次提交。';
+      button.textContent = '刷新原任务状态';
+      button.hidden = false;
+      button.disabled = false;
+    }
+  }
   input.addEventListener('input', () => {
+    if (input.readOnly) return;
     const large = new TextEncoder().encode(input.value).length > 8000;
     button.disabled = large || !input.value.trim();
     status.textContent = large ? '补充内容过长，请缩短到 8000 字节以内。' : hint;
   });
   button.addEventListener('click', async () => {
     if (button.disabled || !panel.isConnected) return;
+    if (confirmed) return refreshConfirmed();
     button.disabled = true;
     input.readOnly = true;
     status.textContent = '正在提交给原任务…';
@@ -74,12 +98,13 @@ export function clarificationPanel(
       const saved = await response.json();
       if (saved?.text !== input.value || !Number.isSafeInteger(saved.receivedAt))
         throw Error('INVALID_RECEIPT');
-      status.textContent = '已收到补充。';
-      await reload();
+      confirmed = true;
     } catch {
       // Do not replay the write on an unknown result.
       status.textContent = '未能读回结果，请重新打开原任务确认。';
+      return;
     }
+    await refreshConfirmed();
   });
   return panel;
 }

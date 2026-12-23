@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { startLocalGui } from '../src/gui-host/server.mts';
+import { readTurnIndex } from '../src/conversation/turn-index.mts';
 import { createConversation } from '../src/conversation/service.mts';
 import { hasBrowser, openSystemChrome } from './fixtures/system-chrome.mjs';
 
@@ -37,10 +38,10 @@ test('three failed reads pause; manual and online recovery coalesce and never re
       });
     }
   };
-  runInNewContext(
-    gui.slice(gui.indexOf('function scheduleRefresh()'), gui.indexOf('async function refresh()')),
-    context
-  );
+  const start = gui.indexOf('function scheduleRefresh()');
+  const end = gui.indexOf('async function refresh(', start);
+  assert.ok(start >= 0 && end > start, 'isolate polling without compiling the rest of the GUI');
+  runInNewContext(gui.slice(start, end), context);
   context.scheduleRefresh();
   for (let n = 0; n < 3; n++) {
     assert.equal(typeof timer, 'function');
@@ -124,6 +125,90 @@ test('a newer successful read cannot inherit the failure count of an older poll'
   assert.equal(timer, undefined);
 });
 
+test('a scoped clarification read verifies its expanded older turn without replacing the current window', async (t) => {
+  await mkdir('test-output', { recursive: true });
+  const directory = await mkdtemp(resolve('test-output/clarification-page-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const scope = { directory, projectId: 'p', conversationId: 'c' };
+  await mkdir(resolve(directory, 'messages'));
+  await writeFile(
+    resolve(directory, 'conversation.json'),
+    JSON.stringify({
+      schemaVersion: 'research-conversation@1',
+      projectId: 'p',
+      conversationId: 'c'
+    })
+  );
+  const turns = Array.from({ length: 72 }, (_, i) => ({
+    id: 't' + i,
+    runId: 'r' + i,
+    status: 'active'
+  }));
+  for (const [i, turn] of turns.entries()) {
+    const path = resolve(directory, 'messages', turn.id + '.json');
+    await writeFile(path, '{}');
+    await utimes(path, 1000 + i, 1000 + i);
+  }
+  const target = turns[5];
+  const original = { scope: 'owner-a', messageId: target.id, runId: target.runId };
+  const state = {
+    conversation: 'c',
+    selection: 1,
+    refreshSequence: 0,
+    appliedRefresh: 0,
+    pinnedTurnReads: new WeakMap(),
+    workspace: { usageScope: 'owner-a', turnPagination: true },
+    detail: { id: 'c', messages: [...turns] }
+  };
+  const turnHistory = { anchor: 't70', before: 't0', opened: true };
+  const reads = [];
+  let changed = false;
+  const context = {
+    state,
+    turnHistory,
+    activeWorkspace: () => state.workspace,
+    render() {},
+    scheduleRefresh() {},
+    async api(path, body, timeout, owner) {
+      assert.equal(body, undefined);
+      assert.equal(owner, 'owner-a');
+      const url = new URL(path, 'https://example.test');
+      assert.equal(url.pathname, '/api/conversations/c');
+      reads.push(url.search);
+      const through = url.searchParams.get('through');
+      const page = await readTurnIndex(scope, {
+        limit: Number(url.searchParams.get('turns')),
+        through: through && through + '.json'
+      });
+      return {
+        id: 'c',
+        messages: page.newestFirst.reverse().map(({ name }) => {
+          const turn = turns.find((row) => name === row.id + '.json');
+          return { ...turn, runId: changed ? 'different-run' : turn.runId, status: 'completed' };
+        })
+      };
+    }
+  };
+  const start = gui.indexOf('async function refresh(', gui.indexOf('function scheduleRefresh()'));
+  runInNewContext(gui.slice(start, gui.indexOf('function conversationHash(', start)), context);
+  await context.refresh(original);
+  assert.deepEqual(reads, ['?turns=50&through=t5']);
+  assert.deepEqual(
+    state.detail.messages.map((m) => m.id),
+    turns.map((m) => m.id)
+  );
+  assert.equal(state.detail.messages[5].status, 'completed');
+  assert.equal(state.detail.messages[4], turns[4]);
+  assert.equal(state.detail.messages[71], turns[71]);
+  assert.deepEqual(turnHistory, { anchor: 't70', before: 't0', opened: true });
+  changed = true;
+  await assert.rejects(context.refresh(original), /GUI_ORIGINAL_RUN_CHANGED/);
+  assert.equal(state.detail.messages[5].runId, target.runId);
+  state.workspace.usageScope = 'owner-b';
+  await assert.rejects(context.refresh(original), /GUI_ORIGINAL_RUN_CHANGED/);
+  assert.equal(reads.length, 2, 'changed owner must not issue another GET');
+});
+
 test(
   'installed Chrome reconnects a paused conversation by reading it once without resending the turn',
   {
@@ -203,3 +288,124 @@ test(
     ]);
   }
 );
+test('a full reconnect and the original-turn read settle independently in both orders', async () => {
+  for (const mode of [
+    'pinned-first',
+    'full-first',
+    'full-fails',
+    'run-changed',
+    'left',
+    'older-page',
+    'newer-full'
+  ]) {
+    const row = { id: 'turn', runId: 'original', status: 'active' };
+    const pinnedRow = { ...row, status: 'confirmed' };
+    const other = { id: 'other', runId: 'other', status: 'completed' };
+    const state = {
+      workspace: { usageScope: 'owner', turnPagination: true, conversations: [] },
+      conversation: 'chat',
+      selection: 1,
+      pollRecovery: 'paused',
+      failures: 3,
+      refreshSequence: 0,
+      appliedRefresh: 0,
+      pinnedTurnReads: new WeakMap(),
+      detail: { id: 'chat', messages: [row] },
+      stopping: new Map(),
+      progress: new Map()
+    };
+    const requests = [];
+    const context = {
+      state,
+      turnHistory: {},
+      activeWorkspace: () => state.workspace,
+      controls() {},
+      render() {},
+      clearTimeout() {},
+      setTimeout() {
+        assert.fail('these turns do not need another poll');
+      },
+      api(path, body) {
+        assert.equal(body, undefined);
+        return new Promise((resolve, reject) => requests.push({ path, resolve, reject }));
+      }
+    };
+    runInNewContext(
+      gui.slice(
+        gui.indexOf('function scheduleRefresh()'),
+        gui.indexOf('function conversationHash(')
+      ),
+      context
+    );
+    const original = { scope: 'owner', messageId: 'turn', runId: 'original' };
+    const olderPage = mode === 'older-page';
+    const pinnedStarts = olderPage || mode === 'newer-full';
+    const pending = pinnedStarts ? context.refresh(original) : context.retryPausedPoll();
+    const second = pinnedStarts ? context.retryPausedPoll() : context.refresh(original);
+    await context.retryPausedPoll();
+    assert.equal(requests.length, 2, 'online/manual reconnect must coalesce');
+    const partial = requests.find((r) => r.path.endsWith('through=turn'));
+    const full = requests.find((r) => !r.path.includes('through='));
+    const pinned = pinnedStarts ? pending : second;
+    const reconnect = pinnedStarts ? second : pending;
+    const answer = (request, messages) => request.resolve({ id: 'chat', messages });
+    if (mode === 'pinned-first' || mode === 'full-fails') {
+      answer(partial, [pinnedRow]);
+      await pinned;
+      assert.equal(state.pollRecovery, 'retrying');
+      assert.equal(state.failures, 3);
+      if (mode === 'full-fails') {
+        full.reject(Error('full read offline'));
+        await reconnect;
+        assert.equal(state.pollRecovery, 'paused');
+        continue;
+      }
+      answer(full, [{ ...row }, other]);
+      await reconnect;
+    } else {
+      const fullRow = mode === 'run-changed' ? { ...row, runId: 'different' } : { ...row };
+      answer(full, olderPage ? [other] : [fullRow, other]);
+      await reconnect;
+      if (mode === 'left') {
+        state.selection++;
+        state.workspace.usageScope = 'another-owner';
+      }
+      answer(partial, [pinnedRow]);
+      if (mode === 'run-changed' || mode === 'left') {
+        await assert.rejects(pinned, /GUI_ORIGINAL_RUN_CHANGED/);
+        assert.equal(state.detail.messages[0], fullRow);
+        continue;
+      }
+      await pinned;
+      if (mode === 'newer-full') {
+        assert.equal(
+          state.detail.messages[0],
+          fullRow,
+          'an older scoped answer cannot replace a newer full read of the same row'
+        );
+        assert.equal(state.pollRecovery, 'idle');
+        continue;
+      }
+    }
+    assert.equal(state.pollRecovery, 'idle', mode);
+    assert.equal(state.failures, 0, mode);
+    assert.equal(
+      state.detail.messages.find((m) => m.id === 'turn'),
+      pinnedRow,
+      mode
+    );
+    assert.equal(
+      state.detail.messages.find((m) => m.id === 'other'),
+      other
+    );
+    const latest = context.refresh();
+    const final = { ...row, status: 'completed' };
+    answer(requests.at(-1), [final, other]);
+    await latest;
+    assert.equal(
+      state.detail.messages[0],
+      final,
+      'a future full read must not be pinned to an old row'
+    );
+  }
+});

@@ -134,6 +134,7 @@ type PageState = {
   selection: number;
   refreshSequence: number;
   appliedRefresh: number;
+  pinnedTurnReads: WeakMap<Turn, number>;
   progress: Map<string, ProgressEntry>;
   stopping: Map<
     string,
@@ -267,6 +268,7 @@ const state: PageState = {
   selection: 0,
   refreshSequence: 0,
   appliedRefresh: 0,
+  pinnedTurnReads: new WeakMap(),
   progress: new Map(),
   stopping: new Map()
 };
@@ -333,9 +335,13 @@ async function api<T = unknown>(
         },
         body: JSON.stringify(body)
       }
-    : {};
+    : scope
+      ? { headers: { 'x-owner-timeline-workspace': scope }, redirect: 'error', cache: 'no-store' }
+      : {};
   if (timeoutMs) options.signal = AbortSignal.timeout(timeoutMs);
   const result = await workspaceFetch(path, options);
+  if (!post && scope && [401, 403, 404, 412].includes(result.status))
+    throw Error('GUI_ORIGINAL_RUN_CHANGED');
   const data = await result.json();
   if (!result.ok) throw Error(data.error ?? 'HTTP_' + result.status);
   return data;
@@ -2425,7 +2431,8 @@ function renderTurn(m: Turn, settleCharts = false) {
       encodeURIComponent(m.id);
     if (m.clarification) {
       const { questionId, questionHash, responseId } = m.clarification;
-      const selection = state.selection;
+      const selection = state.selection,
+        runId = m.runId;
       response.append(
         clarificationPanel(
           m.clarification,
@@ -2447,7 +2454,13 @@ function renderTurn(m: Turn, settleCharts = false) {
             });
           },
           async () => {
-            if (selection === state.selection) await refresh();
+            if (
+              selection !== state.selection ||
+              state.workspace?.usageScope !== scope ||
+              !state.detail?.messages.some((turn) => turn.id === m.id && turn.runId === runId)
+            )
+              throw Error('GUI_ORIGINAL_RUN_CHANGED');
+            await refresh({ scope, messageId: m.id, runId });
           }
         )
       );
@@ -2744,28 +2757,78 @@ async function retryPausedPoll() {
     controls();
   }
 }
-async function refresh() {
+async function refresh(original?: { scope: string; messageId: string; runId: string }) {
+  const scope = original?.scope;
   const selected = state.conversation,
     selection = state.selection;
+  if (original && (!selected || state.workspace?.usageScope !== scope))
+    throw Error('GUI_ORIGINAL_RUN_CHANGED');
   if (!selected) return;
   const seq = ++state.refreshSequence;
-  const stale = () => state.selection !== selection || seq < state.appliedRefresh;
+  const atStart = original && state.detail?.messages.find((turn) => turn.id === original.messageId);
+  const stale = () => {
+    const left =
+      state.selection !== selection ||
+      (scope !== undefined && state.workspace?.usageScope !== scope);
+    if (original && left) throw Error('GUI_ORIGINAL_RUN_CHANGED');
+    return left || (!original && seq < state.appliedRefresh);
+  };
   let detail;
   const paged = activeWorkspace().turnPagination === true;
+  const through = paged ? (original?.messageId ?? turnHistory.anchor) : undefined;
   const pageQuery = paged
-    ? '?turns=50' + (turnHistory.anchor ? '&through=' + encodeURIComponent(turnHistory.anchor) : '')
+    ? '?turns=50' + (through ? '&through=' + encodeURIComponent(through) : '')
     : '';
   try {
     detail = await api<Conversation>(
       '/api/conversations/' + selected + pageQuery,
       undefined,
-      15000
+      15000,
+      scope
     );
   } catch (error) {
     if (!stale()) throw error;
     return;
   }
   if (stale()) return;
+  if (original) {
+    const current = state.detail;
+    const item = detail.messages.find((turn) => turn.id === original.messageId);
+    const visible = current?.messages.find((turn) => turn.id === original.messageId);
+    if (
+      current?.id !== selected ||
+      detail.id !== selected ||
+      item?.runId !== original.runId ||
+      visible?.runId !== original.runId
+    )
+      throw Error('GUI_ORIGINAL_RUN_CHANGED');
+    // A newer full read might not include this older page. Only yield when the
+    // visible original row was actually replaced, not just because a GET finished.
+    if (
+      (seq < state.appliedRefresh && visible !== atStart) ||
+      seq < (state.pinnedTurnReads.get(visible) ?? 0)
+    )
+      return;
+    state.pinnedTurnReads.set(item, seq);
+    current.messages = current.messages.map((turn) => (turn.id === item.id ? item : turn));
+    render();
+    if (state.pollRecovery === 'idle') scheduleRefresh();
+    return;
+  }
+  // A full read settles reconnect even when a later pinned read finished first.
+  // Preserve only newer, same-run rows; a future full read replaces them normally.
+  if (state.detail?.id === selected) {
+    const ahead = new Map(
+      state.detail.messages
+        .filter((m) => (state.pinnedTurnReads.get(m) ?? 0) > seq)
+        .map((m) => [m.id, m])
+    );
+    if (ahead.size)
+      detail.messages = detail.messages.map((m) => {
+        const verified = ahead.get(m.id);
+        return verified && verified.runId === m.runId ? verified : m;
+      });
+  }
   state.appliedRefresh = seq;
   state.pollRecovery = 'idle';
   // Whichever read wins for this selection also settles its loading UI.
