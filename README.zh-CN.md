@@ -4,36 +4,36 @@
 
 # Fundlix
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/fundlix-logo-dark.svg" />
-    <img src="docs/assets/brand/fundlix-logo.svg" alt="Fundlix" width="246" />
-  </picture>
-</p>
+**一套可自部署的私人家办工作台：比较家庭财务方案、做投资研究，结论可追溯到原文。**
 
-**Fundlix 是可自部署的财富管理与投资研究工作台。** 查一份资料，沿引用核对原文，再打开当时的报告，不用让模型重做。原名 Open ETF Agent。
+[免安装试用](https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark) · [自部署工作台](#try-workspace) · [产品指南](https://hpoenixf.com/fundlix/zh-CN/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest)
 
-- **想试产品？** [打开本地研究工作台](#try-workspace)。可用 Docker Compose 同时启动应用和 PostgreSQL；合成示例不用模型密钥。
-- **想学 Agent 怎么工作？** [运行离线 CLI 示例](#quickstart)。不需要数据库或密钥，跑完可查看报告、证据索引和执行记录。也可以先读[一条研究是怎么保存和回读的](https://hpoenixf.com/fundlix-article/articles/open-etf-agent-verify-and-reopen-research)。
+<a id="quickstart"></a>
+## 快速运行 · Quickstart
 
-[产品文档与试用](https://hpoenixf.com/fundlix/zh-CN/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest) · [架构与可运行模块](#module-map) · [完整资料](#documentation) · [反馈与参与](#反馈与参与) · [免安装：我的基金涨了，为什么还跑输指数？](https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark)
+装好受支持的 Node.js 和 npm 后，在空目录运行；首次需从 npm 下载，运行这份合成示例不用 Key、模型或数据库。
+
+```sh
+npx --yes --ignore-scripts @fundlix/cli@2.0.2 demo --case T3
+```
+
+JSON 中找已完成的 **T3** 和它的 `directory`，再打开里面的 `report.md`。报告原文节选：
+
+```text
+Baseline A: 120 rows/export. Current B: 300 rows/export.
+```
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/fundlix-report-preview.png" />
   <img src="docs/assets/fundlix-report-readback.gif" alt="合成财报的三个步骤：打开报告、核对引用的原始 PDF 页、重新打开原报告" width="900" />
 </picture>
 
-## Fundlix 的四个工具
+上图是另一个合成示例：[在工作台核对 Orion 财报和原始 PDF 引用](docs/assets/fundlix-report-readback.gif)，不是终端示例的输出。
 
-| 工具 | 能帮你做什么 | 从哪开始 |
-| --- | --- | --- |
-| **Fundlix Agent / CLI** | 从一个投研问题出发，核对报告里的引用，之后还能打开同一份报告。 | [CLI 使用指南](packages/cli/README.md) |
-| **Fundlix Data** | 读取带日期、来源和单位的金融数据。标准安装已包含，也可以单独使用。 | [Data 使用指南](https://github.com/hpoenixf/fundlix-data/blob/main/README.zh-CN.md) |
-| **Fundlix Eval** | 直接给保存的原答评分，不用重新提问。规则判不了的情况，可以另做模型评审或人工复核。 | [Eval 使用指南](https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md) |
-| **Agent Engineering Suite** | 检查研发任务有没有关联验收证据。检查的是结构，不替代对答案质量的判断。 | [Suite 使用指南](https://github.com/hpoenixf/agent-engineering-suite/blob/main/README.zh-CN.md) |
+<details>
+<summary>Node 版本、完整 CLI 演示和从源码运行</summary>
 
-<a id="quickstart"></a>
-## 快速运行 · Quickstart
+原名 Open ETF Agent。想了解 Agent 怎么保存和回读，请读[一条研究是怎么保存和回读的](https://hpoenixf.com/fundlix-article/articles/open-etf-agent-verify-and-reopen-research)。[模块图](#module-map) · [完整资料](#documentation) · [反馈与参与](#反馈与参与)
 
 离线 CLI 可用 **Node.js 22.23.2 至 22.x**、**24.12.0 至 24.x**（均已在 Linux 验证）或 **26.15.1 至 26.x**，并需要 npm。安装依赖后，示例不需要模型密钥。Node 22 和 24 仅用于离线 CLI。自托管、账号安装等其他路径请使用已修复的 Node 26；[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)固定使用 **26.15.1**。
 
@@ -51,6 +51,17 @@ npm run agent -- --case document-compare
 运行 `npm run data` 即可离线查看 ETF 样例，也可以[切换自己的数据源](docs/fund-data.md)。
 
 **看一份报告，不只看截图。** 这段演示用的是从合成财报实际生成的 HTML 报告。打开生成的报告后，可以从引用跳到随包 PDF 的原始页。[复现这份财报报告](docs/financial-report.md#先跑完整用户路径)。
+
+</details>
+
+## Fundlix 的四个工具
+
+| 工具 | 能帮你做什么 | 从哪开始 |
+| --- | --- | --- |
+| **Fundlix Agent / CLI** | 从一个投研问题出发，核对报告里的引用，之后还能打开同一份报告。 | [CLI 使用指南](packages/cli/README.md) |
+| **Fundlix Data** | 读取带日期、来源和单位的金融数据。标准安装已包含，也可以单独使用。 | [Data 使用指南](https://github.com/hpoenixf/fundlix-data/blob/main/README.zh-CN.md) |
+| **Fundlix Eval** | 直接给保存的原答评分，不用重新提问。规则判不了的情况，可以另做模型评审或人工复核。 | [Eval 使用指南](https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md) |
+| **Agent Engineering Suite** | 检查研发任务有没有关联验收证据。检查的是结构，不替代对答案质量的判断。 | [Suite 使用指南](https://github.com/hpoenixf/agent-engineering-suite/blob/main/README.zh-CN.md) |
 
 <a id="try-workspace"></a>
 使用自己的 Key：[本机管道和 OpenBao 示例](docs/research-project.zh-CN.md#可选通过本机管道使用自己的-key)。

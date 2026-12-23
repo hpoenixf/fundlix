@@ -77,6 +77,7 @@ export function welcome(lang, c, inner, prefix, starLink, link) {
     <div class="actions">${link('#investing-questions', t('立即体验','Try a scenario') + ' →','button primary')}
       ${starLink}</div>
     <a class="proof-link" href="${inner(2)}#${trialRoute}">${t('我的基金涨了，为什么还跑输指数？','My fund gained. Why did it lag the index?')} →</a>
+    <a class="proof-link" href="#builder-path">${t('想自己做研究工具？从开发者路线开始','Building a research tool? Start with the developer path')} →</a>
     <small>${t('直接在浏览器核对合成示例，不用安装、登录或 Key。','Try a synthetic example in your browser. No install, account, or API key.')}</small></div>
     ${report(lang, {src:prefix + 'assets/xiaoling.png', alt:c.mascot}, inner(2))}
     </div></div>`;
@@ -129,6 +130,23 @@ export function scenarios(lang, trial) {
     </div></section>`;
 }
 
+// A reader can follow either path without visiting a private manuscript or a storefront.
+function builderRoute(lang, inner, link) {
+  const t = translate(lang);
+  const lab = 'https://github.com/hpoenixf/agent-harness-lab';
+  return `<section class="section" id="builder-path" aria-labelledby="builder-path-heading">
+    <div class="eyebrow">${t('给开发者和喜欢动手的投资者','For developers and hands-on investors')}</div>
+    <h2 id="builder-path-heading">${t('从读懂一份报告，到做出自己的研究工具','From reading a report to building your own research tool')}</h2>
+    <ol class="protocol">
+      <li><div><strong>${t('读懂原理','Learn the mechanics')}</strong><p>${t('《从零构建 Agent Harness·入门篇》从报告和引用讲起；《从零写出一个研究助手：用 JavaScript 构建 AI Agent》适合想亲手写工具循环的人。先按章节找练习，不必先搭一套服务。','The introductory Harness volume starts with reports and citations. The JavaScript research-assistant volume takes the hands-on route: write the tool loop yourself. Start with an exercise rather than a server.')}</p>
+      ${link(lab + '#book-labs', t('查看公开随书练习','Browse the public book exercises') + ' →')}</div></li>
+      <li><div><strong>${t('在 Harness Lab 改错一条引用','Break one citation in Harness Lab')}</strong><p>${t('在免 Key 的回放里改错一条出处：报告照样能下载，评分却会指出哪一页对不上。','Change one source reference in the key-free replay. The report still downloads; the scorer shows which page no longer supports it.')}</p>
+      ${link(lab + '/tree/main/examples/replay-lab', t('运行离线回放','Run the offline replay') + ' →')}</div></li>
+      <li><div><strong>${t('把方法用在一项真实工作上','Apply it to a research task')}</strong><p>${t('用 Agent 跑报告，用 Data 核日期和来源，用 Eval 重评保存的回答，或用 Suite 核对发布记录。按需要选一个，不必全装。','Run a report with Agent, trace a figure with Data, rescore a saved answer with Eval, or check a release record with Suite. Pick the component you need.')}</p>
+      ${link(inner(1) + '#capabilities', t('试用 Agent 工作台','Try the Agent workspace'))} · ${link('#ecosystem', t('选独立工具','Choose a standalone tool'))}</div></li>
+    </ol></section>`;
+}
+
 export function ecosystem(lang, inner, link) {
   const t = translate(lang);
   const tools = [
@@ -145,7 +163,7 @@ export function ecosystem(lang, inner, link) {
       '<span>Web<b>✓ ' + t('已匹配','Match') + '</b></span><span>Worker<b>≠ ' + t('版本不同','Mismatch') +
       '</b></span><span>Scheduler<b>– ' + t('待核对','Unknown') + '</b></span>']
   ];
-  return `<section class="open-tools" id="ecosystem">
+  return builderRoute(lang, inner, link) + `<section class="open-tools" id="ecosystem">
     <div class="eyebrow">${t('开源生态','Open source')}</div><h2>${t('为开发者准备的独立工具','Independent tools for builders')}</h2>
     <p>${t('先在浏览器试，不用装包。想在自己的项目里用？按任务选一个就行，不必全装。','Try the browser example without installing anything. For your own project, pick the package for the job; you don’t need all four.')}</p>
     <div class="tool-grid">${tools.map(([target,name,slug,role,detail,action,preview]) =>

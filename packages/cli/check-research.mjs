@@ -10,6 +10,7 @@ export function checkResearch(cli) {
   const answer = 'A synthetic test answer.';
   const privateDiagnostic = 'fixture provider details must not be printed';
   const key = 'fixture-only-value-not-a-credential';
+  const controlAnswer = 'Synthetic\fanswer with a control character.';
   writeFileSync(
     'transport.mjs',
     `
@@ -24,7 +25,8 @@ export function checkResearch(cli) {
         return Response.json({message:${JSON.stringify(privateDiagnostic)}}, {status:401});
       return Response.json({object:'response',status:'completed',model:JSON.parse(req.body).model,
         output:[{type:'message',status:'completed',role:'assistant',
-          content:[{type:'output_text',text:${JSON.stringify(answer)}}]}],
+          content:[{type:'output_text',text:process.argv.includes('control-answer')
+            ? ${JSON.stringify(controlAnswer)} : ${JSON.stringify(answer)}}]}],
         usage:{input_tokens:9,output_tokens:5,total_tokens:14}});
     };
   `
@@ -75,6 +77,60 @@ export function checkResearch(cli) {
   assert.deepEqual(invoke(['runs', ...project]), { runIds: ['first'] });
   const saved = invoke(['report', ...project, ...id], '', 0, null);
   assert.equal(saved.answer.sha256, result.output.answer.sha256);
+  const textReport = ['report', ...project, ...id, '--text'];
+  for (const args of [textReport, [...textReport, '--json']]) {
+    const reopened = invokeRaw(args, '', null);
+    assert.ifError(reopened.error);
+    assert.equal(reopened.status, 0, reopened.stderr);
+    assert.equal(reopened.stdout, saved.answer.text + '\n');
+  }
+  const mixed = ['report', ...project, ...id, '--eval-batch', 'not-created', '--text', '--json'];
+  assertJsonError(invoke(mixed, '', 2, null), 'invalid_usage');
+  assert(!existsSync('not-created'));
+  const missing = ['report', ...project, '--run', 'missing', '--text'];
+  assert.match(invoke(missing, '', 1, null), /Run fundlix report without --text/);
+  assertJsonError(invoke([...missing, '--json'], '', 1, null), 'execution_failed');
+  const pendingProject = ['--project', 'pending-project'];
+  writeFileSync('pending-question.txt', question);
+  writeFileSync(
+    'pending-config.json',
+    JSON.stringify({
+      schemaVersion: 'research-project@1',
+      gateway: { mode: 'fixture', provider: 'fixture', protocol: 'fixture@1', model: 'offline' },
+      capabilities: ['report'],
+      limits: { maxRounds: 4, maxTools: 8, timeoutMs: 15000, model: 4, tool: 8 }
+    })
+  );
+  invoke(['init', ...pendingProject, '--config', 'pending-config.json'], '', 0, null);
+  writeFileSync('pending-source.txt', 'One synthetic source for a Run that is not yet worked.');
+  writeFileSync('pending-source-list.json', JSON.stringify(['pending-source.txt']));
+  const { manifestSha256 } = invoke(
+    ['research', 'source', 'import', ...pendingProject, '--files', 'pending-source-list.json'],
+    '',
+    0,
+    null
+  );
+  invoke(
+    [
+      'research',
+      'run',
+      'submit',
+      ...pendingProject,
+      '--run',
+      'pending',
+      '--question',
+      'pending-question.txt',
+      '--manifest',
+      manifestSha256
+    ],
+    '',
+    0,
+    null
+  );
+  assert.match(
+    invoke(['report', ...pendingProject, '--run', 'pending', '--text'], '', 1, null),
+    /No verified original answer/
+  );
   const exported = invoke(['export', 'first', 'nav-definition', '1', '1', ...project], '', 0, null);
   assert.equal(exported.answers[0].answer, saved.answer.text);
   invoke(['export', 'unknown', 'nav-definition', '1', '1', ...project], '', 1, null);
@@ -99,5 +155,13 @@ export function checkResearch(cli) {
     }
   }
   assert.equal(readFileSync('calls.txt', 'utf8'), '111');
+  const controlId = ['--run', 'control-answer'];
+  invoke(['ask', ...project, ...controlId, '--question', '-', ...approvals], question);
+  const controlReport = ['report', ...project, ...controlId];
+  assert.equal(invoke(controlReport, '', 0, null).answer.text, controlAnswer);
+  const unsafe = invoke([...controlReport, '--text'], '', 1, null);
+  assert.match(unsafe, /control characters/);
+  assert(!unsafe.includes(controlAnswer));
+  assert.equal(readFileSync('calls.txt', 'utf8'), '1111');
   writeFileSync('research-answers.json', JSON.stringify(exported));
 }

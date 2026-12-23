@@ -33,6 +33,14 @@ production site. This recipe serves a local copy only; it does not publish anyth
 
 Change localized copy in content.mjs, interactive sections in showcase.mjs and shared layout/SEO in build.mjs, regenerate the public HTML and sitemap, then submit both sources and the outputs in the same pull request. Keep the roadmap and pilot claims distinct from release-backed product functionality. Link to the repository's current Node.js requirements rather than maintaining a second copy. Existing home section anchors remain stable.
 
+## Synchronizing published packages
+
+The checked-in `package-versions.json` records stable npm installation versions for Data, Eval and Suite. It is separate from the version Fundlix depends on, and from immutable source/pilot citations. Never use a release branch, a draft, a Git tag alone, or a product repo's package.json as proof of npm availability.
+
+Run `node docs-site/sync-package-versions.mjs --check` in the scheduled public-repo review. On genuine drift run with `--write`: it anonymously fetches each changed npm tarball, validates its published SHA-512, installs it into an empty consumer/cache without lifecycle scripts and runs its first no-key example. The three current packages ship the example without external runtime dependencies, so installation is offline after the download. If a future example needs more dependencies or produces an incompatible result, keep the old pins and review the package; never silently publish the new command. Data must return the documented sample NAV, Eval its synthetic results, and Suite a structural-only check. It re-reads latest before writing and rebuilds both languages. A delayed release notification is only a reason to check, never a version override. Submit the snapshot and generated outputs together. Network failures, prereleases and downgrades are not approvals to change the site. Ordinary PR CI uses the snapshot offline; no release credentials or private runner are required.
+
+After the reviewed source merges, advance the existing `fundlix-docs-source.json` in `hpoenixf/myblog-v2` to the exact merged commit and reviewed output digests. Use the existing host allowlist, preview and Pages workflow, not an unpinned checkout or a second deploy. Verify both public overview URLs and the displayed commands after Pages finishes. A source-only update is not a published site update.
+
 ## Publishing contract
 
 Fundlix owns the source. The existing canonical host checks out a reviewed Fundlix commit and verifies the explicit public file allowlist and SHA-256 values before copying to /fundlix/. The authoring files never ship in the public directory. Do not publish a competing site or change DNS to ship docs. Product docs publication does not deploy the application.

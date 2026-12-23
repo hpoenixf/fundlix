@@ -182,7 +182,7 @@ try {
   init --project DIR [--config FILE]   Create a research project
   ask --project DIR --run ID --question FILE|- --approve-provider --approve-data --approve-cost
   runs --project DIR                   List local research Run IDs
-  report --project DIR --run ID        Read a saved research result
+  report --project DIR --run ID [--text]  Read saved JSON or just the verified original answer
   export ID CASE_ID CASE_VERSION RUBRIC_VERSION [--project DIR]
   research --help                      Advanced commands and Eval batch handoff
 

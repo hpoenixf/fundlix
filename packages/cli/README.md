@@ -118,17 +118,29 @@ printf '%s' '什么是单位净值？' | fundlix ask --project ./study --run fir
   --approve-provider --approve-data --approve-cost
 fundlix runs --project ./study
 fundlix report --project ./study --run first
+fundlix report --project ./study --run first --text
 fundlix export first nav-definition 1 1 --project ./study > first.answers.json
 ```
 
 Questions accept a UTF-8 file or pipe up to 16,000 bytes. With `--key-stdin`,
-supply the question as a file. Research commands write JSON to stdout.
+supply the question as a file. Research commands write JSON to stdout by default.
 A nonzero exit signals failure. Check the saved Run status before using an
 answer. Export requires a completed, published, unchanged answer. Keep the
 Run ID alongside the Eval file. Use `fundlix research --help` for advanced options.
 
+On newer builds, append `--text` to `fundlix report` to read only the original
+answer. It reads the same local Run, verifies the completed, published answer
+and its digest, and adds a final newline if needed. It never calls a model or
+exports to Eval. If the answer is not ready, or plain text would include
+terminal controls, the command prints no answer. Omit `--text` to inspect the
+original JSON.
+
+新版可在 `fundlix report` 后加 `--text`，只读同一条 Run 已发布且摘要一致的原答，
+必要时补一个换行。不调用模型，不提交 Eval。原答未就绪或包含会影响终端的控制字符
+时不输出正文；去掉 `--text` 可继续检查原 JSON。
+
 问题文件或管道输入上限为 16,000 字节，编码为 UTF-8。密钥走标准输入时，
-问题必须从文件读取。研究命令将 JSON 写到标准输出，失败时返回非零退出码。
+问题必须从文件读取。研究命令默认将 JSON 写到标准输出，失败时返回非零退出码。
 导出只接受已完成、已发布且摘要一致的原答。Eval 文件需另存对应的 Run ID。
 
 ## JSON errors for scripts / 脚本读取 JSON 错误

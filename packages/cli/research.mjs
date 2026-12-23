@@ -8,21 +8,43 @@ const template = fileURLToPath(
 );
 
 export async function research(command, args, jsonIO) {
+  const textReport = command === 'report' && args.at(-1) === '--text';
   const nativeArgs =
     command === 'runs'
       ? ['project', 'inspect', ...args]
       : command === 'init'
         ? ['project', 'init', ...args, ...(args.includes('--config') ? [] : ['--config', template])]
-        : ['run', command, ...args];
+        : ['run', command, ...(textReport ? args.slice(0, -1) : args)];
   // A syntax refusal is decided by the existing parser, not by scraping an
   // exception or diagnostic from execution. Leave normal native errors alone.
-  if (jsonIO || command === 'runs') {
+  if (jsonIO || command === 'runs' || textReport) {
     let parsed;
     try {
       parsed = parseResearchArguments(nativeArgs);
     } catch (error) {
       if (jsonIO) return 2;
       throw error;
+    }
+    if (textReport) {
+      if (parsed.options['eval-batch']) {
+        if (jsonIO) return 2;
+        throw Error('Use --text without --eval-batch.');
+      }
+      const text = await original(parsed.options.project, parsed.options.run).catch(() => {
+        throw Error(
+          'No verified original answer. Run fundlix report without --text to inspect this Run.'
+        );
+      });
+      // JSON escapes control characters. A plain terminal view must not emit them.
+      for (const character of text) {
+        const code = character.codePointAt(0);
+        if ((code < 32 && code !== 9 && code !== 10) || (code >= 127 && code <= 159))
+          throw Error(
+            'Original answer contains control characters. Run fundlix report without --text.'
+          );
+      }
+      (jsonIO?.stdout ?? process.stdout).write(text.endsWith('\n') ? text : text + '\n');
+      return 0;
     }
     if (command === 'runs') {
       const runIds = await listResearchRunIds({ projectDir: parsed.options.project });
