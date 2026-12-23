@@ -64,7 +64,7 @@ function replyDiagnostic(error) {
   return 'transport-or-unclassified'
 }
 
-async function postOnce(api, path, marker, body, alreadyHuman = () => false) {
+async function postOnce(api, path, marker, body, { alreadyHuman, note }) {
   const comments = await api(commentPath(path), { complete: true })
   if (!Array.isArray(comments)) return 'unknown-comments'
   if (ownsMark(comments, marker) || alreadyHuman(comments)) return 'already-replied'
@@ -89,7 +89,9 @@ async function postOnce(api, path, marker, body, alreadyHuman = () => false) {
     read = replyDiagnostic(error)
   }
   const outcome = rejected ? 'rejected' : 'outcome unknown'
-  throw new Error('GitHub contributor reply ' + outcome + '; no automatic retry; POST: ' + write + '; readback: ' + read)
+  // These are courtesy comments, not an issue assignment or a merge receipt.
+  await note('GitHub contributor reply ' + outcome + '; no automatic retry; POST: ' + write + '; readback: ' + read)
+  return rejected ? 'reply-rejected' : 'reply-unknown'
 }
 
 function claimWithFreshFacts(result, claim, issue, comments) {
@@ -131,7 +133,7 @@ async function replyToClaim(event, { api, note = () => {} }) {
   if (!isPublicIssue(current, claim.issue) || current.state !== 'open' ||
       !Array.isArray(current.assignees)) return 'ignored'
   return postOnce(api, path, mark, claimWithFreshFacts(result, claim, current, comments),
-    list => humanAnswered(list) || ownsMark(list, existingApproval))
+    { alreadyHuman: list => humanAnswered(list) || ownsMark(list, existingApproval), note })
 }
 
 // Yield only visible directive candidates. Fenced examples do not change HTML
@@ -244,7 +246,7 @@ function prBody(phase, pr, links, confirmed) {
 
 // A requested run is only a wake-up. Never read its output, artifacts, title or code.
 // Match the GitHub-assigned source identity, then establish the milestone from the API.
-async function replyToPull(event, { api, lookupClose = async () => null, now }) {
+async function replyToPull(event, { api, lookupClose = async () => null, note = () => {}, now }) {
   const run = event?.workflow_run
   if (event?.action !== 'requested' || run?.event !== 'pull_request' ||
       run.path !== '.github/workflows/contributor-signal.yml' || run.run_attempt !== 1 ||
@@ -299,13 +301,13 @@ async function replyToPull(event, { api, lookupClose = async () => null, now }) 
   const confirmed = closing
     ? (await Promise.all(links.map(async link => await confirmsClosure(lookupClose, pr, link) ? link : null))).filter(Boolean)
     : []
-  return postOnce(api, path, marker, prBody(phase, pr, links, confirmed), seen)
+  return postOnce(api, path, marker, prBody(phase, pr, links, confirmed), { alreadyHuman: seen, note })
 }
 
 export async function runLifecycle(eventName, event, { repository, api, note, lookupClose, now = Date.now() }) {
   if (repository !== repo || !matchRepo(event?.repository)) return 'invalid-repository'
   if (eventName === 'issue_comment') return replyToClaim(event, { api, note })
-  if (eventName === 'workflow_run') return replyToPull(event, { api, lookupClose, now })
+  if (eventName === 'workflow_run') return replyToPull(event, { api, lookupClose, note, now })
   return 'ignored'
 }
 
