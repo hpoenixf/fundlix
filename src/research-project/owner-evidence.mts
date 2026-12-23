@@ -4,8 +4,19 @@ import type { FrozenTask } from './contracts.mts';
 // Use only the newest question. A timestamp in history or the host's own instructions
 // must not change otherwise identical, time-independent requests.
 export function needsOwnerDate(question: string) {
-  return /今天|今日|今晚|昨天|昨日|明天|明日|前天|后天|本周|上周|下周|本月|上月|下月|今年|去年|明年|近期|近日|最近|最新|实时|目前|此刻|截至现在|\b(?:today|tonight|yesterday|tomorrow|currently|recently|recent|latest|current|right now|(?:this|last|next) (?:week|month|quarter|year))\b/iu.test(
-    question.normalize('NFKC')
+  const request = question.normalize('NFKC');
+  return (
+    /今天|今日|今早|今晨|今晚|今夜|昨天|昨日|昨晚|昨夜|明天|明日|前天|后天|本周|上周|下周|本月|上月|下月|今年|去年|明年|近期|近日|最近|最新|实时|目前|此刻|截至现在|\b(?:today|tonight|yesterday|tomorrow|currently|recently|recent|latest|current|right now|as of now|at the moment|(?:this|last|next) (?:week|month|quarter|year))\b/iu.test(
+      request
+    ) ||
+    // Bare “now” can be an instruction transition (“now explain…”). Recognize
+    // it for an explicit market observation question, not every occurrence.
+    /(?:现在|当前|眼下)[^。!?\n]{0,32}(?:行情|报价|价|净值|汇率|利率|涨跌|收盘|盘中|走势|成交量)(?:(?:如何|怎样|怎么样|是多少|多少|呢)[。!?]?|\?)\s*$/u.test(
+      request
+    ) ||
+    /\b(?:market|price|quote|index|nav|yield|exchange rate)\b[^.!?\n]{0,80}\bnow\s*\?/iu.test(
+      request
+    )
   );
 }
 

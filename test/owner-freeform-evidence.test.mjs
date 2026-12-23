@@ -53,6 +53,48 @@ test('only time-sensitive current requests gain an implicit clock, never quoted 
   assert.equal(needsOwnerDate('比较 2026-12-10 和 2026-12-11 的收盘情况'), false);
 });
 
+test('current market observations and relative day parts request a clock without matching incidental now', () => {
+  for (const ask of [
+    '现在A股行情如何？',
+    '当前金价是多少？',
+    '今早美股表现如何？',
+    '昨晚有哪些重要市场公告？',
+    "What's the market doing now?",
+    'What is the NAV as of now?'
+  ])
+    assert.equal(needsOwnerDate(ask), true, ask);
+  for (const ask of [
+    '现在请解释复利的定义。',
+    '现在请解释净值是什么。',
+    'Now explain compound interest.',
+    'Explain how to calculate a price.'
+  ])
+    assert.equal(needsOwnerDate(ask), false, ask);
+  const old = buildOwnerFollowupQuestion('解释净值的定义。', [
+    { question: '现在A股行情如何？', answer: '历史内容不代表今天的行情。' }
+  ]);
+  assert.equal(needsOwnerDate(currentOwnerRequest(old)), false);
+  // A previously sealed Run with no clock does not gain one when replayed.
+  assert.deepEqual(freezeOwnerClock({}, 'Asia/Shanghai', instant), {});
+  const before = q(
+    '现在A股行情如何？',
+    { web: true, search: 'exa-public-preview' },
+    'fundlix-owner-sources@1',
+    {}
+  );
+  const after = q(
+    '现在A股行情如何？',
+    { web: true, search: 'exa-public-preview' },
+    'fundlix-owner-sources@1'
+  );
+  assert.doesNotMatch(before, /Never ask the owner to supply today/);
+  assert.match(after, /Never ask the owner to supply today/);
+  assert.match(after, /free public search and read a relevant original/);
+  const closed = q('现在A股行情如何？', undefined, undefined);
+  assert.match(closed, /Never ask the owner to supply today/);
+  assert.doesNotMatch(closed, /public_web_search|query_data/);
+});
+
 test('a real fund close catalog is not index evidence: use only the configured public routes', () => {
   const sources = catalog({ wind: 'synthetic', hithink: 'synthetic' });
   const fund = sources.find((s) => s.handle === 'wind-close');

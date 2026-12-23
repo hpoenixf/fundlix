@@ -57,9 +57,10 @@ async function scratch(t) {
   t.after(() => rm(projectDir, { recursive: true, force: true }));
   return projectDir;
 }
-test('owner can enable explicitly bound search/read on an existing Project; fragment reads one original document and cold restores', async (t) => {
+async function verifyOwnerPublicSearch(t, question) {
   const projectDir = await scratch(t),
-    instances = [];
+    instances = [],
+    clockCounts = [];
   t.after(async () => {
     for (const instance of instances) await instance.close();
   });
@@ -113,13 +114,16 @@ test('owner can enable explicitly bound search/read on an existing Project; frag
     modelCalls++;
     const body = JSON.parse(options.body),
       toolResults = body.messages.filter((m) => m.role === 'tool');
-    assert.ok(body.messages[0].content.startsWith('金价下跌的常见原因和近期行情？'));
+    assert.ok(body.messages[0].content.startsWith(question));
     assert.doesNotMatch(body.messages[0].content, /Alpha ETF|Beta ETF/);
     const clocks = body.messages.filter(
       (m) => m.role === 'system' && m.content.startsWith('Task time (trusted')
     );
+    clockCounts.push(clocks.length);
     assert.equal(clocks.length, 1);
     assert.match(clocks[0].content, /"taskDate":"\d{4}-\d{2}-\d{2}"/);
+    assert.match(clocks[0].content, /Do not infer a market session/);
+    assert.match(body.messages[0].content, /Never ask the owner to supply today/);
     assert.match(body.messages[0].content, /free public search and read a relevant original/);
     assert.deepEqual(
       body.tools.map((x) => x.function.name),
@@ -174,7 +178,7 @@ test('owner can enable explicitly bound search/read on an existing Project; frag
   assert.equal(modelCalls, 0);
   const conversation = (await g.post('/api/conversations', {}).then((r) => r.json())).id;
   const path = '/api/conversations/' + conversation,
-    input = { messageId: 'web-turn', question: '金价下跌的常见原因和近期行情？' };
+    input = { messageId: 'web-turn', question };
   assert.equal((await g.post(path + '/messages', input)).status, 202);
   let result;
   for (let i = 0; i < 160; i++) {
@@ -184,6 +188,7 @@ test('owner can enable explicitly bound search/read on an existing Project; frag
     await delay(25);
   }
   const [turn] = result.messages;
+  assert.deepEqual(clockCounts, [1, 1, 1], 'every real model request has the task clock');
   assert.equal(turn.status, 'completed', JSON.stringify(turn));
   assert.equal(turn.output.answer, 'Reference: ' + url);
   assert.equal(turn.sourceId, null);
@@ -197,7 +202,13 @@ test('owner can enable explicitly bound search/read on an existing Project; frag
   assert.deepEqual(await cold.get(path).then((r) => r.json()), result);
   assert.equal((await cold.post(path + '/messages', input)).status, 202);
   assert.deepEqual([modelCalls, searchCalls, pageCalls], [3, 1, 1]);
-});
+}
+
+test('owner can enable explicitly bound search/read on an existing Project; fragment reads one original document and cold restores', (t) =>
+  verifyOwnerPublicSearch(t, '金价下跌的常见原因和近期行情？'));
+
+test('current market question without a date gets the trusted clock and authorized original-source path', (t) =>
+  verifyOwnerPublicSearch(t, '现在金价行情如何？'));
 
 test('page uses native HTTPS syntax guard, and Exa quota is never retried with same owner call ID', async (t) => {
   const projectDir = await scratch(t);
