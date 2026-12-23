@@ -29,7 +29,7 @@ git -C "$repo" archive "$commit" | tar xf - -C "$out/source"
   evaluation_only=(
     --exclude=dist/src/public-eval-cli.mjs
     --exclude=dist/src/eval-replay.mjs
-    --exclude=dist/src/eval-observation.mjs
+    --exclude=dist/src/evaluation/observation.mts
     --exclude=dist/src/live-evaluation-export.mjs
     --exclude=dist/fixtures/report-review-cases.json
   )

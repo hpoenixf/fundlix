@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { exportLiveCampaign } from './live-evaluation-export.mjs';
 import { evaluateRuns } from './evaluation/evaluate.mts';
-import { buildEvalObservation } from './eval-observation.mjs';
+import { buildEvalObservation } from './evaluation/observation.mts';
 import { compareEvaluationReplays, replayEvaluation } from './eval-replay.mjs';
 import { ensureSafeDirectory, publishImmutable, safeDirectory } from './storage/files.mts';
 
