@@ -77,6 +77,20 @@ test('a temporary saved-report read can be retried without rerunning research or
     () => new Response(null, { status: 503 }),
     () => {
       throw TypeError('offline');
+    },
+    () => {
+      let started = false;
+      return new Response(
+        new ReadableStream({
+          pull(stream) {
+            if (started) stream.error(new TypeError('connection lost while reading body'));
+            else {
+              started = true;
+              stream.enqueue(new TextEncoder().encode('{"report":'));
+            }
+          }
+        })
+      );
     }
   ]) {
     result = failure;
@@ -97,7 +111,7 @@ test('a temporary saved-report read can be retried without rerunning research or
   }
   assert.deepEqual(
     calls.slice(listCalls),
-    Array(4).fill(['GET', '/api/saved-research/original~' + hash])
+    Array(6).fill(['GET', '/api/saved-research/original~' + hash])
   );
   for (const code of [401, 403, 404, 410]) {
     result = () => new Response(null, { status: code });
@@ -109,6 +123,11 @@ test('a temporary saved-report read can be retried without rerunning research or
       code === 401 ? /登录/ : code === 410 ? /原始引用不可用/ : /无法打开/
     );
   }
+  result = () => new Response('{"report":', { status: 200 });
+  select('invalid-json');
+  await nextTurn();
+  assert.equal(el('saved-detail-retry').hidden, true);
+  assert.match(status.textContent, /无法打开/);
   // An original read may settle after the person has already selected another report.
   let finish;
   result = () =>

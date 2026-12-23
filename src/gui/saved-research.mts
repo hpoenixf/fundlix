@@ -38,11 +38,16 @@ const currentRef = () => location.hash.slice(1);
 const networkReadFailed = Symbol('network read failed');
 
 async function get<T>(url: string): Promise<T> {
-  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(() => {
+  const unreadable = (): never => {
     throw networkReadFailed;
-  });
+  };
+  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' }).catch(
+    unreadable
+  );
   if (!response.ok) throw response.status;
-  return (await response.json()) as T;
+  // A read can fail after the headers arrive. A complete but invalid JSON body is not a transport failure.
+  const body = await response.text().catch(unreadable);
+  return JSON.parse(body) as T;
 }
 
 function markSelection() {
