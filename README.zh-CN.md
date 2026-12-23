@@ -23,7 +23,10 @@ JSON 中找已完成的 **T3** 和它的 `directory`，再打开里面的 `repor
 Baseline A: 120 rows/export. Current B: 300 rows/export.
 ```
 
-![Fundlix 工作台的另一份合成示例：Orion 财报表列出两年的收入、统一单位和可点回原始 PDF 的引用](docs/assets/fundlix-report-preview.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/fundlix-report-preview.png" />
+  <img src="docs/assets/fundlix-report-readback.gif" alt="合成财报的三个步骤：打开报告、核对引用的原始 PDF 页、重新打开原报告" width="900" />
+</picture>
 
 上图是另一个合成示例：[在工作台核对 Orion 财报和原始 PDF 引用](docs/assets/fundlix-report-readback.gif)，不是终端示例的输出。
 

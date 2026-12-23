@@ -25,7 +25,10 @@ Find the completed **T3** entry and open `report.md` in its `directory`. An exce
 Baseline A: 120 rows/export. Current B: 300 rows/export.
 ```
 
-![A separate synthetic Orion report in the Fundlix Workspace, with normalized revenue and links to the cited PDF pages](docs/assets/fundlix-report-preview.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/fundlix-report-preview.png" />
+  <img src="docs/assets/fundlix-report-readback.gif" alt="Three steps: open a synthetic financial report, inspect the cited PDF page, and reopen the same report" width="900" />
+</picture>
 
 The image shows a different bundled example: [trace the Orion Workspace report back to its PDF](docs/assets/fundlix-report-readback.gif). It is not the terminal demo output.
 
