@@ -6,35 +6,33 @@
 
 # Fundlix
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/fundlix-logo-dark.svg" />
-    <img src="docs/assets/brand/fundlix-logo.svg" alt="Fundlix" width="246" />
-  </picture>
-</p>
+**A self-hosted personal finance workspace for comparing household decisions and tracing investment research back to its sources.**
 
-**Fundlix is a self-hosted workspace for wealth management and investment research.** Follow a citation back to its source, then reopen the original report without running the research again. Formerly Open ETF Agent.
-
-[Try the no-key workspace](#try-workspace) or [run the offline CLI](#quickstart).
-
-[Product guide](https://hpoenixf.com/fundlix/) · [No setup: why did my fund gain but trail its benchmark?](https://hpoenixf.com/fundlix/try/#fund-vs-benchmark) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Module map](#module-map)
-
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/fundlix-report-preview.png" />
-  <img src="docs/assets/fundlix-report-readback.gif" alt="Three steps: open a synthetic financial report, inspect the cited PDF page, and reopen the same report" width="900" />
-</picture>
-
-## The Fundlix ecosystem
-
-| Tool | What it helps you do | Start here |
-| --- | --- | --- |
-| **Fundlix Agent / CLI** | Ask a research question, check the cited sources, and reopen the same report. | [CLI guide](packages/cli/README.md) |
-| **Fundlix Data** | Read financial data with its date, source, and units. The standard Fundlix installation includes it, and you can use it on its own. | [Data guide](https://github.com/hpoenixf/fundlix-data/blob/main/README.md) |
-| **Fundlix Eval** | Grade saved answers without asking the same question again. Use model or human review when a rule alone is not enough. | [Eval guide](https://github.com/hpoenixf/fundlix-eval/blob/main/README.md) |
-| **Agent Engineering Suite** | Check that development tasks link to their acceptance evidence. It checks structure, not answer quality. | [Suite guide](https://github.com/hpoenixf/agent-engineering-suite/blob/main/README.md) |
+[Try in the browser](https://hpoenixf.com/fundlix/try/#fund-vs-benchmark) · [Self-host the Workspace](#try-workspace) · [Product guide](https://hpoenixf.com/fundlix/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest)
 
 <a id="quickstart"></a>
 ## Quickstart
+
+In an empty directory with supported Node.js and npm, run this synthetic example. Only the first download needs npm access; the example needs no API key, model or database.
+
+```sh
+npx --yes --ignore-scripts @fundlix/cli@2.0.2 demo --case T3
+```
+
+Find the completed **T3** entry and open `report.md` in its `directory`. An excerpt from that report:
+
+```text
+Baseline A: 120 rows/export. Current B: 300 rows/export.
+```
+
+![A separate synthetic Orion report in the Fundlix Workspace, with normalized revenue and links to the cited PDF pages](docs/assets/fundlix-report-preview.png)
+
+The image shows a different bundled example: [trace the Orion Workspace report back to its PDF](docs/assets/fundlix-report-readback.gif). It is not the terminal demo output.
+
+<details>
+<summary>Supported Node.js versions, all four demo reports, and source setup</summary>
+
+Formerly Open ETF Agent. [Architecture and module map](#module-map) · [Documentation](#documentation)
 
 For the offline CLI, use **Node.js 22.23.2+ within Node 22** or **24.12.0+ within Node 24** (both verified on Linux), or **26.15.1+ within Node 26**, plus npm. The demo needs no model key after installation. The Node 22 and 24 lanes are for offline CLI only. Use patched Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) are pinned to **26.15.1**.
 
@@ -52,6 +50,17 @@ npm run agent -- --case document-compare
 Run `npm run data` for an offline ETF example or [use your own data source](docs/fund-data.md).
 
 The [synthetic report](docs/financial-report.en.md#run-the-offline-example) links back to the original sample PDF pages.
+
+</details>
+
+## The Fundlix ecosystem
+
+| Tool | What it helps you do | Start here |
+| --- | --- | --- |
+| **Fundlix Agent / CLI** | Ask a research question, check the cited sources, and reopen the same report. | [CLI guide](packages/cli/README.md) |
+| **Fundlix Data** | Read financial data with its date, source, and units. The standard Fundlix installation includes it, and you can use it on its own. | [Data guide](https://github.com/hpoenixf/fundlix-data/blob/main/README.md) |
+| **Fundlix Eval** | Grade saved answers without asking the same question again. Use model or human review when a rule alone is not enough. | [Eval guide](https://github.com/hpoenixf/fundlix-eval/blob/main/README.md) |
+| **Agent Engineering Suite** | Check that development tasks link to their acceptance evidence. It checks structure, not answer quality. | [Suite guide](https://github.com/hpoenixf/agent-engineering-suite/blob/main/README.md) |
 
 <a id="try-workspace"></a>
 Optional BYOK: [local pipe and OpenBao example](docs/research-project.md#optional-byok-through-a-local-pipe).
