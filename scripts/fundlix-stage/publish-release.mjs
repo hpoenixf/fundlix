@@ -537,8 +537,7 @@ export async function reconcile(
     sameRepo(repository) && repository.private === false,
     "REPOSITORY_IDENTITY_MISMATCH",
   );
-  const [releaseHead, tagTarget, pub, pr] = await Promise.all([
-    ref("heads", branch),
+  const [tagTarget, pub, pr] = await Promise.all([
     ref("tags", tag, true),
     get("releases/tags/" + tag, true),
     listOwn(),
@@ -557,6 +556,9 @@ export async function reconcile(
         pr: pr.number,
         ...(await publicProof(pub, tagTarget, sha)),
       });
+    // Published terminal proof is immutable; only an unfinished Publisher
+    // needs its original live release branch for waiting or recovery.
+    const releaseHead = await ref("heads", branch);
     if (releaseHead !== sha)
       return out("BLOCKED_SUPERSEDED", { pr: pr.number, mergeSha: sha });
     const run = await runFor(sha);
@@ -612,6 +614,7 @@ export async function reconcile(
     });
   }
   need(!tagTarget && !pub, "EXISTING_RELEASE_NOT_OWNED_BY_THIS_PR");
+  const releaseHead = await ref("heads", branch);
   need(
     releaseHead === candidate && (!pr || pr.state === "open"),
     "RELEASE_BRANCH_MOVED_OR_PR_CLOSED",
