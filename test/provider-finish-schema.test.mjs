@@ -12,7 +12,7 @@ import { readChatStream, projectStreamProtocolDiagnostic } from '../src/provider
 import { createToolHost } from '../src/tools/host.mts';
 import { run, validateRuntimeCheckpoint } from '../src/composition/runtime.mts';
 import { openSession } from '../src/session/owner.mts';
-import { prepareResultConsumption } from '../src/result-consumption-demo.mjs';
+import { prepareResultConsumption } from '../src/agent/demos/result-consumption.mts';
 const cases = [
   ['length', 'incomplete', 'PROVIDER_OUTPUT_INCOMPLETE'],
   ['content_filter', 'filtered', 'PROVIDER_OUTPUT_FILTERED'],
