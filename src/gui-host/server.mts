@@ -123,7 +123,7 @@ import {
   prepareOwnerSearch
 } from './owner-web.mts';
 import { prepareOwnerDailyDigest } from './daily-digest-delivery.mts';
-import { prepareScheduledSmtp } from '../schedule/smtp.mts';
+import { prepareBriefCopy, prepareScheduledSmtp } from '../schedule/smtp.mts';
 import {
   createScheduledReportEmailHook,
   deliverDailyBriefCopy,
@@ -591,7 +591,7 @@ async function openWorkspace(
     ownerWindFetch,
     dailyClock,
     onDailyCompleted,
-    dailyBriefCopy,
+    dailyBriefCopy: injectedCopy,
     dailyOfficialPublishers,
     dailyBriefHarness,
     isolatedDailyOpenAITrial,
@@ -608,6 +608,7 @@ async function openWorkspace(
     scheduleManagement,
     processRole = 'combined'
   } = options;
+  let dailyBriefCopy = injectedCopy;
   if (
     ownerWatchMail &&
     (scope !== 'mount' ||
@@ -892,6 +893,18 @@ async function openWorkspace(
           origin: env.ETF_DAILY_WATCH_EMAIL_OWNER_ORIGIN
         });
       }
+    }
+    if (env.ETF_DAILY_WATCH_EMAIL_COPY !== undefined) {
+      if (
+        processRole !== 'scheduled-worker' ||
+        !fullWatch ||
+        !smtp ||
+        dailyBriefCopy ||
+        !daily ||
+        isolatedDailyOpenAITrial
+      )
+        reject(500, 'WATCH_FULL_EMAIL_MODE');
+      dailyBriefCopy = prepareBriefCopy(env, fullWatch, smtpOptions);
     }
   } catch (error) {
     daily?.close();
