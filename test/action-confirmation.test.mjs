@@ -108,6 +108,10 @@ test('survives a lost executor reply by reading its native receipt without re-ex
   const confirmation = { id: d.id, revision: d.revision, choice: 'confirm' };
   assert.equal((await f.open().decide(confirmation)).state, 'execution-unconfirmed');
   assert.equal((await f.open().decide(confirmation)).state, 'execution-unconfirmed');
+  f.adapter.lookup = () => null;
+  const missing = await f.open().inspect(d.id);
+  assert.equal(missing.state, 'execution-unconfirmed');
+  assert.equal(Object.hasOwn(missing, 'recovery'), false);
   f.adapter.lookup = (draft) => receipts.get(draft.revision);
   const recovered = await f.open().inspect(d.id);
   assert.deepEqual(recovered.result, { nativeId: 'synthetic-result' });
@@ -164,6 +168,57 @@ test('a temporarily unavailable native read leaves the journal readable and neve
   assert.equal((await f.open().decide(decision)).state, 'executed');
   assert.equal(calls, 1);
 });
+
+for (const lookupResult of ['missing', 'unavailable']) {
+  for (const terminal of ['executed', 'failed']) {
+    test(`a delayed ${lookupResult} native read cannot hide an already-committed ${terminal} outcome`, async (t) => {
+      const f = await fixture(t);
+      const dispatchEntered = Promise.withResolvers();
+      const allowCommit = Promise.withResolvers();
+      const lookupEntered = Promise.withResolvers();
+      const finishLookup = Promise.withResolvers();
+      let dispatches = 0,
+        writes = 0,
+        lookups = 0;
+      f.adapter.execute = async (draft) => {
+        dispatches++;
+        dispatchEntered.resolve();
+        await allowCommit.promise;
+        if (terminal === 'failed')
+          throw Object.assign(Error('native refusal'), { code: 'NATIVE_REFUSED' });
+        writes++;
+        return { nativeId: 'one-write', scope: draft.workspaceId };
+      };
+      f.adapter.rejectionCode = (error) => (error.code === 'NATIVE_REFUSED' ? error.code : null);
+      f.adapter.lookup = async (draft) => {
+        lookups++;
+        lookupEntered.resolve(draft.revision);
+        await finishLookup.promise;
+        if (lookupResult === 'unavailable') throw Error('native read disconnected');
+        return null;
+      };
+      const d = await f.open().propose(f.input);
+      const decision = { id: d.id, revision: d.revision, choice: 'confirm' };
+      const original = f.open().decide(decision);
+      await dispatchEntered.promise;
+      // This independently opened host observed a pending decision, then blocked
+      // in a read-only native lookup. Let the original settle the journal first.
+      const observer = f.open().inspect(d.id);
+      assert.equal(await lookupEntered.promise, d.revision);
+      allowCommit.resolve();
+      const committed = await original;
+      assert.equal(committed.state, terminal);
+      if (terminal === 'failed') assert.equal(committed.code, 'NATIVE_REFUSED');
+      else assert.deepEqual(committed.result, { nativeId: 'one-write', scope: 'workspace-a' });
+      finishLookup.resolve();
+      assert.deepEqual(await observer, committed);
+      assert.deepEqual(await f.open().decide(decision), committed);
+      assert.equal(dispatches, 1);
+      assert.equal(writes, terminal === 'executed' ? 1 : 0);
+      assert.equal(lookups, 1);
+    });
+  }
+}
 
 test('competing confirm and cancel preserve whichever decision won', async (t) => {
   const f = await fixture(t);
