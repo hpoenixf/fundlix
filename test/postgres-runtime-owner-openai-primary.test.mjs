@@ -27,6 +27,10 @@ import {
   submitResearchTask,
   updateResearchProject
 } from '../src/research-project/project.mts';
+import {
+  composeProjectLocalSources,
+  importProjectSources
+} from '../src/research-project/sources.mts';
 import { runDueScheduledTasks } from '../src/schedule/tasks.mts';
 import { openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
 import { dailyWatchConfigVersion } from '../src/research-project/project.mts';
@@ -600,11 +604,11 @@ test(
       false
     );
     const workspace = await send('/api/workspace');
-    assert.ok(!workspace.capabilities.includes('pdf-attachment'));
-    assert.ok(!workspace.toolCatalog.tools.some(({ id }) => id === 'pdf-attachment'));
+    assert.ok(workspace.capabilities.includes('pdf-attachment'));
+    assert.ok(workspace.toolCatalog.tools.some(({ id }) => id === 'pdf-attachment'));
     assert.ok(workspace.toolCatalog.tools.some(({ id }) => id === 'web-read'));
     const path = '/api/conversations/' + (await send('/api/conversations', {}, 201)).id;
-    await send(path + '/pdf', await readFile('fixtures/financial-report/orion-fy2024.pdf'), 404);
+    await send(path + '/pdf', await readFile('fixtures/financial-report/orion-fy2024.pdf'), 201);
     assert.equal(calls.length, 0);
     await send(
       path + '/messages',
@@ -683,5 +687,298 @@ test(
         config: { ...approved, openAIResponsesProfile: 'text-only@1', ownerConnectivity: undefined }
       })
     );
+  }
+);
+
+test(
+  'authenticated native Owner reads one original PDF; private content never joins later web turn',
+  {
+    skip: !testPostgres && 'requires isolated test PostgreSQL',
+    timeout: 60000
+  },
+  async (t) => {
+    const postgres = new URL(testPostgres);
+    assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(postgres.hostname));
+    assert.ok(
+      (postgres.pathname === '/owner_route_test' && postgres.username === 'fundlix_fixture') ||
+        (/^\/qualification_[a-f0-9]{12}$/.test(postgres.pathname) &&
+          postgres.username === 'runtime_' + postgres.pathname.slice('/qualification_'.length))
+    );
+    const oldEnv = {
+      OPEN_ETF_AGENT_RUNTIME_STORE: process.env.OPEN_ETF_AGENT_RUNTIME_STORE,
+      OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL
+    };
+    process.env.OPEN_ETF_AGENT_RUNTIME_STORE = 'postgres';
+    process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL = testPostgres;
+    const projectDir = await fixture(t);
+    const hosts = [];
+    t.after(async () => {
+      for (const host of hosts.reverse()) await host.close();
+      for (const [name, value] of Object.entries(oldEnv))
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+    });
+    const liveConfig = { ...config, connectivity: { web: true, linkedPdf: true } };
+    const approved = prepareGuiLiveConfig(liveConfig, noGo()).config;
+    const project = await createResearchProject({ directory: projectDir, config: approved });
+    await initializeEmptyDaily(projectDir);
+    const stableBytes = await readFile(join(projectDir, 'project.json'));
+    const calls = [];
+    const opts = {
+      projectDir,
+      expectedExistingProjectId: project.projectId,
+      env: noGo(),
+      liveConfig,
+      async fetchImpl(target, request) {
+        assert.equal(String(target), OPENAI_RESPONSES_ENDPOINT);
+        assert.equal(request.headers.authorization, 'Bearer ' + key);
+        const body = JSON.parse(request.body);
+        calls.push(body);
+        if (body.tools.some((tool) => tool.name === 'read_pdf_page')) {
+          assert.ok(
+            body.tools.every((tool) =>
+              [
+                'read_result',
+                'read_pdf_page',
+                'read_pdf_cell',
+                'save_report',
+                'select_research_intent',
+                'update_research_needs',
+                'read_research_skill'
+              ].includes(tool.name)
+            ),
+            'private attachment must not route through external tools'
+          );
+          const results = body.input.filter((item) => item.type === 'function_call_output');
+          let output;
+          if (results.length === 0) {
+            output = {
+              type: 'function_call',
+              status: 'completed',
+              call_id: 'call_read_pdf',
+              name: 'read_pdf_page',
+              arguments: JSON.stringify({ page: 1 })
+            };
+          } else if (results.length === 1) {
+            const evidence = JSON.parse(results[0].output).value;
+            assert.ok(evidence.text.trim() && evidence.sourceId);
+            output = {
+              type: 'function_call',
+              status: 'completed',
+              call_id: 'call_save_pdf',
+              name: 'save_report',
+              arguments: JSON.stringify({
+                text: '# PDF fixture\n\n' + evidence.text.trim() + ' [1]',
+                sourceIds: [evidence.sourceId]
+              })
+            };
+          } else {
+            output = {
+              type: 'message',
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text: 'Synthetic attachment answered.' }]
+            };
+          }
+          return Response.json({
+            object: 'response',
+            model: OPENAI_RESPONSES_MODEL,
+            status: 'completed',
+            output: [output]
+          });
+        }
+
+        return Response.json({
+          object: 'response',
+          model: OPENAI_RESPONSES_MODEL,
+          status: 'completed',
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text: 'Ordinary synthetic answer.' }]
+            }
+          ]
+        });
+      }
+    };
+    const origin = 'https://owner-openai.example.test';
+    const cookie = '__Secure-open-etf-account.session_token=fundlix-fixture-owner';
+    const owner = 'fundlix-fixture-owner';
+    const launchWeb = async () => {
+      const web = await createLocalGuiWorkspace({ ...opts, origin, processRole: 'web' });
+      return startAccountSite({
+        origin,
+        auth: {
+          async handler() {
+            return Response.json(
+              {},
+              { headers: { 'set-cookie': cookie + '; Secure; HttpOnly; SameSite=Strict; Path=/' } }
+            );
+          },
+          async getSession(headers) {
+            return headers.get('cookie') === cookie ? { user: { id: owner } } : null;
+          }
+        },
+        preparedWorkspaces: new Map([[accountProjectBasename(owner), web]])
+      });
+    };
+    let app = await launchWeb();
+    hosts.push(app);
+    const send = (path, body, status = 200, authenticated = true) =>
+      new Promise((done, reject) => {
+        const file = Buffer.isBuffer(body);
+        const data = body === undefined ? null : file ? body : Buffer.from(JSON.stringify(body));
+        const req = request(
+          {
+            hostname: '127.0.0.1',
+            port: app.port,
+            path,
+            method: data ? 'POST' : 'GET',
+            headers: {
+              Host: new URL(origin).host,
+              ...(authenticated ? { Cookie: cookie } : {}),
+              ...(data
+                ? {
+                    Origin: origin,
+                    'Content-Type': file ? 'application/pdf' : 'application/json',
+                    ...(file ? { 'X-PDF-Name': 'original.pdf' } : {}),
+                    'Content-Length': data.length
+                  }
+                : {})
+            }
+          },
+          (res) => {
+            const chunks = [];
+            res.on('data', (part) => chunks.push(part));
+            res.on('end', () => {
+              try {
+                assert.equal(res.statusCode, status);
+                done(JSON.parse(Buffer.concat(chunks).toString()));
+              } catch (error) {
+                reject(error);
+              }
+            });
+          }
+        );
+        req.on('error', reject);
+        req.end(data ?? undefined);
+      });
+
+    await send('/api/workspace', undefined, 401, false);
+    const workspace = await send('/api/workspace');
+    assert.ok(workspace.capabilities.includes('pdf-attachment'));
+    assert.ok(workspace.toolCatalog.tools.some(({ id }) => id === 'pdf-attachment'));
+    assert.ok(workspace.toolCatalog.tools.some(({ id }) => id === 'linked-pdf'));
+    const path = '/api/conversations/' + (await send('/api/conversations', {}, 201)).id;
+    const bytes = await readFile('fixtures/financial-report/orion-fy2024.pdf');
+    await send(path + '/pdf', bytes, 401, false);
+    await send(path + '/pdf', Buffer.from('invalid PDF'), 422);
+    const attachment = await send(path + '/pdf', bytes, 201);
+    assert.match(attachment.id, /^[a-f0-9]{64}$/);
+    assert.ok(attachment.pages > 0);
+    // CLI/task callers cannot reinterpret ordinary or composed source manifests
+    // as authorized native Owner attachments.
+    const text = await importProjectSources({ projectDir, files: ['src/gui/etf-fees.md'] });
+    const mixed = await composeProjectLocalSources({
+      projectDir,
+      textSha256: text.manifestSha256,
+      pdfSha256: attachment.id
+    });
+    for (const source of [text, mixed])
+      await assert.rejects(
+        submitResearchTask({
+          projectDir,
+          runId: 'reject-' + source.manifestSha256.slice(0, 12),
+          question: 'Unapproved attached text',
+          sourceManifestSha256: source.manifestSha256,
+          authorization: { providerApproved: true, dataApproved: true, costApproved: true }
+        }),
+        { code: 'PROJECT_OWNER_OPENAI_ATTACHMENT_UNSUPPORTED' }
+      );
+
+    const explicitTask = {
+      projectDir,
+      question: 'Local PDF only',
+      sourceManifestSha256: attachment.id,
+      authorization: { providerApproved: true, dataApproved: true, costApproved: true }
+    };
+    await assert.rejects(
+      submitResearchTask({
+        ...explicitTask,
+        runId: 'reject-no-cost',
+        authorization: { ...explicitTask.authorization, costApproved: false }
+      }),
+      { code: 'PROJECT_LIVE_APPROVAL_REQUIRED' }
+    );
+    await assert.rejects(
+      submitResearchTask({
+        ...explicitTask,
+        runId: 'reject-other-project',
+        expectedPostgresProjectId: '00000000-0000-4100-8010-000000000001'
+      }),
+      { code: 'PROJECT_POSTGRES_BINDING_MISMATCH' }
+    );
+    await assert.rejects(
+      submitResearchTask({
+        ...explicitTask,
+        runId: 'reject-report-delivery',
+        reportDelivery: 'artifact-required@1'
+      }),
+      { code: 'PROJECT_OWNER_OPENAI_ATTACHMENT_UNSUPPORTED' }
+    );
+    assert.equal(calls.length, 0);
+    const other = '/api/conversations/' + (await send('/api/conversations', {}, 201)).id;
+    const pdfInput = {
+      messageId: 'private-pdf',
+      question: 'What does the sample PDF say?',
+      attachmentId: attachment.id,
+      researchDepth: 'standard',
+      skillId: 'auto'
+    };
+    await send(other + '/messages', pdfInput, 400);
+    assert.equal(calls.length, 0, 'foreign conversation cannot acquire PDF');
+    await send(path + '/messages', pdfInput, 202);
+    let completedPdf;
+    for (let n = 0; n < 150; n++) {
+      const { messages } = await send(path);
+      const m = messages.find(({ id }) => id === pdfInput.messageId);
+      if (m && !m.working && ['completed', 'failed'].includes(m.status)) {
+        completedPdf = m;
+        break;
+      }
+      await sleep(25);
+    }
+    assert.equal(
+      completedPdf?.status,
+      'completed',
+      JSON.stringify({
+        last: (await send(path)).messages.find(({ id }) => id === pdfInput.messageId)?.code,
+        calls: calls.length
+      })
+    );
+    assert.deepEqual(completedPdf.attachment, attachment);
+    assert.equal(completedPdf.output.sources.length, 1);
+    assert.equal(completedPdf.output.sources[0].pdfPage, 1);
+    assert.ok(completedPdf.output.report.text.includes(completedPdf.output.sources[0].text.trim()));
+    assert.equal(calls.length, 3);
+    await send(path + '/messages', pdfInput, 202);
+    assert.equal(calls.length, 3, 'accepted PDF replay must not dispatch');
+    await send(path + '/messages', { messageId: 'after-pdf', question: 'Ordinary new turn' }, 202);
+    for (let n = 0; n < 150; n++) {
+      const { messages } = await send(path);
+      const m = messages.find(({ id }) => id === 'after-pdf');
+      if (m && !m.working && m.status === 'completed') break;
+      if (n === 149) assert.fail('ordinary turn after attachment did not settle');
+      await sleep(25);
+    }
+    const wire = JSON.stringify(calls.at(-1));
+    assert.ok(calls.at(-1).tools.some(({ name }) => name === 'public_web_read'));
+    assert.ok(!wire.includes(completedPdf.output.sources[0].text.trim()));
+    assert.ok(!wire.includes(pdfInput.question));
+    assert.equal(calls.length, 4);
+
+    assert.deepEqual(await readFile(join(projectDir, 'project.json')), stableBytes);
   }
 );
