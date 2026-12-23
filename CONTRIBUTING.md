@@ -1,5 +1,11 @@
 # Contributing / 开发约定
 
+## What belongs in Fundlix? / 哪些功能值得做？
+
+Start with a decision someone needs to make or a research result they need to verify. Prefer an existing tool, view or worked example. Add a public command only when a distinct, recurring task needs it; one sample calculation is not a new product feature.
+
+先说清谁要做什么决定，或要核对哪一项研究结果。优先复用已有工具、页面或案例。一道样题不必变成一个产品功能；只有反复出现、现有入口又解决不了的任务，才值得新增公开命令。
+
 ## First contribution / 第一次贡献
 
 Use the live GitHub views below to find where to start. A search result is a lead, not a claim or review decision.

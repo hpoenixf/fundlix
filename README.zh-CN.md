@@ -11,6 +11,17 @@
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
 
+**一份基金净值是哪天的，又是哪天披露的？** 在空目录运行下面的命令。它读取随包的**离线合成示例，不是实时行情**。首次下载需要 npm；运行不需要账号、模型密钥或数据库。
+
+```sh
+npx --yes --ignore-scripts @fundlix/cli@2.0.2 data
+```
+
+样例使用真实基金代码 510300，但日期和数值都是虚构的：2028 年 2 月 29 日的单位净值为每份 1.2345 元，到 3 月 1 日才披露。对照输出里的 `observedOn` 和 `disclosedOn`，就能分清这两个日期。想再看这份记录？在原目录运行 `npx --yes --ignore-scripts @fundlix/cli@2.0.2 read RUN_ID`，用刚才的编号替换 `RUN_ID`，不会重新取数。
+
+<details>
+<summary>工程演示：T3 报告、PDF 核对、Node 版本和源码安装</summary>
+
 装好受支持的 Node.js 和 npm 后，在空目录运行；首次需从 npm 下载，运行这份合成示例不用 Key、模型或数据库。
 
 ```sh
@@ -29,9 +40,6 @@ Baseline A: 120 rows/export. Current B: 300 rows/export.
 </picture>
 
 上图是另一个合成示例：[在工作台核对 Orion 财报和原始 PDF 引用](docs/assets/fundlix-report-readback.gif)，不是终端示例的输出。
-
-<details>
-<summary>Node 版本、完整 CLI 演示和从源码运行</summary>
 
 原名 Open ETF Agent。想了解 Agent 怎么保存和回读，请读[一条研究是怎么保存和回读的](https://hpoenixf.com/fundlix-article/articles/open-etf-agent-verify-and-reopen-research)。[模块图](#module-map) · [完整资料](#documentation) · [反馈与参与](#反馈与参与)
 

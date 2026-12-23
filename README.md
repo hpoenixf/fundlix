@@ -13,6 +13,17 @@
 <a id="quickstart"></a>
 ## Quickstart
 
+**When is a fund’s net asset value measured, and when is it disclosed?** Run this in an empty directory. It reads an **offline, synthetic example, not a live quote**. Only the first download needs npm access; the command needs no account, model key or database.
+
+```sh
+npx --yes --ignore-scripts @fundlix/cli@2.0.2 data
+```
+
+The fund code (510300) is real, but the dates and value are fictional: CNY 1.2345 per share on February 29, 2028, disclosed on March 1. Compare `observedOn` with `disclosedOn` in the output. To reopen the same record without fetching it again, run `npx --yes --ignore-scripts @fundlix/cli@2.0.2 read RUN_ID` in the same directory, replacing `RUN_ID` with the ID it printed.
+
+<details>
+<summary>Developer examples: the T3 report, PDF readback, supported Node.js and source setup</summary>
+
 In an empty directory with supported Node.js and npm, run this synthetic example. Only the first download needs npm access; the example needs no API key, model or database.
 
 ```sh
@@ -31,9 +42,6 @@ Baseline A: 120 rows/export. Current B: 300 rows/export.
 </picture>
 
 The image shows a different bundled example: [trace the Orion Workspace report back to its PDF](docs/assets/fundlix-report-readback.gif). It is not the terminal demo output.
-
-<details>
-<summary>Supported Node.js versions, all four demo reports, and source setup</summary>
 
 Formerly Open ETF Agent. [Architecture and module map](#module-map) · [Documentation](#documentation)
 
