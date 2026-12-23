@@ -61,3 +61,37 @@ print(json.dumps(dict(status=worker.run(),message=Fixture.message)))
   assert.ok(generic.message.includes('Message-ID: <' + key + '@example.invalid>'));
   assert.doesNotMatch(generic.message, /Resend-Idempotency-Key/);
 });
+
+test('Worker copy uses the full-report primary and only approved Watch IDs', async () => {
+  const { prepareBriefCopy } = await import('../src/schedule/smtp.mts');
+  const { prepareFullWatchEmail } = await import('../src/schedule/report-email.mts');
+  const full = prepareFullWatchEmail({
+    recipient: prepareScheduledSmtp(fixture).resolveDestination(),
+    origin: 'https://owner.example.test'
+  });
+  const watchId = 'w' + '1'.repeat(24);
+  const config = { address: 'copy@example.invalid', confirmedAtMs: 1000, watchIds: [watchId] };
+  const make = (changes) =>
+    prepareBriefCopy(
+      { ...fixture, ETF_DAILY_WATCH_EMAIL_COPY: JSON.stringify({ ...config, ...changes }) },
+      full
+    );
+  const policy = make({});
+  assert.equal(await policy.resolveConfirmedCopy({ watchId: 'other' }), null);
+  const grant = await policy.resolveConfirmedCopy({ watchId });
+  assert.deepEqual(grant.primary, full.destination);
+  assert.equal(grant.destination.address, config.address);
+  assert.equal(grant.confirmedAtMs, 1000);
+  assert.deepEqual(await policy.transport({ to: grant.primary.address }), {
+    status: 'not-dispatched'
+  });
+  for (const change of [
+    { address: 'OWNER@example.invalid' },
+    { address: 'x@example.test\nBcc: y@example.test' },
+    { watchIds: [] },
+    { watchIds: [watchId, watchId] },
+    { confirmedAtMs: 0 },
+    { extra: true }
+  ])
+    assert.throws(() => make(change), { code: 'SCHEDULED_SMTP_CONFIG_INVALID' });
+});

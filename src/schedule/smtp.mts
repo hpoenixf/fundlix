@@ -5,6 +5,8 @@ import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync }
 import { isAbsolute, join } from 'node:path';
 import {
   createScheduledReportEmailHook,
+  type DailyBriefCopyPolicy,
+  type prepareFullWatchEmail,
   type TransportOutcome,
   type MailPayload,
   type WatchSelector
@@ -226,4 +228,52 @@ export function createScheduledSmtpHook(
         : null;
     }
   });
+}
+
+// Trusted Worker configuration only. The primary ledger, live watch consent,
+// schedule and original report are checked again by deliverDailyBriefCopy.
+export function prepareBriefCopy(
+  env: Readonly<NodeJS.ProcessEnv>,
+  full: ReturnType<typeof prepareFullWatchEmail>,
+  options?: SmtpOptions
+): DailyBriefCopyPolicy {
+  let config;
+  try {
+    config = JSON.parse(env.ETF_DAILY_WATCH_EMAIL_COPY ?? '');
+  } catch {
+    fail();
+  }
+  if (
+    !config ||
+    Object.keys(config).sort().join(',') !== 'address,confirmedAtMs,watchIds' ||
+    !mailbox(config.address) ||
+    config.address.toLowerCase() === full.destination.address.toLowerCase() ||
+    !Number.isSafeInteger(config.confirmedAtMs) ||
+    config.confirmedAtMs <= 0 ||
+    !Array.isArray(config.watchIds) ||
+    !config.watchIds.length ||
+    config.watchIds.length > 2 ||
+    new Set(config.watchIds).size !== config.watchIds.length ||
+    !config.watchIds.every((id: unknown) => typeof id === 'string' && /^w[a-f0-9]{24}$/.test(id))
+  )
+    fail();
+  const copy = prepareScheduledSmtp(
+    { ...env, ETF_SCHEDULED_SMTP_VERIFIED_TO: config.address },
+    options
+  );
+  if (!copy) fail();
+  const watchIds: readonly string[] = Object.freeze(config.watchIds);
+  return {
+    watchIds,
+    transport: copy.transport,
+    fullReportOrigin: full.ownerOrigin,
+    resolveConfirmedCopy: ({ watchId }) =>
+      watchIds.includes(watchId)
+        ? {
+            primary: full.destination,
+            destination: copy.resolveDestination(),
+            confirmedAtMs: config.confirmedAtMs
+          }
+        : null
+  };
 }
