@@ -221,3 +221,42 @@ test('11.1 pooled Buffer slices cannot redirect parser input to backing bytes', 
   assert.equal(parsed.pages.length, 3);
   assert.match(parsed.pages[2], /Physical page three/);
 });
+
+test('parser wire checks the prefix before receiving a body and collects the owned worker', async () => {
+  const { parsePdfBytes } = await api();
+  let pid;
+  await assert.rejects(
+    parsePdfBytes(bytes('text'), {
+      workerUrl: new URL('./fixtures/pdf-wire-bound-worker.mjs', import.meta.url),
+      onSpawn(value) {
+        pid = value;
+      }
+    }),
+    reason('PDF_PARSE_FAILED')
+  );
+  assert.ok(pid);
+  assert.throws(
+    () => process.kill(pid, 0),
+    (e) => e.code === 'ESRCH'
+  );
+});
+
+test('bounded PDF frames preserve split and joined receipts, rejecting excess before decode', async () => {
+  const { readPdfFrames } = await import('../src/pdf/parser-channel.mts');
+  const frame = (value) => {
+    const body = Buffer.from(JSON.stringify(value)),
+      header = Buffer.alloc(4);
+    header.writeUInt32BE(body.length);
+    return Buffer.concat([header, body]);
+  };
+  const result = [],
+    read = readPdfFrames(32, (value) => result.push(value));
+  const pair = Buffer.concat([frame({ kind: 'ready' }), frame({ text: '页' })]);
+  for (let i = 0; i < 6; i++) read(pair.subarray(i, i + 1));
+  read(pair.subarray(6));
+  assert.deepEqual(result, [{ kind: 'ready' }, { text: '页' }]);
+  assert.throws(() => read(frame('extra')), /PDF_WIRE_LIMIT/);
+  const tooLarge = Buffer.from([0, 0, 0, 33]),
+    oversized = readPdfFrames(32, () => assert.fail());
+  assert.throws(() => oversized(tooLarge), /PDF_WIRE_LIMIT/);
+});
