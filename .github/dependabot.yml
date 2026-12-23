@@ -1,0 +1,16 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    # Daily, including weekends. Dependabot's "daily" only checks weekdays.
+    schedule:
+      interval: "cron"
+      cronjob: "15 0 * * *"
+    target-branch: "main"
+    allow:
+      - dependency-name: "@fundlix/data"
+        dependency-type: "direct"
+    versioning-strategy: "increase"
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 0

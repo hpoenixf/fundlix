@@ -68,11 +68,27 @@ At the baseline for this map, the Agent manifest and lockfile both select
 `@fundlix/data@1.6.4` as optional, and the legacy Owner SOFR descriptor reads
 the actual installed SDK revision (or unknown if unavailable). Read the [manifest](../package.json),
 [lockfile](../package-lock.json) and [descriptor](../src/data/owner-readonly.mjs)
-together when upgrading. The host now selects the published 1.6.4 SDK. For CPI-U the previous 1.3.0 SDK
+together when upgrading. At that baseline the host selected the published 1.6.4 SDK. For CPI-U the previous 1.3.0 SDK
 only queried a rolling three-year window; the new SDK can request a specific historical year
 through the BLS read-only JSON query. The host delegates this read unchanged; neither
 the Bridge nor the Owner adapter duplicates the historical source implementation. Do not change only a displayed source
 revision or use an unpinned installation to validate a pinned consumer.
+
+The [Dependabot configuration](../.github/dependabot.yml) checks the public
+npm registry every day (including weekends), scoped to this one direct
+dependency on main, and opens at most one update pull request. It never
+changes a frozen release branch, an installed service, or a running session.
+Keep the exact version in both the manifest and lockfile; do not replace it
+with a range or a floating installation.
+
+Before merging an update, read `npm view @fundlix/data@latest version dist.integrity --json`
+from the official npm registry. The candidate must equal the current stable
+`latest` dist-tag, with the same archive integrity in its lockfile, not merely
+a higher version number. Verify the existing host CI and the targeted
+SDK checks below. An unavailable registry, prerelease, mismatched version or
+failing test leaves the last verified pin in place. The ordinary reviewed
+dependency PR and release procedures apply; no additional publishing or
+deployment workflow is required.
 
 The bridge fixture needs no SDK. The explicit official-fixture adapter reports
 `OFFICIAL_SDK_UNAVAILABLE` when the optional package cannot be loaded, or

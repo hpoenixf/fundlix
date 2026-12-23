@@ -1,14 +1,14 @@
 # Fundlix Data · 自选数据源 / Choose a data source
 
-`npm ci` 会自动安装固定版本的 [@fundlix/data 1.6.4](https://www.npmjs.com/package/@fundlix/data)。不用克隆第二个仓库，不用注册服务商。安装完成后，默认示例只读本机的合成材料。
+`npm ci` 会自动安装清单和锁文件固定版本的 [@fundlix/data](https://www.npmjs.com/package/@fundlix/data)。不用克隆第二个仓库，不用注册服务商。安装完成后，默认示例只读本机的合成材料。
 
-The standard install includes @fundlix/data 1.6.4 with zero additional transitive dependencies. After installation the default example reads only local, synthetic observations.
+The standard install selects the exact version of @fundlix/data in the host manifest and lockfile. After installation the default example reads only local, synthetic observations.
 
 [不安装官方 SDK，直接使用自有数据研究和生成图表](data-research.zh-CN.md)
 
 ## 从空目录试用 / Try the standalone package
 
-在空目录安装[正式版](https://github.com/hpoenixf/fundlix-data/releases/tag/v1.6.4)。前两步需要 npm，安装包需要联网。最后一步直接运行本地程序，缺包时不会临时下载。
+在空目录安装本文示例已验收的[正式版](https://github.com/hpoenixf/fundlix-data/releases/tag/v1.6.4)。前两步需要 npm，安装包需要联网。最后一步直接运行本地程序，缺包时不会临时下载。
 
 Start in an empty directory. Installation downloads the exact release. The last command runs the installed CLI offline without credentials or a database.
 
