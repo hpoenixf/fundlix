@@ -833,6 +833,71 @@ test('opening a slow conversation hides the welcome and blocks sending; rapid se
   assert.equal(get('send').disabled, false);
 });
 
+test('restoring connectivity reopens a failed conversation read once at its original anchor', async () => {
+  const { get, run } = boot({ realSelect: true });
+  run(`state.workspace.turnPagination = true; const reads = [];
+    api = (path, body) => new Promise((resolve, reject) => reads.push({path, body, resolve, reject}));`);
+  const opening = run("select('original', 'old-turn')");
+  run("reads[0].reject(Error('network unavailable'))");
+  assert.equal(await opening, false);
+  assert.equal(get('conversation-state-text').textContent, '暂时无法加载对话。');
+  assert.equal(run('state.pollRecovery'), 'idle');
+  // Online alone must recover an initial read, not just a task already polling.
+  run("window.dispatchEvent(new Event('online'))");
+  assert.equal(run('reads.length'), 2);
+  get('conversation-retry').listeners.click();
+  run("window.dispatchEvent(new Event('online'))");
+  assert.equal(run('reads.length'), 2, 'manual and online events share the same GET');
+  assert.equal(run('reads[1].path'), '/api/conversations/original?turns=50&through=old-turn');
+  assert.equal(run('reads[1].body'), undefined);
+  run("reads[1].resolve({id:'original',title:'Original',messages:[],older:null})");
+  await new Promise(setImmediate);
+  assert.equal(run('state.detail.id'), 'original');
+  assert.equal(run('turnHistory.anchor'), 'old-turn');
+  assert.equal(get('conversation-state').hidden, true);
+  assert.equal(get('send').disabled, false);
+});
+
+test('online recovery leaves other workspace pages and a newer conversation untouched', async () => {
+  const { get, run } = boot({ realSelect: true });
+  run(`const reads = []; api = (path, body) =>
+    new Promise((resolve, reject) => reads.push({path, body, resolve, reject}));`);
+  const opening = run("select('original')");
+  run("reads[0].reject(Error('offline'))");
+  await opening;
+  const main = get('main');
+  for (const [key, value] of [
+    ['ownerMemory', 'true'],
+    ['scheduleView', 'editor']
+  ]) {
+    main.dataset[key] = value;
+    run("window.dispatchEvent(new Event('online'))");
+    assert.equal(run('reads.length'), 1, 'do not navigate away from ' + key);
+    assert.equal(main.dataset[key], value);
+    delete main.dataset[key];
+  }
+  run('state.submitting = true');
+  run("window.dispatchEvent(new Event('online'))");
+  assert.equal(run('reads.length'), 1);
+  run('state.submitting = false');
+
+  run("window.dispatchEvent(new Event('online'))");
+  assert.equal(run('reads.length'), 2);
+  run("reads[1].reject(Error('still offline'))");
+  await new Promise(setImmediate);
+  assert.equal(get('conversation-retry').hidden, false);
+  assert.equal(run('reads.length'), 2, 'do not silently loop after another failure');
+  run("window.dispatchEvent(new Event('online'))");
+  const newer = run("select('next')");
+  run("reads[3].resolve({id:'next',title:'Next',messages:[]})");
+  assert.equal(await newer, true);
+  run("reads[2].reject(Error('stale reconnect'))");
+  await new Promise(setImmediate);
+  assert.equal(run('state.detail.id'), 'next');
+  assert.equal(get('conversation-state').hidden, true);
+  assert.equal(run('reads.every(r => r.body === undefined)'), true);
+});
+
 test('send shows in-flight state, prevents double submit, reuses original ID after failure and hands off after acknowledgment', async () => {
   const { get, run } = boot({ realSelect: true });
   run('const requests=[];');
