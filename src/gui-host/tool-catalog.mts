@@ -8,6 +8,7 @@ const skillRows = [
 type Provider = 'exa-public-preview' | 'deepseek-search' | 'yuanbao-search' | 'yuanbao-mcp';
 
 interface OwnerToolCatalogOptions {
+  acceptsPdf: boolean;
   ownerData?: boolean;
   multiSource?: boolean;
   connectivity: {
@@ -34,6 +35,7 @@ const knownProvider = (id: string): id is Provider => Object.hasOwn(providers, i
 // Only user-facing, launch-authorized capabilities. This is not an execution
 // registry: the Worker still admits tools for each Run and enforces its budget.
 export function ownerToolCatalog({
+  acceptsPdf,
   ownerData,
   multiSource,
   connectivity,
@@ -58,13 +60,13 @@ export function ownerToolCatalog({
         ]
       : [])
   ];
-  const tools = [
-    {
+  const tools: { id: string; label: string; note: string }[] = [];
+  if (acceptsPdf)
+    tools.push({
       id: 'pdf-attachment',
       label: 'PDF 附件阅读',
       note: '上传 PDF 后可用；按文档能力提供页码和表格单元读取。'
-    }
-  ];
+    });
   if (ownerData)
     tools.push({
       id: 'fundlix-data',

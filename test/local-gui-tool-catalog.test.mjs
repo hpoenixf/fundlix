@@ -18,7 +18,7 @@ const liveConfig = {
 const env = { ETF_GUI_PROVIDER_KEY: 'synthetic-model' };
 
 test('catalog describes only configured public-facing capabilities and separates scheduled prompts', () => {
-  const narrow = ownerToolCatalog({ connectivity: {}, chartAvailable: true });
+  const narrow = ownerToolCatalog({ acceptsPdf: true, connectivity: {}, chartAvailable: true });
   assert.deepEqual(
     narrow.skills.map((x) => x.id),
     ['auto', 'market-hotspot-analysis', 'long-horizon-analysis', 'financial-chart@1']
@@ -29,6 +29,7 @@ test('catalog describes only configured public-facing capabilities and separates
   );
   assert.match(narrow.skills.at(-1).label, /用户提供/);
   const broad = ownerToolCatalog({
+    acceptsPdf: true,
     connectivity: {
       web: true,
       linkedPdf: true,
@@ -66,6 +67,14 @@ test('catalog describes only configured public-facing capabilities and separates
       'daily-brief'
     ]
   );
+  const linkedOnly = ownerToolCatalog({
+    acceptsPdf: false,
+    connectivity: { web: true, linkedPdf: true }
+  });
+  assert.deepEqual(
+    linkedOnly.tools.map(({ id }) => id),
+    ['web-read', 'linked-pdf']
+  );
   assert.match(broad.tools.find((x) => x.label.endsWith('DeepSeek')).note, /可能计费/);
   assert.equal(
     broad.skills.some((x) => x.id === 'daily-watch-brief'),
@@ -78,7 +87,7 @@ test('catalog IDs follow visible tools and omit unavailable search providers', (
     { web: false, search: 'exa-public-preview' },
     { web: true, search: 'unknown' }
   ]) {
-    const { tools } = ownerToolCatalog({ ownerData: true, connectivity });
+    const { tools } = ownerToolCatalog({ ownerData: true, acceptsPdf: true, connectivity });
     assert.deepEqual(
       tools.map((tool) => tool.id),
       ['pdf-attachment', 'fundlix-data', ...(connectivity.web ? ['web-read'] : [])]

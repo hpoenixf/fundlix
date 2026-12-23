@@ -2279,6 +2279,7 @@ async function openWorkspace(
               ? {
                   ...(dataSources ? { dataSources } : {}),
                   toolCatalog: ownerToolCatalog({
+                    acceptsPdf,
                     ownerData,
                     multiSource: !!dataSources,
                     connectivity,
