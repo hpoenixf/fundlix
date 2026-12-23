@@ -3,7 +3,12 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import definitions from '../fixtures/cases.json' with { type: 'json' };
 import documents from '../fixtures/documents.json' with { type: 'json' };
-import { readEvalTimeline } from './evaluation/run-timeline.mts';
+import {
+  readEvalTimeline,
+  inspectReplayToolResults,
+  inspectReplayTiming,
+  MAX_REPLAY_ELAPSED_MS as maxElapsedMs
+} from './evaluation/run-timeline.mts';
 import { readTimeline } from './runtime/observe.mts';
 import { readFixturePage, sha256, validateSource } from './artifacts/source.mts';
 import { safeDirectory } from './storage/files.mts';
@@ -18,7 +23,6 @@ const artifactId = /^artifact:sha256:([a-f0-9]{64})$/;
 const revisionId = /^revision:sha256:([a-f0-9]{64})$/;
 const hash = /^[a-f0-9]{64}$/;
 const kib = 1024;
-const maxElapsedMs = 24 * 60 * 60 * 1000;
 const semanticStatus = 'unreviewed';
 const uint = (max) => z.number().int().min(0).max(max);
 const status = (...values) => z.enum([...values, 'not-run']);
@@ -82,7 +86,6 @@ const bundleSchema = z.strictObject({
 });
 const invalid = () => new Error('INVALID_REPLAY_INPUT');
 const matches = (pattern, value) => typeof value === 'string' && pattern.test(value);
-const toolStatuses = ['succeeded', 'rejected', 'failed', 'unknown'];
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const count = (value, max) =>
   Number.isSafeInteger(value) && value >= 0 && value <= max ? value : null;
@@ -308,69 +311,8 @@ async function inspectCharts(directory, revision, receipt) {
 }
 
 async function inspectTimeline(run, directory) {
-  if (!(await lstat(join(directory, 'run.jsonl')).catch(() => null))?.isFile()) return {};
+  if (!(await lstat(join(directory, 'run.jsonl')).catch(() => null))?.isFile()) return undefined;
   return readEvalTimeline({ ...run, directory }, readTimeline);
-}
-
-function inspectToolResults(timeline) {
-  if (!timeline.events) return { status: 'unavailable', counts: null };
-  const counts = { succeeded: 0, rejected: 0, failed: 0, unknown: 0, dispatched: 0 };
-  const seen = new Set();
-  let incomplete = timeline.status !== 'available';
-  for (const event of timeline.events) {
-    if (event.type !== 'tool_result') continue;
-    if (
-      typeof event.dispatched !== 'boolean' ||
-      !toolStatuses.includes(event.status) ||
-      typeof event.callId !== 'string' ||
-      seen.has(event.callId)
-    ) {
-      incomplete = true;
-      continue;
-    }
-    seen.add(event.callId);
-    counts[event.status]++;
-    if (event.dispatched) counts.dispatched++;
-  }
-  const totalDispatched = timeline.events.at(-1)?.toolsDispatched;
-  if (totalDispatched !== counts.dispatched) incomplete = true;
-  return {
-    status: incomplete
-      ? 'partial'
-      : counts.rejected || counts.failed || counts.unknown
-        ? 'issues'
-        : 'verified',
-    counts
-  };
-}
-
-function stepTime(events, types) {
-  if (!events) return null;
-  const selected = events.filter((event) => types.includes(event.type));
-  if (!selected.length || selected.some((event) => event.durationMs === undefined)) return null;
-  return count(
-    Math.round(selected.reduce((sum, event) => sum + event.durationMs, 0)),
-    maxElapsedMs
-  );
-}
-
-function inspectTiming(run, timeline) {
-  const wallMs = count(run.elapsedMs, maxElapsedMs);
-  const modelMs = stepTime(timeline.events, ['model_proposal', 'summary_proposal']);
-  const toolMs = stepTime(timeline.events, ['tool_result']);
-  const status =
-    wallMs !== null
-      ? 'wall-clock'
-      : modelMs !== null || toolMs !== null
-        ? 'recorded-steps'
-        : 'unavailable';
-  const stepCoverage =
-    modelMs === null && toolMs === null
-      ? 'unavailable'
-      : timeline.status === 'available'
-        ? 'complete'
-        : 'partial';
-  return { status, wallMs, modelMs, toolMs, stepCoverage };
 }
 
 function runtimeFailure(run) {
@@ -453,12 +395,16 @@ async function replayCase(definition, run, artifactRoot) {
         readRevision(directory, receipt),
         inspectTimeline(run, directory)
       ])
-    : [{ body: { status: 'unavailable', bytes: null }, text: null }, { status: 'unavailable' }, {}];
+    : [
+        { body: { status: 'unavailable', bytes: null }, text: null },
+        { status: 'unavailable' },
+        undefined
+      ];
   const { body, text } = bodyRead;
   const charts = await inspectCharts(directory, revision, receipt);
   const citations = await inspectCitations(revision, text, expected);
-  const toolResults = inspectToolResults(timeline);
-  const timing = inspectTiming(run, timeline);
+  const toolResults = inspectReplayToolResults(timeline);
+  const timing = inspectReplayTiming(run.elapsedMs, timeline);
   const replay = replayFailure({ body, charts, citations, toolResults });
   const runtime = runtimeFailure(run);
   const outcome = replayOutcome(runtime, replay);
