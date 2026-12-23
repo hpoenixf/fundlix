@@ -147,9 +147,9 @@ function builderRoute(lang, inner, link) {
     </ol></section>`;
 }
 
-export function ecosystem(lang, inner, link) {
+function openTools(lang) {
   const t = translate(lang);
-  const tools = [
+  return [
     [7,'Fundlix Data','data', t('金融数据','Financial data'), t('查基金净值、披露持仓、美股日线与宏观指标。核对数据的日期和来源。','Check NAV, holdings, US daily prices and macro indicators with dates and sources.'),
       t('浏览数据目录','Browse the catalog'),
       '<span>NY Fed <b>SOFR</b></span><span>BLS <b>CPI-U</b></span><span>ECB <b>EUR/USD</b></span>'],
@@ -163,15 +163,45 @@ export function ecosystem(lang, inner, link) {
       '<span>Web<b>✓ ' + t('已匹配','Match') + '</b></span><span>Worker<b>≠ ' + t('版本不同','Mismatch') +
       '</b></span><span>Scheduler<b>– ' + t('待核对','Unknown') + '</b></span>']
   ];
-  return builderRoute(lang, inner, link) + `<section class="open-tools" id="ecosystem">
-    <div class="eyebrow">${t('开源生态','Open source')}</div><h2>${t('为开发者准备的独立工具','Independent tools for builders')}</h2>
-    <p>${t('先在浏览器试，不用装包。想在自己的项目里用？按任务选一个就行，不必全装。','Try the browser example without installing anything. For your own project, pick the package for the job; you don’t need all four.')}</p>
-    <div class="tool-grid">${tools.map(([target,name,slug,role,detail,action,preview]) =>
-      `<a class="project" href="${inner(target)}"><span class="tool-label">${role}</span>
-      <strong>${name}</strong><span class="sample sample-${slug}">${preview}</span>
-      <span>${detail}</span><code>@fundlix/${slug}</code><span class="go">${action} →</span></a>`).join('')}
-    </div><div class="extras">${t('想在本地用 Agent 跑一份研究报告？','Want the agent to produce a research report locally?')} <code>@fundlix/cli</code>
+}
+
+function projectCard(tool, inner, preview = true) {
+  const [target,name,slug,role,detail,action,sample] = tool;
+  return `<a class="project" href="${inner(target)}"><span class="tool-label">${role}</span>
+      <strong>${name}</strong>${preview ? `<span class="sample sample-${slug}">${sample}</span>` : ''}
+      <span>${detail}</span><code>@fundlix/${slug}</code><span class="go">${action} →</span></a>`;
+}
+
+// Default-closed native disclosures reveal their inner fragment targets on navigation.
+export function disclosure(label, body) {
+  return `<details class="tool-disclosure"><summary>${label}</summary><div class="disclosure-content">${body}</div></details>`;
+}
+
+export function ecosystem(lang, inner, link) {
+  const t = translate(lang);
+  const [data, evaluation] = openTools(lang);
+  return `<section class="open-tools" id="ecosystem">
+    <div class="eyebrow">${t('数据与验证','Data & verification')}</div><h2>${t('这些研究结果从哪里来？','Where do the research results come from?')}</h2>
+    <p>${t('查原始数据，也可以核对已保存回答的评分。先看实例，不用安装或登录。','Trace the original data or inspect how saved answers were scored. Start with examples, without installing or signing in.')}</p>
+    <div class="tool-grid research-pair">${projectCard(data, inner)}${projectCard(evaluation, inner, false)}</div>
+    ${disclosure(t('展开 30 题评测对照','Show the 30-case evaluation comparison'),
+      `<div id="eval-details"><p>${t('这组历史实测对照使用严格通过标准。','This recorded comparison uses strict-pass criteria.')}</p><div class="sample sample-eval">${evaluation[6]}</div><p>${link(inner(5), t('查看逐题详情与评测说明','Read the per-case results and methodology') + ' →')}</p></div>`)}
+    <div class="extras">${t('想在本地用 Agent 跑一份研究报告？','Want the agent to produce a research report locally?')} <code>@fundlix/cli</code>
     ${link(inner(1)+'#capabilities', t('了解工作台与命令行','Explore the workspace and CLI')+' →')}</div></section>`;
+}
+
+export function developers(lang, inner, link, devops) {
+  const t = translate(lang);
+  const suite = openTools(lang)[2];
+  return `<section class="section developer-tools" id="developer-tools">
+    <div class="eyebrow">${t('开发者专区','For developers')}</div>
+    <h2>${t('自己构建、测试和发布 Agent','Build, test and release your own agent')}</h2>
+    <p>${t('按需展开研发工具和随书练习。投资研究和财富规划不需要安装这些工具。','Open the engineering tools or book exercises when you need them. Investment research and wealth planning do not require them.')}</p>
+    ${disclosure(t('Agent Engineering Suite · 研发工作流','Agent Engineering Suite · Engineering workflow'),
+      `<div id="suite">${projectCard(suite, inner)}</div>`)}
+    ${disclosure(t('Fundlix DevOps · 部署与回滚','Fundlix DevOps · Deployment and rollback'), devops)}
+    ${disclosure(t('开发者学习路线与练习','Learning path and hands-on exercises'), builderRoute(lang, inner, link))}
+    </section>`;
 }
 
 export function directory(lang, guide, dataRepo, revision) {
