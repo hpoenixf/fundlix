@@ -26,7 +26,7 @@ Fundlix Eval · Give @fundlix/eval a saved answer and a rubric. Its sample shows
 Fundlix Suite · @fundlix/suite checks development evidence: for example, did the worker and the web app both update? It does not grade investment research.
 @fundlix/data · 1.7.0 on npm
 npm install --save-exact @fundlix/data@1.7.0
-npm install --save-exact @fundlix/eval@0.7.7
+npm install --save-exact @fundlix/eval@0.8.0
 npx @fundlix/suite@0.5.1 demo
 
 Fundlix Suite for developers
