@@ -463,50 +463,106 @@ test(
         [...node.querySelectorAll('button')].find((x) => x.textContent === '重新加载').click()
       );
       await waitText('#schedule-management-pane', '每个工作日关注黄金与纳指');
-      // A flaky settings read must not send the prompt to a model, save a task
-      // or force a user to discard the schedule they just drafted in chat.
+      // Here the browser receives a synthetic, already-paired proposal projection.
+      // The native PostgreSQL qualification covers actual model/tool/Run receipts.
+      // No schedule write is possible until the user opens the review and saves it.
       await page.click('#schedule-management-pane > button');
-      const question = '合成新任务：用原文核查公告';
-      const draft = '每天13:30告诉我' + question;
-      let settingsReads = 0;
+      const question = '最近 12 小时发生的跟美股有关的消息，重点看纳斯达克';
+      const draft = '创建定时任务，每天早上 九点告诉我' + question;
+      let settingsReads = 0,
+        submitted = false;
       const writes = [];
+      const conversation = 'synthetic-schedule-card';
+      const requestId = 'w' + '4'.repeat(24);
+      const turns = [];
       const intercept = (request) => {
         const path = new URL(request.url()).pathname;
-        if (request.method() === 'POST') writes.push(path);
-        if (path === '/api/daily-watch' && request.method() === 'GET' && ++settingsReads === 1)
-          return request.respond({
-            status: 503,
+        const method = request.method();
+        const reply = (value, status = 200) =>
+          request.respond({
+            status,
             contentType: 'application/json',
-            body: JSON.stringify({ error: 'SYNTHETIC_SETTINGS_FAILURE' })
+            body: JSON.stringify(value)
           });
+        if (method === 'POST') writes.push(path);
+        if (path === '/api/conversations' && method === 'POST')
+          return reply({ id: conversation }, 201);
+        if (path === '/api/conversations/' + conversation + '/messages' && method === 'POST') {
+          const { question: text, messageId } = JSON.parse(request.postData());
+          const proposal =
+            text === draft
+              ? {
+                  kind: 'draft',
+                  question,
+                  localTime: '09:00',
+                  requestId,
+                  status: 'draft',
+                  compilation: 'compiled',
+                  compiledPrompt: '合成优化提示：' + question
+                }
+              : { kind: 'clarification', missing: 'time', requestId: 'w' + '5'.repeat(24) };
+          submitted = true;
+          turns.push({
+            id: messageId,
+            runId: 'run-' + turns.length,
+            question: text,
+            status: 'completed',
+            phase: 'terminal',
+            working: false,
+            output: { answer: '合成结构化提议' },
+            scheduleProposal: proposal
+          });
+          return reply({ id: messageId, runId: turns.at(-1).runId, status: 'completed' }, 202);
+        }
+        if (path === '/api/conversations/' + conversation)
+          return reply({ id: conversation, messages: turns });
+        if (path === '/api/daily-watch' && method === 'GET' && ++settingsReads === 1 && submitted)
+          return reply({ error: 'SYNTHETIC_SETTINGS_FAILURE' }, 503);
         return request.continue();
       };
       await page.setRequestInterception(true);
       page.on('request', intercept);
       try {
+        await page.type('#question', '帮我每天上午洪水预警');
+        await page.click('#send');
+        await waitText('[aria-label="定时任务提议"]', '请告诉我具体执行时间');
+        assert.equal(writes.filter((path) => path.startsWith('/api/daily-watch')).length, 0);
         await page.type('#question', draft);
         await page.click('#send');
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll('[aria-label="定时任务提议"] button')].some(
+            (node) => node.textContent === '核对并创建定时任务'
+          )
+        );
+        assert.equal(writes.filter((path) => path.startsWith('/api/daily-watch')).length, 0);
+        await page.$eval('[aria-label="定时任务提议"] button', (node) => node.click());
         await waitText('#schedule-status', '未保存任何改动');
         assert.equal(await page.$eval('#schedule-form-slot', (node) => node.hidden), true);
         assert.equal(await page.$eval('#daily-save', (node) => node.disabled), true);
-        assert.equal(await page.$eval('#question', (node) => node.value), draft);
         assert.ok(await visiblePrimary('#schedule-editor-retry'));
-        assert.deepEqual(writes, []);
         await page.click('#schedule-editor-retry');
         await page.waitForFunction(() => !document.getElementById('daily-save').disabled);
         assert.equal(await page.$eval('#daily-question', (node) => node.value), question);
-        assert.equal(await page.$eval('#daily-time', (node) => node.value), '13:30');
+        assert.equal(
+          await page.$eval('#daily-compiled-prompt', (node) => node.value),
+          '合成优化提示：' + question
+        );
+        assert.equal(await page.$eval('#daily-time', (node) => node.value), '09:00');
         assert.equal(await page.$eval('#schedule-editor-retry', (node) => node.hidden), true);
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'daily-question');
         assert.equal(settingsReads, 2);
-        assert.deepEqual(writes, []);
+        assert.equal(writes.filter((path) => path.startsWith('/api/daily-watch')).length, 0);
+        await page.click('#daily-save');
+        await waitText('#schedule-action-notice', '定时任务已保存');
+        await waitText('#schedule-management-pane', question);
+        assert.deepEqual(
+          writes.filter((path) => path.startsWith('/api/daily-watch')),
+          ['/api/daily-watch']
+        );
       } finally {
         await page.setRequestInterception(false);
         page.off('request', intercept);
       }
-      await page.click('#daily-save');
-      await waitText('#schedule-action-notice', '定时任务已保存');
-      await waitText('#schedule-management-pane', '合成新任务');
       await pick('#owner-memory-link');
       await page.waitForFunction(() => !document.querySelector('[data-memory="add"]').disabled);
       await page.click('[data-memory="add"]');

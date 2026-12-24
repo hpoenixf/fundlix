@@ -264,6 +264,8 @@ test(
     assert.deepEqual((await store.read(scope))[0].consumed, []);
     await openSchedule();
     await page.locator('#daily-time').fill('22:31');
+    // Existing no-model recommendation acceptance explicitly uses the original prompt.
+    await page.locator('#daily-use-original').check();
     const forgedWrite = await page.evaluate(
       async ({ batchId, requestId }) => {
         const post = async (question, homeRecommendation) => {

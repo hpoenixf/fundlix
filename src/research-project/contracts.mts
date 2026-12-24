@@ -154,6 +154,7 @@ export type SubmitTask = TaskRef &
     expectedConfigSha256?: string;
     expectedPostgresProjectId?: string;
     enableOwnerClarification?: boolean;
+    enableOwnerScheduleProposal?: true;
     ownerMemoryCapture?: unknown;
     specialistSelection?: unknown;
     methodPreview?: unknown;
@@ -180,6 +181,7 @@ export type FrozenTask = UserSelection & {
   specialistSelection?: Fields & { selection: unknown };
   ownerMemoryCaptureBinding?: string;
   ownerClarification?: string;
+  ownerScheduleProposal?: 'owner-schedule-proposal@1';
   researchControl?: string;
   chartPromptRevision?: string;
   financialMethodsRevision?: string;

@@ -107,7 +107,140 @@ function options(projectDir, model = 1) {
   };
 }
 
-async function fixture(t, maxModels = 1, observe = undefined) {
+const scheduleQuestion = '最近 12 小时发生的跟美股有关的消息，重点看纳斯达克';
+const schedulePrompts = new Map([
+  [
+    '创建定时任务，每天早上 九点告诉我' + scheduleQuestion,
+    { kind: 'daily', question: scheduleQuestion, localTime: '09:00' }
+  ],
+  [
+    '请从明天起，把纳斯达克的前十二小时要闻放到上午九点的每日追踪',
+    { kind: 'daily', question: '纳斯达克前十二小时要闻', localTime: '09:00' }
+  ],
+  ['每日醒来后关注纳斯达克', { kind: 'clarification', missing: 'time' }],
+  ['每个工作日上午九点汇总纳斯达克', { kind: 'clarification', missing: 'unsupported-timing' }],
+  [
+    '每天上午九点给我合成编译失败提示',
+    { kind: 'daily', question: '合成编译失败提示', localTime: '09:00' }
+  ]
+]);
+
+// Native Account and original Responses wire, with only the model action
+// stubbed. No model service or email is contacted.
+async function scheduleFixtureConfig(projectDir, maxModels, checkDispatch) {
+  const { accountRequestSession } = await import('../src/account/site.mts');
+  const { OPENAI_RESPONSES_ENDPOINT, OPENAI_RESPONSES_MODEL, OWNER_OPENAI_PRIMARY_PROFILE } =
+    await import('../src/providers/openai-responses.mts');
+  const { OWNER_SCHEDULE_TOOL } = await import('../src/schedule/owner-proposal.mts');
+  const env = { ETF_OPENAI_API_KEY: 'synthetic-no-remote-provider' };
+  const liveConfig = {
+    ownerOpenAIPrimary: OWNER_OPENAI_PRIMARY_PROFILE,
+    gateway: {
+      provider: 'openai-direct',
+      protocol: 'responses',
+      endpoint: OPENAI_RESPONSES_ENDPOINT,
+      model: OPENAI_RESPONSES_MODEL,
+      apiKeyEnv: 'ETF_OPENAI_API_KEY',
+      maxOutputTokens: 1024
+    },
+    limits: { model: maxModels, maxRounds: maxModels }
+  };
+  const cfg = {
+    projectDir,
+    processRole: 'web',
+    origin,
+    env,
+    liveConfig,
+    async fetchImpl(url, { body }) {
+      checkDispatch();
+      assert.equal(String(url), OPENAI_RESPONSES_ENDPOINT);
+      const { input, tools } = JSON.parse(body);
+      const text = input
+        .filter((part) => part.role === 'user')
+        .map((part) => part.content)
+        .join('\n');
+      const receipts = input.filter((part) => part.type === 'function_call_output');
+      const tool = tools.find((part) => part.name === OWNER_SCHEDULE_TOOL);
+      let output;
+      if (!receipts.length) {
+        assert.ok(tool, 'Owner model sees the capability regardless of wording');
+        let selection = [...schedulePrompts].find(([prompt]) => text.includes(prompt))?.[1];
+        if (!selection && text.includes('创建定时任务6pm告诉我 1+1等于多少')) {
+          const now = /frozen current time is (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}) Beijing/u.exec(
+            tool.description
+          )?.[1];
+          assert.ok(now);
+          const tomorrow = new Date(Date.parse(now + ':00+08:00') + 32 * 3600000)
+            .toISOString()
+            .slice(0, 10);
+          selection = {
+            kind: 'once',
+            question: '1+1等于多少',
+            localTime: '18:00',
+            localDate: tomorrow
+          };
+        }
+        if (selection)
+          output = {
+            type: 'function_call',
+            status: 'completed',
+            call_id: 'call_schedule_proposal_fixture',
+            name: OWNER_SCHEDULE_TOOL,
+            arguments: JSON.stringify(selection)
+          };
+      } else {
+        assert.equal(tool, undefined);
+        const receipt = JSON.parse(receipts[0].output).value;
+        assert.equal(receipt.schemaVersion, 'owner-schedule-proposal@1');
+        if (receipt.preview.kind === 'draft') {
+          assert.equal(receipt.compilation.contract, 'owner-schedule-compiled@1');
+          assert.deepEqual(tools, []);
+          const compiled = receipt.preview.question.includes('编译失败')
+            ? 'invalid compiler response'
+            : JSON.stringify({
+                schemaVersion: 'owner-schedule-compiled@1',
+                objective: receipt.preview.question,
+                focus: '保留用户明确关注范围',
+                timeWindow: '按每次执行前12小时（适用时）',
+                sources: '优先已经授权的交易所、监管机构和发行人原文',
+                report: '列明日期、事件、来源链接',
+                evidence: '没有足够可核证据则说明缺口'
+              });
+          output = {
+            type: 'message',
+            status: 'completed',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: compiled }]
+          };
+        }
+      }
+      output ??= {
+        type: 'message',
+        status: 'completed',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: '合成答复，是否保存以任务账本为准。' }]
+      };
+      return Response.json({
+        object: 'response',
+        model: OPENAI_RESPONSES_MODEL,
+        status: 'completed',
+        usage: { input_tokens: 20, output_tokens: 12, total_tokens: 32 },
+        output: [output]
+      });
+    }
+  };
+  const { prepareGuiLiveConfig } = await import('../src/gui-host/live-config.mts');
+  const { createResearchProject } = await import('../src/research-project/project.mts');
+  const { initializeEmptyDaily } = await import('../src/gui-host/migrate-daily.mts');
+  const { projectId } = await createResearchProject({
+    directory: projectDir,
+    config: prepareGuiLiveConfig(liveConfig, env).config
+  });
+  await initializeEmptyDaily(projectDir);
+  return { cfg, projectId, session: accountRequestSession };
+}
+
+async function fixture(t, maxModels = 1, observe = undefined, nativeSchedule = false) {
   await requireRestrictedFixture();
   const names = ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'];
   const env = Object.fromEntries(names.map((name) => [name, process.env[name]]));
@@ -175,11 +308,24 @@ async function fixture(t, maxModels = 1, observe = undefined) {
         });
       }
     };
-    const bootstrap = await createLocalGuiWorkspace(cfg);
-    await bootstrap.close();
-    const { projectId } = await inspectResearchProject({ projectDir });
+    let mounted;
+    if (nativeSchedule) {
+      const native = await scheduleFixtureConfig(projectDir, maxModels, () => {
+        assert.ok(booted, 'no provider calls on mount or timeline read');
+        wire++;
+      });
+      mounted = await createLocalGuiWorkspace({
+        ...native.cfg,
+        expectedExistingProjectId: native.projectId,
+        accountOwnerSession: (req) => native.session(req, subject)
+      });
+    } else {
+      const bootstrap = await createLocalGuiWorkspace(cfg);
+      await bootstrap.close();
+      const { projectId } = await inspectResearchProject({ projectDir });
+      mounted = await createLocalGuiWorkspace({ ...cfg, expectedExistingProjectId: projectId });
+    }
     bindings.set(subject, projectDir);
-    const mounted = await createLocalGuiWorkspace({ ...cfg, expectedExistingProjectId: projectId });
     preparedWorkspaces.set(slug, mounted);
     mounts.push(mounted);
   }
@@ -2721,26 +2867,133 @@ test(
 );
 
 test(
+  'native Owner Responses proposes Chinese schedule, writes only at confirmation and rejects foreign scope',
+  {
+    skip: !postgres && 'requires disposable PostgreSQL',
+    timeout: 75000
+  },
+  async (t) => {
+    const f = await fixture(t, 2, undefined, true);
+    f.allowFixtureModel();
+    const owner = subjects[0];
+    const call = (path, body, subject = owner, headers = {}) =>
+      f.request(path, { subject, method: 'POST', body, headers });
+    const workspace = (await f.read('/api/workspace')).body;
+    assert.equal((await f.request('/api/workspace', {})).status, 401);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    async function turn(question) {
+      const created = await call('/api/conversations', {});
+      assert.equal(created.status, 201);
+      const path = '/api/conversations/' + created.body.id;
+      const admitted = await call(path + '/messages', { messageId: 'schedule-1', question });
+      assert.equal(admitted.status, 202);
+      for (let i = 0; i < 100; i++) {
+        const row = (await f.read(path)).body.messages.find((item) => item.id === 'schedule-1');
+        if (row && !row.working && ['completed', 'failed'].includes(row.status))
+          return { row, path };
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      assert.fail('no original turn receipt');
+    }
+    const first = await turn([...schedulePrompts.keys()][0]);
+    assert.equal(first.row.scheduleProposal?.status, 'draft');
+    assert.equal(first.row.scheduleProposal.localTime, '09:00');
+    assert.equal(first.row.scheduleProposal.question, scheduleQuestion);
+    assert.equal(first.row.scheduleProposal.compilation, 'compiled');
+    assert.match(first.row.scheduleProposal.compiledPrompt, /每次执行前12小时/);
+    assert.match(first.row.scheduleProposal.compiledPrompt, /重点看纳斯达克/);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    assert.deepEqual(
+      (await f.read(first.path)).body.messages[0].scheduleProposal,
+      first.row.scheduleProposal
+    );
+    assert.notEqual((await f.read(first.path, subjects[1])).status, 200);
+    const second = await turn([...schedulePrompts.keys()][1]);
+    assert.equal(second.row.scheduleProposal?.kind, 'draft');
+    assert.equal(second.row.scheduleProposal?.localTime, '09:00');
+    const unclear = await turn([...schedulePrompts.keys()][2]);
+    assert.equal(unclear.row.scheduleProposal?.missing, 'time');
+    const workdays = await turn([...schedulePrompts.keys()][3]);
+    assert.equal(workdays.row.scheduleProposal?.missing, 'unsupported-timing');
+    const invalid = await turn([...schedulePrompts.keys()][4]);
+    assert.equal(invalid.row.scheduleProposal?.compilation, 'unconfirmed');
+    assert.equal(invalid.row.scheduleProposal?.compiledPrompt, undefined);
+    const ordinary = await turn('请解释定时任务的历史记录，不要创建任何新任务');
+    assert.equal(ordinary.row.scheduleProposal, undefined);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    const proposal = first.row.scheduleProposal;
+    const body = {
+      requestId: proposal.requestId,
+      question: proposal.compiledPrompt,
+      originalQuestion: proposal.question,
+      localTime: proposal.localTime,
+      enabled: true
+    };
+    const headers = { [scopeHeader]: workspace.usageScope };
+    assert.equal((await call('/api/daily-watch', body, subjects[1], headers)).status, 412);
+    const saved = await call('/api/daily-watch', body, owner, headers);
+    assert.equal(saved.status, 201);
+    assert.equal(saved.body.id, proposal.requestId);
+    assert.equal(saved.body.originalQuestion, proposal.question);
+    assert.equal(saved.body.question, proposal.compiledPrompt);
+    assert.deepEqual((await call('/api/daily-watch', body, owner, headers)).body, saved.body);
+    assert.equal((await f.read('/api/daily-watch')).body.items.length, 1);
+    assert.deepEqual((await f.read('/api/daily-watch', subjects[1])).body.items, []);
+    assert.equal((await f.read(first.path)).body.messages[0].scheduleProposal.status, 'saved');
+    assert.equal(
+      f.modelCalls(),
+      11,
+      'five proposal turns and one ordinary answer; compiler is second round only for valid drafts, no save model'
+    );
+  }
+);
+
+test(
   'account chat schedules a single run from the composer and persists manual memory',
   { skip: !postgres || !playwright, timeout: 35000 },
   async (t) => {
-    const f = await fixture(t);
-    const { page } = await ownerBrowser(t, f, subjects[0]);
+    const f = await fixture(t, 2, undefined, true);
+    f.allowFixtureModel();
+    const { page, writes } = await ownerBrowser(t, f, subjects[0]);
     await page.goto(origin + '/');
     await page.locator('#question').fill('创建定时任务6pm告诉我 1+1等于多少');
     await page.locator('#send').click();
+    await page.getByRole('button', { name: '核对并创建定时任务' }).waitFor();
+    const cardText = await page.locator('[aria-label="定时任务提议"]').innerText();
+    if (!cardText.includes('已优化的执行提示词')) {
+      const path = writes.find((p) => /^\/api\/conversations\/[^/]+\/messages$/.test(p));
+      const row = (await f.read(path?.replace(/\/messages$/, ''))).body.messages?.[0];
+      console.log(
+        'synthetic card fault',
+        JSON.stringify({
+          status: row?.status,
+          code: row?.code,
+          error: row?.error,
+          phase: row?.phase,
+          working: row?.working,
+          scheduleProposal: row?.scheduleProposal,
+          calls: f.modelCalls()
+        })
+      );
+    }
+    assert.match(cardText, /已优化的执行提示词/, 'actual card: ' + cardText);
+    await page.getByRole('button', { name: '核对并创建定时任务' }).click();
     await page.getByText('新建单次任务', { exact: true }).waitFor();
     assert.equal(await page.locator('#daily-time').inputValue(), '18:00');
     assert.equal(await page.locator('#daily-question').inputValue(), '1+1等于多少');
+    assert.match(await page.locator('#daily-compiled-prompt').inputValue(), /1\+1等于多少/);
     await page.locator('#daily-save').click();
     await page.getByRole('heading', { name: '1+1等于多少' }).waitFor();
+    const savedList = (await f.read('/api/daily-watch')).body.items;
+    assert.equal(savedList[0].originalQuestion, '1+1等于多少');
+    assert.match(savedList[0].question, /执行约束/);
     await page.reload();
     await page.locator('#schedule-management-link').click();
     await page.getByRole('heading', { name: '1+1等于多少' }).waitFor();
     page.on('dialog', (d) => d.accept());
     await page.getByText('取消任务', { exact: true }).click();
     await page.getByText('已取消', { exact: true }).waitFor();
-    assert.equal(f.modelCalls(), 0);
+    assert.equal(f.modelCalls(), 2);
     if (!(await f.read('/api/workspace')).body.capabilities.includes('owner-memory')) {
       assert.equal((await f.read('/api/owner/memories')).status, 404);
       return;
@@ -2767,7 +3020,7 @@ test(
     });
     assert.equal(empty.status, 200);
     assert.deepEqual(empty.body.memories, []);
-    assert.equal(f.modelCalls(), 0);
+    assert.equal(f.modelCalls(), 2);
   }
 );
 
@@ -2787,7 +3040,8 @@ test(
       () => now
     );
     const value = {
-      question: '合成单次任务',
+      question: '合成执行提示词：只执行选定的研究范围',
+      originalQuestion: '合成单次任务',
       localTime: '18:00',
       enabled: true,
       onceOn: '2027-03-04',
@@ -2805,7 +3059,16 @@ test(
       expectedExistingProjectId: project.projectId,
       env: { ...config.env, ETF_GUI_DAILY_AUTORUN: '1' },
       dailyClock: () => now,
-      async fetchImpl() {
+      async fetchImpl(_url, { body }) {
+        const { messages } = JSON.parse(body);
+        assert.ok(
+          messages.some((m) => typeof m.content === 'string' && m.content.includes(value.question))
+        );
+        assert.ok(
+          messages.every(
+            (m) => typeof m.content !== 'string' || !m.content.includes(value.originalQuestion)
+          )
+        );
         calls++;
         return Response.json({
           choices: [

@@ -46,6 +46,7 @@ type OwnerFeatures = {
   ownerLinkedPdfRevision?: string;
   skillId?: string;
   enableOwnerClarification?: boolean;
+  enableOwnerScheduleProposal?: true;
 };
 type SubmitMessage = MessageRef &
   OwnerFeatures & {
@@ -638,6 +639,9 @@ async function* projectDisplayTurns(
       configSha256: record.configSha256,
       workerWasRunning,
       briefWindow: record.briefWindow,
+      ...(task?.definition.ownerScheduleProposal === 'owner-schedule-proposal@1'
+        ? { scheduleProposalAnchor: Date.parse(task.definition.taskTime?.anchorInstant ?? '') }
+        : {}),
       input: record.input,
       run,
       output,
@@ -755,6 +759,7 @@ export async function submitConversationMessage({
   skillId,
   approveGeminiPublic,
   enableOwnerClarification,
+  enableOwnerScheduleProposal,
   answerReference,
   ownerMemoryCapture,
   materialSelectionId
@@ -975,6 +980,20 @@ export async function submitConversationMessage({
       ))
   )
     fail('CONVERSATION_CLARIFICATION_UNAVAILABLE');
+  if (
+    enableOwnerScheduleProposal !== undefined &&
+    (enableOwnerScheduleProposal !== true ||
+      !freeform ||
+      !loc.postgres ||
+      sourceManifestSha256 !== null ||
+      dailyResearch !== undefined ||
+      approveGeminiPublic ||
+      answerReference ||
+      !authorization?.providerApproved ||
+      !authorization?.dataApproved ||
+      !authorization?.costApproved)
+  )
+    fail('CONVERSATION_SCHEDULE_PROPOSAL_UNAVAILABLE');
   const captureBinding = ownerCaptureBinding(ownerMemoryCapture);
   if (
     ownerMemoryCapture !== undefined &&
@@ -1018,6 +1037,7 @@ export async function submitConversationMessage({
     ...(captureBinding ? { ownerMemoryCaptureBinding: captureBinding } : {}),
     ...(materialSelectionId === undefined ? {} : { materialSelectionId }),
     ...(enableOwnerClarification === true ? { enableOwnerClarification } : {}),
+    ...(enableOwnerScheduleProposal === true ? { enableOwnerScheduleProposal } : {}),
     ...(geminiPublicSha256 === undefined ? {} : { geminiPublicSha256 }),
     ...(skillId === undefined ? {} : { skillId }),
     ...(ownerLinkedPdfRevision === undefined ? {} : { ownerLinkedPdfRevision }),
@@ -1431,6 +1451,7 @@ export async function submitConversationMessage({
       skillId: record.appliedSkillId ?? record.input.skillId,
       geminiPublicSha256: record.input.geminiPublicSha256,
       enableOwnerClarification: record.input.enableOwnerClarification,
+      enableOwnerScheduleProposal: record.input.enableOwnerScheduleProposal,
       ownerMemoryCapture
     });
     await saveAdmission(loc, record);
@@ -1477,6 +1498,7 @@ export async function submitConversationMessage({
     skillId: record.appliedSkillId ?? record.input.skillId,
     geminiPublicSha256: record.input.geminiPublicSha256,
     enableOwnerClarification: record.input.enableOwnerClarification,
+    enableOwnerScheduleProposal: record.input.enableOwnerScheduleProposal,
     ownerMemoryCapture
   });
   await saveAdmission(loc, record);
@@ -1664,6 +1686,9 @@ export async function readConversationInput({ projectDir, conversationId, messag
     text: record.input.text,
     ...(record.input.answerReference ? { answerReference: record.input.answerReference } : {}),
     ...(record.input.chatFirstHop ? { chatFirstHop: record.input.chatFirstHop } : {}),
+    ...(record.input.enableOwnerScheduleProposal
+      ? { enableOwnerScheduleProposal: true as const }
+      : {}),
     ...(record.input.ownerMemoryCaptureBinding
       ? { ownerMemoryCaptureBinding: record.input.ownerMemoryCaptureBinding }
       : {}),
@@ -1815,6 +1840,8 @@ async function checkedTask(loc: Location, record: MessageRecord): Promise<Admitt
       canonical(record.input.scheduledWatchRun)
     ) ||
     task.definition.ownerMemoryCaptureBinding !== record.input.ownerMemoryCaptureBinding ||
+    (task.definition.ownerScheduleProposal === 'owner-schedule-proposal@1') !==
+      (record.input.enableOwnerScheduleProposal === true) ||
     (task.definition.ownerClarification === OWNER_CLARIFICATION) !==
       (record.input.enableOwnerClarification === true) ||
     task.definition.geminiPublicSha256 !== record.input.geminiPublicSha256 ||

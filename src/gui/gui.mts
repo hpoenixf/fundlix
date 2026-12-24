@@ -15,7 +15,6 @@ import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
 import type { readConversationProgress } from '../conversation/progress.mts';
 import {
-  scheduleFromChat,
   mountScheduleManagementPage,
   readScheduleManagement
 } from './schedule-management-page.mts';
@@ -74,6 +73,23 @@ type Workspace = {
 };
 type Conversation = { id: string; messages: Turn[]; title?: string; older?: string | null };
 type MemoryReceipt = { status: string; body?: string; callId?: string };
+type OwnerScheduleProposal =
+  | {
+      kind: 'clarification';
+      missing: 'frequency' | 'time' | 'question' | 'unsupported-timing';
+      requestId: string;
+    }
+  | {
+      kind: 'draft';
+      question: string;
+      localTime: string;
+      onceOn?: string;
+      requestId: string;
+      status: 'draft' | 'saved' | 'unknown';
+      compilation: 'pending' | 'compiled' | 'unconfirmed';
+      compiledPrompt?: string;
+      enabled?: boolean;
+    };
 type Chart = { series?: { receiptId?: string }[] };
 type ChartBatch = { container: HTMLElement; finished: () => boolean; next: () => void };
 type Turn = {
@@ -107,6 +123,7 @@ type Turn = {
     sources?: Evidence[];
   };
   memoryCapture?: MemoryReceipt;
+  scheduleProposal?: OwnerScheduleProposal;
   chartViews?: Chart[];
 };
 type Evidence = { pdfPage?: number; text: string; sha256?: string };
@@ -162,9 +179,9 @@ type TurnHistory = {
 };
 type ScheduleResult = Awaited<ReturnType<typeof readScheduleManagement>>;
 type ScheduleEditor = {
-  fromChat?: string;
   onceOn?: string;
   homeRef?: RecommendationRef;
+  hasOriginalQuestion?: boolean;
   kind: 'daily-watch' | 'daily-digest';
   id?: string | null;
 };
@@ -192,6 +209,7 @@ type DailyWatch = {
   items: {
     id: string;
     question: string;
+    originalQuestion?: string;
     localTime: string;
     enabled: boolean;
     emailConfirmed: boolean;
@@ -227,6 +245,7 @@ type Controls = Record<
   Record<
     | 'history-search'
     | 'daily-question'
+    | 'daily-use-original'
     | 'daily-time'
     | 'daily-enabled'
     | 'daily-digest-watch'
@@ -244,7 +263,7 @@ type Controls = Record<
     'source' | 'research-depth' | 'reasoning-effort' | 'material-pdf' | 'material-text',
     HTMLSelectElement
   > &
-  Record<'question', HTMLTextAreaElement> &
+  Record<'question' | 'daily-compiled-prompt', HTMLTextAreaElement> &
   Record<
     | 'owner-tool-catalog'
     | 'owner-direct-data-disclosure'
@@ -2683,7 +2702,12 @@ function renderTurn(
     return block;
   };
   const hasSeparateAnswer = m.output?.answer && m.output.answer !== m.output?.report?.text;
-  if (hasSeparateAnswer && m.output?.answer) response.append(renderAnswer(m.output.answer));
+  if (
+    hasSeparateAnswer &&
+    m.output?.answer &&
+    !(m.scheduleProposal?.kind === 'draft' && m.scheduleProposal.compilation === 'compiled')
+  )
+    response.append(renderAnswer(m.output.answer));
   if (m.output?.report) {
     response.append(
       make('h3', '已保存的报告', hasSeparateAnswer ? 'report-heading' : 'visually-hidden'),
@@ -2710,6 +2734,55 @@ function renderTurn(
   )
     detailControls.append(answerSources.details(m.id, inline));
   const finishCharts = showAnswerCharts(response, m.chartViews ?? [], imageBlocks);
+  const proposal = m.scheduleProposal;
+  if (proposal && ownerMode()) {
+    const card = make('section', undefined, 'workspace-memory-receipt');
+    card.setAttribute('aria-label', '定时任务提议');
+    if (proposal.kind === 'clarification') {
+      const labels = {
+        frequency: '请告诉我执行频率（例如每天一次）。',
+        time: '请告诉我具体执行时间（北京时间）。',
+        question: '请告诉我要定时研究或提醒的内容。',
+        'unsupported-timing': '当前支持单次或每日任务，请选择一种执行时间。'
+      };
+      card.append(make('strong', '需要补充定时任务信息'), make('p', labels[proposal.missing]));
+    } else {
+      card.append(
+        make(
+          'strong',
+          proposal.status === 'saved'
+            ? '已保存定时任务'
+            : proposal.status === 'unknown'
+              ? '暂未确认任务状态'
+              : '定时任务草稿，尚未保存'
+        ),
+        make('p', proposal.question),
+        make('p', (proposal.onceOn ?? '每天') + ' ' + proposal.localTime + ' · 北京时间')
+      );
+      if (proposal.compilation === 'compiled' && proposal.compiledPrompt)
+        card.append(make('strong', '已优化的执行提示词'), make('p', proposal.compiledPrompt));
+      else if (proposal.compilation === 'pending')
+        card.append(make('p', '正在优化执行提示词，尚未保存。', 'muted'));
+      else if (proposal.status === 'draft')
+        card.append(make('p', '未确认提示词优化，可核对并明确使用原需求。', 'warning'));
+      if (proposal.status === 'draft' && proposal.compilation !== 'pending') {
+        const review = make('button', '核对并创建定时任务', 'secondary');
+        review.type = 'button';
+        const conversation = state.conversation;
+        review.addEventListener('click', () => {
+          if (conversation !== state.conversation || !canEditDaily()) return;
+          void openScheduleEditor({ mode: 'create', proposal });
+        });
+        card.append(review);
+      } else if (proposal.status === 'saved') {
+        const manage = make('button', '查看定时任务', 'secondary');
+        manage.type = 'button';
+        manage.addEventListener('click', openScheduleManagement);
+        card.append(manage);
+      }
+    }
+    response.append(card);
+  }
   const capture = m.memoryCapture;
   if (capture && ownerMode()) {
     const card = make('section', undefined, 'workspace-memory-receipt');
@@ -3714,10 +3787,10 @@ function showScheduleHistory(rows?: ScheduleHistory[]) {
 async function openScheduleEditor({
   mode,
   item,
-  chat,
+  proposal,
   homeAction
 }: {
-  chat?: NonNullable<ReturnType<typeof scheduleFromChat>>;
+  proposal?: Extract<OwnerScheduleProposal, { kind: 'draft' }>;
   homeAction?: { prompt: string; ref: RecommendationRef };
   mode: 'create' | 'edit';
   item?: { kind: string; id?: string };
@@ -3729,11 +3802,11 @@ async function openScheduleEditor({
   const editor: ScheduleEditor = {
     kind,
     id: mode === 'edit' ? item?.id : null,
-    fromChat: chat ? byId('question').value : undefined,
-    onceOn: chat?.onceOn,
+    onceOn: proposal?.onceOn,
     homeRef: homeAction?.ref
   };
   scheduleEditor = editor;
+  if (proposal) dailyRequestId = proposal.requestId;
   scheduleManagement.close();
   scheduleRead++;
   const isDigest = editor.kind === 'daily-digest',
@@ -3748,14 +3821,21 @@ async function openScheduleEditor({
   byId('schedule-note').textContent = isDigest
     ? '设置发送摘要的北京时间。邮件摘要不会启动研究。'
     : '核对追踪问题与北京时间。只有保存后才会创建或更新任务。';
-  byId('daily-question').value = chat?.question ?? homeAction?.prompt ?? '';
-  byId('daily-enabled').disabled = !!chat?.onceOn;
-  if (chat) {
-    byId('daily-time').value = chat.localTime;
+  byId('daily-question').value = proposal?.question ?? homeAction?.prompt ?? '';
+  byId('daily-compiled-prompt').value = proposal?.compiledPrompt ?? '';
+  byId('daily-use-original').checked = false;
+  byId('daily-compile-status').textContent =
+    proposal?.compilation === 'compiled'
+      ? '已根据本次原始需求优化，可修改后保存。'
+      : '尚未取得优化提示词，请确认原需求或编辑执行提示词。';
+  syncDailyCompileFields();
+  byId('daily-enabled').disabled = !!proposal?.onceOn;
+  if (proposal) {
+    byId('daily-time').value = proposal.localTime;
     byId('schedule-note').textContent =
-      (chat.onceOn ? chat.onceOn + ' 仅执行一次' : '每天执行') +
+      (proposal.onceOn ? proposal.onceOn + ' 仅执行一次' : '每天执行') +
       '，北京时间。保存后生效，结果在工作台查看。';
-    byId('schedule-title').textContent = chat.onceOn ? '新建单次任务' : '新建每日任务';
+    byId('schedule-title').textContent = proposal.onceOn ? '新建单次任务' : '新建每日任务';
   }
   byId('daily-question').readOnly = !!homeAction;
   byId('daily-enabled').checked = true;
@@ -3809,7 +3889,14 @@ async function readScheduleEditor(editor: ScheduleEditor) {
       if (editor.id) {
         const watch = data.items.find((row) => row.id === editor.id);
         if (!watch) throw Error('WATCH_MISSING');
-        byId('daily-question').value = watch.question;
+        editor.hasOriginalQuestion = watch.originalQuestion !== undefined;
+        byId('daily-question').value = watch.originalQuestion ?? watch.question;
+        byId('daily-compiled-prompt').value = watch.originalQuestion ? watch.question : '';
+        byId('daily-use-original').checked = !watch.originalQuestion;
+        byId('daily-compile-status').textContent = watch.originalQuestion
+          ? '已有执行提示词，可在这里修改。'
+          : '当前没有单独优化的执行提示词。';
+        syncDailyCompileFields();
         byId('daily-time').value = watch.localTime;
         byId('daily-enabled').checked = watch.enabled;
         byId('daily-email').checked = watch.emailConfirmed;
@@ -3855,10 +3942,6 @@ function saveSchedule(
     syncScheduleManagement();
     try {
       await write(editor);
-      if (editor.fromChat && byId('question').value === editor.fromChat) {
-        byId('question').value = '';
-        saveDraft();
-      }
       scheduleSaving = false;
       closeScheduleEditor();
       if (editor.homeRef) {
@@ -3883,6 +3966,20 @@ function saveSchedule(
     }
   });
 }
+function syncDailyCompileFields() {
+  const useOriginal = byId('daily-use-original').checked;
+  const compiled = byId('daily-compiled-prompt');
+  compiled.disabled = useOriginal;
+  compiled.required = !useOriginal;
+}
+byId('daily-use-original').addEventListener('change', syncDailyCompileFields);
+byId('daily-question').addEventListener('input', () => {
+  if (!scheduleEditor || scheduleEditor.kind !== 'daily-watch') return;
+  byId('daily-compiled-prompt').value = '';
+  byId('daily-use-original').checked = false;
+  byId('daily-compile-status').textContent = '原需求已修改，原来的提示词不能自动沿用。';
+  syncDailyCompileFields();
+});
 saveSchedule(dailyForm, 'daily-save', 'daily-watch', async (editor) => {
   if (!editor.id) dailyRequestId ??= 'w' + crypto.randomUUID().replaceAll('-', '').slice(0, 24);
   const expected = editor.id ?? dailyRequestId;
@@ -3893,7 +3990,12 @@ saveSchedule(dailyForm, 'daily-save', 'daily-watch', async (editor) => {
       ...(editor.onceOn ? { onceOn: editor.onceOn } : {}),
       ...(editor.homeRef ? { homeRecommendation: editor.homeRef } : {}),
 
-      question: byId('daily-question').value,
+      question: byId('daily-use-original').checked
+        ? byId('daily-question').value
+        : byId('daily-compiled-prompt').value,
+      ...(!byId('daily-use-original').checked || editor.hasOriginalQuestion
+        ? { originalQuestion: byId('daily-question').value }
+        : {}),
       localTime: byId('daily-time').value,
       enabled: byId('daily-enabled').checked,
       ...(!byId('daily-digest-watch-choice').hidden
@@ -3909,7 +4011,8 @@ saveSchedule(dailyForm, 'daily-save', 'daily-watch', async (editor) => {
           }
         : {})
     },
-    15000
+    15000,
+    activeWorkspace().usageScope
   );
   if (receipt?.id !== expected) throw Error('UNKNOWN_DAILY_RECEIPT');
   if (editor.homeRef)
@@ -4149,20 +4252,6 @@ byId('composer').addEventListener('submit', async (e) => {
     return;
   const q = byId('question');
   if (!q.value.trim() && !state.pending) return;
-  if (
-    !state.pending &&
-    !selectedAnswer &&
-    !homeChat &&
-    !byId('pdf-file').files?.length &&
-    canEditDaily() &&
-    state.workspace?.capabilities.includes('schedule-management')
-  ) {
-    const chat = scheduleFromChat(q.value);
-    if (chat) {
-      await openScheduleEditor({ mode: 'create', chat });
-      return;
-    }
-  }
   const portfolioScope = state.workspace?.usageScope;
   if (
     !state.pending &&

@@ -8,6 +8,7 @@ const rows = [
   [base, [], [preview, qualify, memory]],
   ['research-delivery', [base], []],
   ['daily-watch', [base], [qualify, memory]],
+  ['daily-watch-prompt', ['daily-watch'], [qualify, memory]],
   ['daily-scheduled-grant', ['daily-watch'], [qualify]],
   ['jaeger-receipts', [base], []],
   ['research-follow-ups', [base], [qualify, memory]],
@@ -17,17 +18,22 @@ const rows = [
   ['owner-memory', [base], [memory], 'mjs']
 ];
 export const postgresAssets = rows.map(([id, requires, profiles, extension = 'sql']) => ({
-  id, requires, profiles, source: `postgres-${id}.${extension}`, output: `postgres-${id}.sql`
+  id,
+  requires,
+  profiles,
+  source: `postgres-${id}.${extension}`,
+  output: `postgres-${id}.sql`
 }));
 
 export function postgresPlan(profile) {
   if (![preview, qualify, memory].includes(profile)) throw new Error('Unknown PostgreSQL profile');
-  return postgresAssets.filter(asset => asset.profiles.includes(profile));
+  return postgresAssets.filter((asset) => asset.profiles.includes(profile));
 }
 
 if (import.meta.main) {
   const [profile, option, ...extra] = process.argv.slice(2);
-  if (extra.length || (option !== undefined && option !== '--addons')) throw new Error('Expected PROFILE [--addons]');
+  if (extra.length || (option !== undefined && option !== '--addons'))
+    throw new Error('Expected PROFILE [--addons]');
   for (const asset of postgresPlan(profile)) {
     if (option !== '--addons' || asset.id !== base) console.log(asset.output);
   }

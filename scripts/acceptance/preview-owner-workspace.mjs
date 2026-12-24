@@ -211,6 +211,7 @@ export async function launchOwnerWorkspacePreview(
         const record = {
           id: row.requestId,
           question: row.question,
+          ...(row.originalQuestion ? { originalQuestion: row.originalQuestion } : {}),
           localTime: row.localTime,
           enabled: row.enabled,
           timeZone,

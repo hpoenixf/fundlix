@@ -1672,7 +1672,7 @@ async function drive(
               });
               state.working.hash = sha256(JSON.stringify(state.working.messages));
             }
-            const { tools: mainTools, rejects } = await toolsForTurn();
+            const { tools: mainTools, rejects, scheduleCompileOnly } = await toolsForTurn();
             assertContextCapacity({
               messages: state.working.messages,
               tools: mainTools,
@@ -2008,6 +2008,8 @@ async function drive(
                 return false;
               }
             }
+            if (scheduleCompileOnly && proposal.kind !== 'final')
+              throw failure('OWNER_SCHEDULE_COMPILE_INVALID');
             if (proposal.openAIReasoning !== undefined) {
               if (
                 (!state.openAISelected && !hasPrimaryResponsesBinding(durable?.bindings)) ||

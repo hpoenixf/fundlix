@@ -68,6 +68,7 @@ import {
 } from '../owner-memory/conversation-capture.mjs';
 import { visibleResearchOutput, partialResearchOutput } from './output-view.mts';
 import { ON_DEMAND_TOOL_MENU, planResearchToolMenu } from '../tools/research-tool-menu.mts';
+import { OWNER_SCHEDULE_PROPOSAL, ownerScheduleProposalTool } from '../schedule/owner-proposal.mts';
 import {
   RESEARCH_DELIVERY,
   RESEARCH_DELIVERY_BINDING,
@@ -928,6 +929,7 @@ function validateScheduledWatchTask(d: FrozenTask) {
     d.chatFirstHop ||
     d.geminiPublicSha256 ||
     d.ownerMemoryCaptureBinding ||
+    d.ownerScheduleProposal ||
     d.memorySelection ||
     d.schedule ||
     d.visualPdf ||
@@ -964,6 +966,7 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
     d.memoryLibraryId ?? undefined,
     d.memoryIntents?.length ? d.memoryIntents : undefined,
     d.ownerMemoryCaptureBinding,
+    d.ownerScheduleProposal,
     d.ownerClarification,
     d.reportDelivery,
     d.schedule,
@@ -1006,6 +1009,20 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
       !supportsOwnerFreeform(record.definition.config))
   )
     fail('PROJECT_OWNER_MEMORY_CAPTURE_INVALID');
+  if (
+    d.ownerScheduleProposal !== undefined &&
+    (d.ownerScheduleProposal !== OWNER_SCHEDULE_PROPOSAL ||
+      d.schedule ||
+      d.memoryMode ||
+      d.sourceManifestSha256 !== null ||
+      d.geminiPublicSha256 ||
+      !supportsOwnerFreeform(d.config) ||
+      !d.taskTime ||
+      d.authorization?.providerApproved !== true ||
+      d.authorization?.dataApproved !== true ||
+      d.authorization?.costApproved !== true)
+  )
+    fail('PROJECT_OWNER_SCHEDULE_PROPOSAL_INVALID');
   validateGeminiConsent(record.definition);
   const project = await readProjectRecord(projectDir);
   if (record.definition.projectId !== project.projectId) fail('PROJECT_IDENTITY_CHANGED');
@@ -1401,6 +1418,7 @@ async function assemble(
       definition.ownerLinkedPdfRevision ||
       definition.chartSkill ||
       definition.ownerMemoryCaptureBinding ||
+      definition.ownerScheduleProposal ||
       definition.ownerData ||
       definition.authorization?.providerApproved !== true ||
       definition.authorization?.dataApproved !== true ||
@@ -1981,6 +1999,29 @@ async function assemble(
       )
         fail('PROJECT_HARNESS_UNSUPPORTED');
       adapters.push({ id: 'execution-loop', version: definition.harness });
+    }
+    if (definition.ownerScheduleProposal === OWNER_SCHEDULE_PROPOSAL) {
+      const anchor = Date.parse(definition.taskTime?.anchorInstant ?? '');
+      if (!binding || !Number.isSafeInteger(anchor))
+        fail('PROJECT_OWNER_SCHEDULE_PROPOSAL_INVALID');
+      extensions.push(
+        ownerScheduleProposalTool({
+          anchor,
+          first: async (callId) => {
+            const view = store.inspectAsync
+              ? await store.inspectAsync(runId)
+              : store.inspect(runId);
+            const checkpoint = view.snapshot;
+            return (
+              checkpoint.rounds === 1 &&
+              checkpoint.phase === 'tool-dispatched' &&
+              checkpoint.inFlight?.callId === callId &&
+              checkpoint.proposal?.calls?.length === 1
+            );
+          }
+        })
+      );
+      adapters.push({ id: 'owner-schedule-proposal', version: '1' });
     }
     if (definition.ownerMemoryCaptureBinding !== undefined) {
       const tool = bindOwnerCaptureTool(
@@ -2587,6 +2628,7 @@ export async function submitResearchTask({
   skillId,
   geminiPublicSha256,
   enableOwnerClarification,
+  enableOwnerScheduleProposal,
   ownerMemoryCapture,
   requireUnusedRunId
 }: SubmitTask) {
@@ -2598,6 +2640,18 @@ export async function submitResearchTask({
     !(hex(sourceManifestSha256) || sourceManifestSha256 === null)
   )
     fail('PROJECT_TASK_INPUT');
+  if (
+    enableOwnerScheduleProposal !== undefined &&
+    (enableOwnerScheduleProposal !== true ||
+      sourceManifestSha256 !== null ||
+      schedule ||
+      memoryMode ||
+      geminiPublicSha256 ||
+      !authorization?.providerApproved ||
+      !authorization?.dataApproved ||
+      !authorization?.costApproved)
+  )
+    fail('PROJECT_OWNER_SCHEDULE_PROPOSAL_INVALID');
   const captureBinding = ownerCaptureBinding(ownerMemoryCapture);
   if (
     ownerMemoryCapture !== undefined &&
@@ -2659,6 +2713,7 @@ export async function submitResearchTask({
     memoryEntryIds,
     memoryIntents?.length ? memoryIntents : undefined,
     ownerMemoryCapture,
+    enableOwnerScheduleProposal,
     schedule,
     taskTime,
     reportDelivery,
@@ -2838,6 +2893,14 @@ export async function submitResearchTask({
       }))
   )
     fail('PROJECT_RESPONSE_NOT_ENABLED');
+  if (
+    prior &&
+    (prior.ownerScheduleProposal === OWNER_SCHEDULE_PROPOSAL) !==
+      (enableOwnerScheduleProposal === true)
+  )
+    fail('PROJECT_TASK_ALREADY_DEFINED');
+  if (enableOwnerScheduleProposal && (!projectPostgres(project) || !supportsOwnerFreeform(config)))
+    fail('PROJECT_OWNER_SCHEDULE_PROPOSAL_INVALID');
   if (prior && ownerClarification(prior) !== (enableOwnerClarification === true))
     fail('PROJECT_TASK_ALREADY_DEFINED');
   const researchControl = prior
@@ -2910,6 +2973,9 @@ export async function submitResearchTask({
     ...(dailyBudget ? { dailyBriefBudget: dailyBudget } : {}),
     ...(selectedHarness ? { harness: selectedHarness } : {}),
     ...(enableOwnerClarification === true ? { ownerClarification: OWNER_CLARIFICATION } : {}),
+    ...(enableOwnerScheduleProposal === true
+      ? { ownerScheduleProposal: OWNER_SCHEDULE_PROPOSAL }
+      : {}),
     ...(researchControl ? { researchControl } : {}),
     ...(geminiPublicSha256 === undefined ? {} : { geminiPublicSha256 }),
     ...(chartPromptRevision === undefined ? {} : { chartPromptRevision }),
@@ -3008,7 +3074,9 @@ export async function submitResearchTask({
           supportsOwnerFreeform(config) &&
           !dailyBriefBudget &&
           !geminiPublicSha256 &&
-          (prior?.taskTime !== undefined || needsOwnerDate(currentOwnerRequest(question)))
+          (prior?.taskTime !== undefined ||
+            enableOwnerScheduleProposal === true ||
+            needsOwnerDate(currentOwnerRequest(question)))
         ? freezeOwnerClock(prior)
         : {}),
     ...(schedule ? { schedule: structuredClone(schedule) } : {})
@@ -3080,7 +3148,8 @@ export async function submitResearchTask({
           ownerLinkedPdfRevision,
           skillId,
           geminiPublicSha256,
-          enableOwnerClarification
+          enableOwnerClarification,
+          enableOwnerScheduleProposal
         });
       }
     }
@@ -4297,12 +4366,15 @@ export async function resumeResearchTaskAdmission({
   skillId,
   geminiPublicSha256,
   enableOwnerClarification,
+  enableOwnerScheduleProposal,
   ownerMemoryCapture
 }: SubmitTask) {
   projectDir = await safeDirectory(projectDir);
   const definition = await readTask(projectDir, runId);
   if (
     definition.ownerMemoryCaptureBinding !== ownerCaptureBinding(ownerMemoryCapture) ||
+    (definition.ownerScheduleProposal === OWNER_SCHEDULE_PROPOSAL) !==
+      (enableOwnerScheduleProposal === true) ||
     ownerClarification(definition) !== (enableOwnerClarification === true) ||
     definition.geminiPublicSha256 !== geminiPublicSha256 ||
     definition.schedule ||

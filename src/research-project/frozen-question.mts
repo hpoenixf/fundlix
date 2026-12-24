@@ -77,7 +77,12 @@ export function frozenTaskQuestion(definition: FrozenTask, sources: QuestionSour
     // A historical explicit task-time profile also has a clock. Preserve its original question bytes.
     const ownerClock =
       definition.taskTime && !definition.config.capabilities?.includes('task-time');
-    const request = definition.question + (ownerClock ? ownerEvidenceGuidance(definition) : '');
+    const request =
+      definition.question +
+      (ownerClock ? ownerEvidenceGuidance(definition) : '') +
+      (definition.ownerScheduleProposal
+        ? '\n\nFor a genuine current instruction to arrange a future task, use the available structured schedule proposal. A proposal never creates or sends anything before owner confirmation. Ask for only missing information and never imply that ordinary answer text created a schedule.'
+        : '');
     if (!c && !definition.ownerData)
       return (
         request +

@@ -133,6 +133,7 @@ import {
 } from '../schedule/report-email.mts';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
+import { readOwnerScheduleProposal } from '../schedule/owner-proposal.mts';
 import type { ScheduledWatchRunBinding } from './daily-scheduled-grant-binding.mts';
 import {
   dailyBriefDiagnostics,
@@ -225,6 +226,7 @@ type WebSubmission = {
   skillId?: string;
   approveGeminiPublic?: true;
   ownerMemoryCapture?: ConversationBinding;
+  enableOwnerScheduleProposal?: true;
   materialSelectionId?: string;
   authorization?: {
     ownerData?: 'fundlix-public-sofr@1' | 'fundlix-owner-sources@1';
@@ -248,6 +250,7 @@ function submitWebTurn(binding: WebSubmission): Promise<SubmittedTurn> {
     skillId: undefined,
     approveGeminiPublic: undefined,
     enableOwnerClarification: undefined,
+    enableOwnerScheduleProposal: undefined,
     ownerMemoryCapture: undefined,
     ...binding
   });
@@ -1102,6 +1105,9 @@ async function openWorkspace(
   }
   async function detail(conversationId: string, req: IncomingMessage, paging?: Paging) {
     const messages = [];
+    // Read the saved Watch ledger at most once for this page, and only if
+    // an actual structured proposal needs its original write receipt.
+    let scheduleReadback: ReturnType<NonNullable<typeof accountDaily>['list']> | undefined;
     const isWorking = (messageId?: string) =>
       messageId !== undefined && working.has(workKey(conversationId, messageId));
     const options = { projectDir, conversationId, isWorking };
@@ -1146,6 +1152,36 @@ async function openWorkspace(
             );
         } catch {}
       }
+      let scheduleProposal;
+      if (
+        accountDaily &&
+        input.enableOwnerScheduleProposal &&
+        run &&
+        Number.isSafeInteger(m.scheduleProposalAnchor) &&
+        (await accountOwnerSession?.(req)?.())
+      ) {
+        const proposal = readOwnerScheduleProposal(
+          run.snapshot,
+          m.scheduleProposalAnchor!,
+          {
+            projectId: demo.projectId,
+            conversationId,
+            messageId: m.messageId
+          },
+          run.status
+        );
+        if (proposal?.kind === 'draft') {
+          try {
+            scheduleReadback ??= accountDaily.list();
+            const saved = (await scheduleReadback).find((item) => item.id === proposal.requestId);
+            scheduleProposal = saved
+              ? { ...proposal, status: 'saved', enabled: saved.enabled }
+              : { ...proposal, status: 'draft' };
+          } catch {
+            scheduleProposal = { ...proposal, status: 'unknown' };
+          }
+        } else if (proposal) scheduleProposal = proposal;
+      }
       const attachment =
         acceptsPdf && input.sourceManifestSha256 && !sourceFor(input.sourceManifestSha256)
           ? await pdfAttachment(conversationId, input.sourceManifestSha256)
@@ -1183,6 +1219,7 @@ async function openWorkspace(
       }
       messages.push({
         ...(memoryCapture ? { memoryCapture } : {}),
+        ...(scheduleProposal ? { scheduleProposal } : {}),
         id: m.messageId,
         runId: m.runId,
         ...(source
@@ -2874,8 +2911,20 @@ async function openWorkspace(
             priorInput?.ownerMemoryCaptureBinding !== ownerCaptureBinding(ownerMemoryCapture)
           )
             reject(409, 'GUI_MEMORY_CAPTURE_AUTHORITY_CHANGED');
+          const enableOwnerScheduleProposal = retry
+            ? priorInput?.enableOwnerScheduleProposal
+            : accountDaily &&
+                sourceId === null &&
+                !attachment &&
+                !selectionId &&
+                !answerReference &&
+                !input.approveGeminiPublic &&
+                (await accountOwnerSession?.(req)?.())
+              ? (true as const)
+              : undefined;
           const m = await submitWebTurn({
             projectDir,
+            enableOwnerScheduleProposal,
             conversationId,
             messageId: input.messageId,
             ...(answerReference ? { answerReference } : {}),
