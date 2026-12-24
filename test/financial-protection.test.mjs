@@ -295,24 +295,59 @@ test('goal risk CLI rechecks a real project grant before reading confirmed versi
   });
   const d = await ledger.prepare(owner, input);
   const keys = { draftId: d.draftId, inputSha256: d.inputSha256 };
+  // These two actual CLI entry points need Project metadata, not a task executor.
+  // Run the ordinary grant and risk operations in a fresh process with the
+  // write/dispatch graph unavailable, rather than testing a mocked reader.
+  const guard =
+    'data:text/javascript,' +
+    encodeURIComponent(`
+      import { registerHooks } from 'node:module';
+      registerHooks({ resolve(specifier, context, next) {
+        const result = next(specifier, context);
+        const blocked = [
+          '/research-project/project.mts', '/admission/owner.mts',
+          '/composition/runtime.mts', '/runtime/driver.mts',
+          '/session/owner.mts', '/child/execution.mts', '/tools/host.mts'
+        ];
+        if (blocked.some(path => result.url.endsWith(path)))
+          throw new Error('Project execution unavailable: ' + result.url);
+        return result;
+      }});
+    `);
+  function readOnlyCli(...args) {
+    return spawnSync(process.execPath, ['--import', guard, ...args], { encoding: 'utf8' });
+  }
+  const probe = readOnlyCli(
+    '--input-type=module',
+    '--eval',
+    "await import('./src/research-project/project.mts')"
+  );
+  assert.equal(probe.status, 1);
+  assert.match(probe.stderr, /Project execution unavailable/);
+  const risk = (id = projectId) =>
+    readOnlyCli('src/finance/planning/goal-risk-cli.mts', file, directory, id);
   const issue = () => {
-    const r = spawnSync(
-      process.execPath,
-      ['src/portfolio-ledger/private-cli.mts', 'grant-read', store, directory, projectId, paths],
-      { encoding: 'utf8' }
+    const r = readOnlyCli(
+      'src/portfolio-ledger/private-cli.mts',
+      'grant-read',
+      store,
+      directory,
+      projectId,
+      paths
     );
     assert.equal(r.status, 0, r.stderr);
   };
   issue();
-  assert.equal(cli('goal-risk', file, directory, projectId).status, 1);
+  assert.equal(risk().status, 1);
   const review = await ledger.review(owner, { ...keys, acknowledge: d.anomalies.map((a) => a.id) });
   await ledger.confirm(owner, { ...keys, reviewSha256: review.reviewSha256 });
   issue();
-  const result = cli('goal-risk', file, directory, projectId);
+  const result = risk();
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).targets[0].scenarios[0].postGapCents, 28000);
+  assert.equal(risk('wrong-project').status, 1);
   await rm(grant);
-  assert.equal(cli('goal-risk', file, directory, projectId).status, 1);
+  assert.equal(risk().status, 1);
 });
 test('offline receipts recheck insurance and call calculations in a fresh process', async (t) => {
   const root = await temporary(t);

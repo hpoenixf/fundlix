@@ -19,7 +19,7 @@ import {
 import { createTaskTime } from '../runtime/temporal.mts';
 import { ON_DEMAND_TOOL_MENU } from '../tools/research-tool-menu.mts';
 import { OWNER_SEARCH_PROVIDERS } from '../web/search-providers.mts';
-import { RESEARCH_DELIVERY } from './delivery-parts.mts';
+import { RESEARCH_DELIVERY } from '../runtime/ordered-delivery-contract.mts';
 
 const CAPABILITIES = [
   'report',

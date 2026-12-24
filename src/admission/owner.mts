@@ -7,6 +7,12 @@ import {
 } from '../session/owner.mts';
 import { requireDeclaredPostgresBinding } from '../postgres/runtime-selection.mts';
 import { readAdmissionReservation } from './reservation.mts';
+import {
+  capacitySql,
+  validateCapacityGroup,
+  readPostgresAdmissionGroup
+} from './capacity-group.mts';
+export { readPostgresAdmissionGroup } from './capacity-group.mts';
 import { originalProviderUsage, type ProviderUsage } from '../providers/request-usage.mts';
 import {
   attachRequestUsage,
@@ -143,45 +149,6 @@ const reservationId = ({ rootId, modelOrdinal }: ReservationKey) =>
   createHash('sha256')
     .update(JSON.stringify([rootId, 'model', modelOrdinal]))
     .digest('hex');
-
-const capacitySql = 'SELECT route_id, max_queue, capacity_limit FROM capacity WHERE id = 1';
-
-function validateCapacityGroup(
-  group: CapacityRow,
-  routeId: string,
-  maxQueue: number,
-  requestedCapacity?: number
-) {
-  if (
-    group.route_id !== routeId ||
-    group.max_queue !== maxQueue ||
-    (requestedCapacity !== undefined &&
-      group.capacity_limit !== null &&
-      group.capacity_limit !== requestedCapacity)
-  )
-    fail('ADMISSION_GROUP_MISMATCH');
-}
-
-// Registration checks see the owner profile and its capacity group at one point in time.
-export async function readPostgresAdmissionGroup(
-  postgres: PostgresBinding,
-  routeId: string,
-  maxQueue = 8,
-  requestedCapacity?: number
-): Promise<CapacityRow> {
-  let group: CapacityRow | undefined;
-  await preparePostgresOwner(
-    postgres,
-    { kind: 'admission', profileVersion: 1, readOnly: true },
-    async ({ query }) => {
-      [group] = (await query<CapacityRow>(capacitySql)).rows;
-      if (!group) fail('ADMISSION_OWNER_MISSING');
-      validateCapacityGroup(group, routeId, maxQueue, requestedCapacity);
-    }
-  );
-  if (!group) fail('ADMISSION_OWNER_MISSING');
-  return group;
-}
 
 // One local capacity group, not a provider registry or a billing owner.
 // A dispatched request stays occupied until its original Gateway returns.

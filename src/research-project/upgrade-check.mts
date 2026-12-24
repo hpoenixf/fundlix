@@ -1,7 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { findPackageJSON } from 'node:module';
 import { join, resolve } from 'node:path';
-import { readPostgresAdmissionGroup } from '../admission/owner.mts';
+import { readPostgresAdmissionGroup } from '../admission/capacity-group.mts';
 import {
   withExistingPostgresSession,
   withPostgresRuntimeScope

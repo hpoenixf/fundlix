@@ -1,7 +1,8 @@
 import { createHmac } from 'node:crypto';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { inspectResearchProject, readProjectJson } from '../research-project/project.mts';
+import { inspectResearchProject } from '../research-project/project-reader.mts';
+import { readProjectJson } from '../research-project/project-json.mts';
 import { projectPostgres } from '../research-project/persistence.mts';
 import { verifyPostgresRuntime } from '../postgres/async-transaction.mts';
 import { jaegerReceiptTables } from '../postgres/schema.mts';
