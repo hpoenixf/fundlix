@@ -71,8 +71,10 @@ or a source reference. The standalone script never runs inside a live Agent.
 Its output is model-arranged/unverified unless the runtime can check each
 plotted value against retained evidence; page links alone are not verification.
 
-Set `ETF_GUI_AGENT_FINANCIAL_CHART=1` in an owner live environment to enable
-the automatic direct chart tool. Keep the existing provider, web/PDF access
+The managed, authenticated Owner account Web includes the local direct chart
+tool by default, without an extra feature flag. Legacy local preview routes
+retain their explicit `ETF_GUI_AGENT_FINANCIAL_CHART=1` launch policy. Keep
+the existing provider, web/PDF access
 and request approval boundaries. A malformed chart has no effect on the
 written answer. Opened history reconstructs charts from committed tool results;
 old turns are not reprocessed automatically.

@@ -2735,222 +2735,231 @@ test(
   }
 );
 
-test(
-  'account memory captures explicit self-report and recalls it in a new authorized conversation',
-  { skip: !postgres || process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY !== '1', timeout: 75000 },
-  async (t) => {
-    await requireRestrictedFixture();
-    assert.match(new URL(postgres).pathname, /^\/account_[a-f0-9]{12}$/);
-    const names = ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'];
-    const old = Object.fromEntries(names.map((name) => [name, process.env[name]]));
-    process.env[names[0]] = 'postgres';
-    process.env[names[1]] = postgres;
-    await mkdir('test-output', { recursive: true });
-    const root = await mkdtemp(resolve('test-output/owner-account-memory-'));
-    const { accountRequestSession } = await import('../src/account/site.mts');
-    const { createResearchProject } = await import('../src/research-project/project.mts');
-    const { prepareGuiLiveConfig } = await import('../src/gui-host/live-config.mts');
-    const { initializeEmptyDaily } = await import('../src/gui-host/migrate-daily.mts');
-    const { OPENAI_RESPONSES_ENDPOINT, OPENAI_RESPONSES_MODEL, OWNER_OPENAI_PRIMARY_PROFILE } =
-      await import('../src/providers/openai-responses.mts');
-    const { OWNER_MEMORY_PROPOSAL_TOOL } =
-      await import('../src/owner-memory/conversation-capture.mts');
-    const env = { ETF_OPENAI_API_KEY: 'synthetic-only-no-provider' };
-    const liveConfig = {
-      ownerOpenAIPrimary: OWNER_OPENAI_PRIMARY_PROFILE,
-      gateway: {
-        provider: 'openai-direct',
-        protocol: 'responses',
-        endpoint: OPENAI_RESPONSES_ENDPOINT,
-        model: OPENAI_RESPONSES_MODEL,
-        apiKeyEnv: 'ETF_OPENAI_API_KEY',
-        maxOutputTokens: 1024
-      },
-      limits: { model: 4, maxRounds: 4 }
-    };
-    const fact = '我买了虚构的北辰指数基金',
-      write = '请记住：' + fact,
-      query = '我买了什么',
-      noProposal = '请记住我偏好每周检查一次',
-      sensitive = '请记住我的合成账户余额123元';
-    const seen = [];
-    let active = true,
-      app;
-    const mounts = [];
-    t.after(async () => {
-      try {
-        if (app) await app.close();
-        else for (const mount of mounts) await mount.close();
-      } finally {
-        for (const name of names) {
-          if (old[name] === undefined) delete process.env[name];
-          else process.env[name] = old[name];
-        }
-        await rm(root, { force: true, recursive: true });
-      }
-    });
-    const preparedWorkspaces = new Map();
-    for (const subject of subjects) {
-      const slug = accountProjectBasename(subject);
-      const projectDir = join(root, slug);
-      const { projectId } = await createResearchProject({
-        directory: projectDir,
-        config: prepareGuiLiveConfig(liveConfig, env).config
-      });
-      await initializeEmptyDaily(projectDir);
-      const mounted = await createLocalGuiWorkspace({
-        projectDir,
-        expectedExistingProjectId: projectId,
-        processRole: 'web',
-        origin,
-        env,
-        liveConfig,
-        accountOwnerSession: (req) => accountRequestSession(req, subject),
-        async fetchImpl(url, { body }) {
-          assert.equal(String(url), OPENAI_RESPONSES_ENDPOINT);
-          const request = JSON.parse(body);
-          const inputs = request.input;
-          const text = inputs
-            .filter((item) => item.role === 'user')
-            .map((i) => i.content)
-            .join('\n');
-          const proposal = request.tools.some((tool) => tool.name === OWNER_MEMORY_PROPOSAL_TOOL);
-          const reference = inputs.find(
-            (item) =>
-              item.role === 'user' &&
-              typeof item.content === 'string' &&
-              item.content.startsWith('{"type":"owner-memory-reference"')
-          );
-          const results = inputs.filter((item) => item.type === 'function_call_output');
-          seen.push({
-            subject,
-            proposal,
-            reference: reference ? JSON.parse(reference.content).items : []
-          });
-          let output;
-          if (text.includes(write) && !results.length) {
-            assert.equal(proposal, true);
-            output = {
-              type: 'function_call',
-              status: 'completed',
-              call_id: 'call_memory_fixture',
-              name: OWNER_MEMORY_PROPOSAL_TOOL,
-              arguments: JSON.stringify({
-                decision: 'explicit',
-                category: 'preference',
-                start: write.indexOf(fact),
-                end: write.indexOf(fact) + fact.length
-              })
-            };
-          } else {
-            if (text.includes(write)) {
-              const result = JSON.parse(results.at(-1).output).value;
-              assert.ok(['saved', 'already-saved'].includes(result.status));
-            }
-            if (text.includes(sensitive)) assert.equal(proposal, false);
-            output = {
-              type: 'message',
-              status: 'completed',
-              role: 'assistant',
-              content: [
-                {
-                  type: 'output_text',
-                  text: reference ? '这是您之前自述的购买记录。' : '合成答复，不证明已保存。'
-                }
-              ]
-            };
-          }
-          return Response.json({
-            object: 'response',
-            model: OPENAI_RESPONSES_MODEL,
-            status: 'completed',
-            output: [output]
-          });
-        }
-      });
-      preparedWorkspaces.set(slug, mounted);
-      mounts.push(mounted);
-    }
-    app = await startAccountSite({
-      origin,
-      preparedWorkspaces,
-      auth: {
-        async handler() {
-          assert.fail('unexpected auth mutation');
+// This integration requires the dedicated pgvector schema, which is absent
+// from the ordinary stock-PostgreSQL runtime lane. Its owning qualification
+// always supplies OPEN_ETF_TEST_ACCOUNT_MEMORY and requires the case to run.
+if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
+  test(
+    'account memory captures explicit self-report and recalls it in a new authorized conversation',
+    { timeout: 75000 },
+    async (t) => {
+      assert.ok(postgres, 'dedicated memory qualification requires its disposable PostgreSQL');
+      await requireRestrictedFixture();
+      assert.match(new URL(postgres).pathname, /^\/account_[a-f0-9]{12}$/);
+      const names = ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'];
+      const old = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+      process.env[names[0]] = 'postgres';
+      process.env[names[1]] = postgres;
+      await mkdir('test-output', { recursive: true });
+      const root = await mkdtemp(resolve('test-output/owner-account-memory-'));
+      const { accountRequestSession } = await import('../src/account/site.mts');
+      const { createResearchProject } = await import('../src/research-project/project.mts');
+      const { prepareGuiLiveConfig } = await import('../src/gui-host/live-config.mts');
+      const { initializeEmptyDaily } = await import('../src/gui-host/migrate-daily.mts');
+      const { OPENAI_RESPONSES_ENDPOINT, OPENAI_RESPONSES_MODEL, OWNER_OPENAI_PRIMARY_PROFILE } =
+        await import('../src/providers/openai-responses.mts');
+      const { OWNER_MEMORY_PROPOSAL_TOOL } =
+        await import('../src/owner-memory/conversation-capture.mts');
+      const env = { ETF_OPENAI_API_KEY: 'synthetic-only-no-provider' };
+      const liveConfig = {
+        ownerOpenAIPrimary: OWNER_OPENAI_PRIMARY_PROFILE,
+        gateway: {
+          provider: 'openai-direct',
+          protocol: 'responses',
+          endpoint: OPENAI_RESPONSES_ENDPOINT,
+          model: OPENAI_RESPONSES_MODEL,
+          apiKeyEnv: 'ETF_OPENAI_API_KEY',
+          maxOutputTokens: 1024
         },
-        async getSession(headers) {
-          const owner = subjects.find((id) => headers.get('cookie') === cookie(id));
-          return active && owner ? { user: { id: owner } } : null;
+        limits: { model: 4, maxRounds: 4 }
+      };
+      const fact = '我买了虚构的北辰指数基金',
+        write = '请记住：' + fact,
+        query = '我买了什么',
+        noProposal = '请记住我偏好每周检查一次',
+        sensitive = '请记住我的合成账户余额123元';
+      const seen = [];
+      let active = true,
+        app;
+      const mounts = [];
+      t.after(async () => {
+        try {
+          if (app) await app.close();
+          else for (const mount of mounts) await mount.close();
+        } finally {
+          for (const name of names) {
+            if (old[name] === undefined) delete process.env[name];
+            else process.env[name] = old[name];
+          }
+          await rm(root, { force: true, recursive: true });
         }
+      });
+      const preparedWorkspaces = new Map();
+      for (const subject of subjects) {
+        const slug = accountProjectBasename(subject);
+        const projectDir = join(root, slug);
+        const { projectId } = await createResearchProject({
+          directory: projectDir,
+          config: prepareGuiLiveConfig(liveConfig, env).config
+        });
+        await initializeEmptyDaily(projectDir);
+        const mounted = await createLocalGuiWorkspace({
+          projectDir,
+          expectedExistingProjectId: projectId,
+          processRole: 'web',
+          origin,
+          env,
+          liveConfig,
+          accountOwnerSession: (req) => accountRequestSession(req, subject),
+          async fetchImpl(url, { body }) {
+            assert.equal(String(url), OPENAI_RESPONSES_ENDPOINT);
+            const request = JSON.parse(body);
+            const inputs = request.input;
+            const text = inputs
+              .filter((item) => item.role === 'user')
+              .map((i) => i.content)
+              .join('\n');
+            const proposal = request.tools.some((tool) => tool.name === OWNER_MEMORY_PROPOSAL_TOOL);
+            const reference = inputs.find(
+              (item) =>
+                item.role === 'user' &&
+                typeof item.content === 'string' &&
+                item.content.startsWith('{"type":"owner-memory-reference"')
+            );
+            const results = inputs.filter((item) => item.type === 'function_call_output');
+            seen.push({
+              subject,
+              proposal,
+              reference: reference ? JSON.parse(reference.content).items : []
+            });
+            let output;
+            if (text.includes(write) && !results.length) {
+              assert.equal(proposal, true);
+              output = {
+                type: 'function_call',
+                status: 'completed',
+                call_id: 'call_memory_fixture',
+                name: OWNER_MEMORY_PROPOSAL_TOOL,
+                arguments: JSON.stringify({
+                  decision: 'explicit',
+                  category: 'preference',
+                  start: write.indexOf(fact),
+                  end: write.indexOf(fact) + fact.length
+                })
+              };
+            } else {
+              if (text.includes(write)) {
+                const result = JSON.parse(results.at(-1).output).value;
+                assert.ok(['saved', 'already-saved'].includes(result.status));
+              }
+              if (text.includes(sensitive)) assert.equal(proposal, false);
+              output = {
+                type: 'message',
+                status: 'completed',
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'output_text',
+                    text: reference ? '这是您之前自述的购买记录。' : '合成答复，不证明已保存。'
+                  }
+                ]
+              };
+            }
+            return Response.json({
+              object: 'response',
+              model: OPENAI_RESPONSES_MODEL,
+              status: 'completed',
+              output: [output]
+            });
+          }
+        });
+        preparedWorkspaces.set(slug, mounted);
+        mounts.push(mounted);
       }
-    });
-    const workspace = Object.fromEntries(
-      await Promise.all(
-        subjects.map(async (subject) => [
+      app = await startAccountSite({
+        origin,
+        preparedWorkspaces,
+        auth: {
+          async handler() {
+            assert.fail('unexpected auth mutation');
+          },
+          async getSession(headers) {
+            const owner = subjects.find((id) => headers.get('cookie') === cookie(id));
+            return active && owner ? { user: { id: owner } } : null;
+          }
+        }
+      });
+      const workspace = Object.fromEntries(
+        await Promise.all(
+          subjects.map(async (subject) => [
+            subject,
+            (await http(app, '/api/workspace', { subject })).body
+          ])
+        )
+      );
+      for (const subject of subjects)
+        assert.ok(workspace[subject].capabilities.includes('owner-memory-capture'));
+      const list = (subject) =>
+        http(app, '/api/owner/memories', {
           subject,
-          (await http(app, '/api/workspace', { subject })).body
-        ])
-      )
-    );
-    for (const subject of subjects)
-      assert.ok(workspace[subject].capabilities.includes('owner-memory-capture'));
-    const list = (subject) =>
-      http(app, '/api/owner/memories', {
-        subject,
-        headers: { [scopeHeader]: workspace[subject].usageScope }
-      });
-    async function turn(subject, question) {
-      const created = await http(app, '/api/conversations', { subject, method: 'POST', body: {} });
-      assert.equal(created.status, 201);
-      const id = created.body.id,
-        messageId = 'fixture-memory';
-      const sent = await http(app, '/api/conversations/' + id + '/messages', {
-        subject,
-        method: 'POST',
-        body: { messageId, question }
-      });
-      assert.equal(sent.status, 202, JSON.stringify(sent.body));
-      for (let i = 0; i < 150; i++) {
-        const detail = await http(app, '/api/conversations/' + id, { subject });
-        const message = detail.body?.messages?.find((m) => m.id === messageId);
-        if (message && !message.working && message.status === 'completed') return message;
-        if (message?.status === 'failed') assert.fail('synthetic account memory turn failed');
-        await new Promise((r) => setTimeout(r, 40));
+          headers: { [scopeHeader]: workspace[subject].usageScope }
+        });
+      async function turn(subject, question) {
+        const created = await http(app, '/api/conversations', {
+          subject,
+          method: 'POST',
+          body: {}
+        });
+        assert.equal(created.status, 201);
+        const id = created.body.id,
+          messageId = 'fixture-memory';
+        const sent = await http(app, '/api/conversations/' + id + '/messages', {
+          subject,
+          method: 'POST',
+          body: { messageId, question }
+        });
+        assert.equal(sent.status, 202, JSON.stringify(sent.body));
+        for (let i = 0; i < 150; i++) {
+          const detail = await http(app, '/api/conversations/' + id, { subject });
+          const message = detail.body?.messages?.find((m) => m.id === messageId);
+          if (message && !message.working && message.status === 'completed') return message;
+          if (message?.status === 'failed') assert.fail('synthetic account memory turn failed');
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        assert.fail('account memory turn did not complete');
       }
-      assert.fail('account memory turn did not complete');
+      assert.equal((await list(subjects[0])).body.memories.length, 0);
+      const receipt = await turn(subjects[0], write);
+      assert.equal(receipt.memoryCapture?.status, 'saved');
+      assert.equal(receipt.memoryCapture.body, fact);
+      const first = (await list(subjects[0])).body.memories;
+      assert.equal(first.length, 1);
+      assert.equal(first[0].body, fact);
+      const source = await http(app, '/api/owner/memories/' + first[0].id + '/source', {
+        subject: subjects[0],
+        headers: { [scopeHeader]: workspace[subjects[0]].usageScope }
+      });
+      assert.equal(source.body.source.kind, 'conversation');
+      assert.equal((await turn(subjects[0], write)).memoryCapture?.status, 'saved');
+      assert.equal((await list(subjects[0])).body.memories.length, 1);
+      assert.equal((await turn(subjects[0], noProposal)).memoryCapture?.status, 'not-saved');
+      await turn(subjects[0], sensitive);
+      assert.equal((await list(subjects[0])).body.memories.length, 1);
+      await turn(subjects[0], query);
+      assert.deepEqual(seen.at(-1).reference, [fact]);
+      await turn(subjects[1], query);
+      assert.deepEqual(seen.at(-1).reference, []);
+      assert.equal((await list(subjects[1])).body.memories.length, 0);
+      const disabled = await http(app, '/api/owner/memories/' + first[0].id, {
+        subject: subjects[0],
+        method: 'PATCH',
+        body: { version: first[0].version, enabled: false },
+        headers: { [scopeHeader]: workspace[subjects[0]].usageScope }
+      });
+      assert.equal(disabled.status, 200);
+      await turn(subjects[0], query);
+      assert.deepEqual(seen.at(-1).reference, []);
+      active = false;
+      assert.equal((await list(subjects[0])).status, 401);
     }
-    assert.equal((await list(subjects[0])).body.memories.length, 0);
-    const receipt = await turn(subjects[0], write);
-    assert.equal(receipt.memoryCapture?.status, 'saved');
-    assert.equal(receipt.memoryCapture.body, fact);
-    const first = (await list(subjects[0])).body.memories;
-    assert.equal(first.length, 1);
-    assert.equal(first[0].body, fact);
-    const source = await http(app, '/api/owner/memories/' + first[0].id + '/source', {
-      subject: subjects[0],
-      headers: { [scopeHeader]: workspace[subjects[0]].usageScope }
-    });
-    assert.equal(source.body.source.kind, 'conversation');
-    assert.equal((await turn(subjects[0], write)).memoryCapture?.status, 'saved');
-    assert.equal((await list(subjects[0])).body.memories.length, 1);
-    assert.equal((await turn(subjects[0], noProposal)).memoryCapture?.status, 'not-saved');
-    await turn(subjects[0], sensitive);
-    assert.equal((await list(subjects[0])).body.memories.length, 1);
-    await turn(subjects[0], query);
-    assert.deepEqual(seen.at(-1).reference, [fact]);
-    await turn(subjects[1], query);
-    assert.deepEqual(seen.at(-1).reference, []);
-    assert.equal((await list(subjects[1])).body.memories.length, 0);
-    const disabled = await http(app, '/api/owner/memories/' + first[0].id, {
-      subject: subjects[0],
-      method: 'PATCH',
-      body: { version: first[0].version, enabled: false },
-      headers: { [scopeHeader]: workspace[subjects[0]].usageScope }
-    });
-    assert.equal(disabled.status, 200);
-    await turn(subjects[0], query);
-    assert.deepEqual(seen.at(-1).reference, []);
-    active = false;
-    assert.equal((await list(subjects[0])).status, 401);
-  }
-);
+  );
