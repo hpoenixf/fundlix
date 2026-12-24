@@ -2,7 +2,8 @@ import { selfReportPurchaseQuestion } from '../gui/portfolio-intent.mts';
 import { createHash } from 'node:crypto';
 import { withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
 import { createOwnerMemoryHandler } from './http.mts';
-import { createOwnerMemoryStore } from './pg.mts';
+import { createOwnerMemoryStore, OWNER_MEMORY_LIST_LIMIT, type OwnerMemoryRecord } from './pg.mts';
+import { previewImport } from './import-preview.mts';
 import type { ImportHost } from './import.mts';
 
 // A local lexical index for owner-entered and conversational text. Never mix these features
@@ -22,18 +23,48 @@ async function encode(text: string) {
 // A short question about an owner's earlier self-report can have low cosine
 // similarity with the longer answer. Match only explicit autobiographical
 // question forms and literal first-person anchors in the same account store.
-function selfReportAnchors(question: string): readonly string[] {
+type SelfReportIntent = { kind: 'purchase' | 'preference'; anchors: readonly string[] };
+function selfReportQuestion(question: string): SelfReportIntent | undefined {
   const text = question
     .normalize('NFKC')
     .trim()
     .replace(/[?？。]+$/, '');
   if (selfReportPurchaseQuestion(text))
-    return /^what did i/i.test(text)
-      ? ['I bought', 'I purchased']
-      : ['我买了', '我买过', '我购买了', '我投资了'];
-  if (/^我(?:更)?(?:喜欢|偏好)(?:什么|哪些)$/u.test(text)) return ['我喜欢', '我更喜欢', '我偏好'];
-  if (/^what do i (?:like|prefer)$/i.test(text)) return ['I like', 'I prefer'];
-  return [];
+    return {
+      kind: 'purchase',
+      anchors: /^what did i/i.test(text)
+        ? ['I bought', 'I purchased']
+        : ['我买了', '我买过', '我购买了', '我投资了']
+    };
+  if (/^我(?:更)?(?:喜欢|偏好)(?:什么|哪些)$/u.test(text))
+    return { kind: 'preference', anchors: ['我喜欢', '我更喜欢', '我偏好'] };
+  if (/^what do i (?:like|prefer)$/i.test(text))
+    return { kind: 'preference', anchors: ['I like', 'I prefer'] };
+}
+
+// The existing explicit preference question already established intent. A
+// third-person imported profile need not match its old first-person literal
+// anchor. Only a unique, currently valid, confirmed communication import can
+// supply a fallback; no topic search and no blanket style injection.
+export function selectImportedCommunicationPreference(
+  question: string,
+  rows: readonly OwnerMemoryRecord[]
+): OwnerMemoryRecord | undefined {
+  // At the existing list bound, a hidden older conflicting preference may
+  // still be enabled. Do not silently resolve ambiguity through pagination.
+  if (selfReportQuestion(question)?.kind !== 'preference' || rows.length >= OWNER_MEMORY_LIST_LIMIT)
+    return;
+  const candidates = rows.filter((row) => {
+    if (!row.enabled || row.source.kind !== 'import' || Buffer.byteLength(row.body) > 1024)
+      return false;
+    try {
+      const reviewed = previewImport(row.body, ['communication'], []);
+      return reviewed.length === 1 && reviewed[0].status === 'add' && reviewed[0].body === row.body;
+    } catch {
+      return false;
+    }
+  });
+  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 // The account router has already selected one authenticated, pinned Project.
@@ -52,12 +83,36 @@ export function accountMemory(connectionString: string, trustedOrigin: string, p
       embeddingSpace: 'account-char-bigram@1',
       embed: encode,
       captureEmbedLocal: encode,
-      conversationAnchors: selfReportAnchors
+      conversationAnchors: (question) => selfReportQuestion(question)?.anchors ?? []
     });
-  const store = makeStore({
+  const originalStore = makeStore({
     query: (sql, values) =>
       withPostgresRuntimeScope(connectionString, { scope }, (tx) => tx.query(sql, values))
   });
+  const store: typeof originalStore = {
+    ...originalStore,
+    async recall(workspace, question, options) {
+      const strict = await originalStore.recall(workspace, question, options);
+      if (
+        strict.length ||
+        workspace !== scope ||
+        typeof question !== 'string' ||
+        !options?.conversation ||
+        options.order === 'nearest@1' ||
+        selfReportQuestion(question)?.kind !== 'preference'
+      )
+        return strict;
+      try {
+        const selected = selectImportedCommunicationPreference(
+          question,
+          await originalStore.list(workspace)
+        );
+        return selected ? [selected] : strict;
+      } catch {
+        return strict;
+      }
+    }
+  };
   const memoryImport: ImportHost = {
     // The management action is already an explicit, validated invocation of
     // exactly one deterministic template tool. There is no private-text or

@@ -2889,6 +2889,8 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
         query = '我买了什么',
         noProposal = '请记住我偏好每周检查一次',
         sensitive = '请记住我的合成账户余额123元';
+      const thirdPersonPreference = '用户偏好答复先给结论，再举例';
+      const narrowPreferenceQuestion = '我偏好什么？';
       const seen = [];
       let active = true,
         app;
@@ -2938,11 +2940,8 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
                 item.content.startsWith('{"type":"owner-memory-reference"')
             );
             const results = inputs.filter((item) => item.type === 'function_call_output');
-            seen.push({
-              subject,
-              proposal,
-              reference: reference ? JSON.parse(reference.content).items : []
-            });
+            const references = reference ? JSON.parse(reference.content).items : [];
+            seen.push({ subject, proposal, reference: references });
             let output;
             if (text.includes(write) && !results.length) {
               assert.equal(proposal, true);
@@ -2971,7 +2970,11 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
                 content: [
                   {
                     type: 'output_text',
-                    text: reference ? '这是您之前自述的购买记录。' : '合成答复，不证明已保存。'
+                    text: references.includes(thirdPersonPreference)
+                      ? '合成答复：此前自述的答复偏好是先给结论，再举例。'
+                      : reference
+                        ? '这是您之前自述的购买记录。'
+                        : '合成答复，不证明已保存。'
                   }
                 ]
               };
@@ -3033,7 +3036,8 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
         for (let i = 0; i < 150; i++) {
           const detail = await http(app, '/api/conversations/' + id, { subject });
           const message = detail.body?.messages?.find((m) => m.id === messageId);
-          if (message && !message.working && message.status === 'completed') return message;
+          if (message && !message.working && message.status === 'completed')
+            return { ...message, fixtureConversationId: id };
           if (message?.status === 'failed') assert.fail('synthetic account memory turn failed');
           await new Promise((r) => setTimeout(r, 40));
         }
@@ -3123,6 +3127,164 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       assert.deepEqual((await list(subjects[0])).body.memories, []);
       await turn(subjects[0], '我偏好什么？');
       assert.deepEqual(seen.at(-1).reference, []);
+
+      // The native import asks for third-person text. Only the existing
+      // explicit preference question may use a unique confirmed communication
+      // record when its original strict search had no match. Real PG/readback
+      // and actual admitted provider payload; provider answers are synthetic.
+      async function originalAnswer(subject, question) {
+        const message = await turn(subject, question);
+        const body = await http(
+          app,
+          '/api/conversations/' +
+            message.fixtureConversationId +
+            '/messages/' +
+            message.id +
+            '/body',
+          { subject }
+        );
+        assert.equal(body.status, 200);
+        return { text: body.body.body.text, references: seen.at(-1).reference };
+      }
+      const before = await originalAnswer(subjects[0], narrowPreferenceQuestion);
+      assert.deepEqual(before, { text: '合成答复，不证明已保存。', references: [] });
+      const next = await invoke(subjects[0], generate);
+      assert.equal(next.status, 200);
+      const previewAll = await invoke(subjects[0], {
+        ...previewRequest,
+        assistant: 'Claude',
+        ticket: next.body.ticket,
+        paste: [
+          thirdPersonPreference,
+          '用户长期关注蓝杉指数基金',
+          'The user plans to invest in the Cedar reserve for tuition',
+          '推断：整体保守'
+        ].join('\n')
+      });
+      assert.equal(previewAll.status, 200);
+      assert.deepEqual(
+        previewAll.body.cards.map((card) => card.status),
+        ['add', 'add', 'add', 'review']
+      );
+      assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), before);
+      const all = await invoke(subjects[0], {
+        action: 'memory_import.confirm',
+        batch: previewAll.body.batch,
+        selected: [0, 1, 2]
+      });
+      assert.equal(all.status, 200);
+      assert.deepEqual(
+        all.body.items.map((item) => item.status),
+        ['saved', 'saved', 'saved', 'review']
+      );
+      const savedAll = (await list(subjects[0])).body.memories;
+      assert.equal(savedAll.length, 3);
+      const after = await originalAnswer(subjects[0], narrowPreferenceQuestion);
+      assert.deepEqual(after, {
+        text: '合成答复：此前自述的答复偏好是先给结论，再举例。',
+        references: [thirdPersonPreference]
+      });
+      assert.deepEqual(await originalAnswer(subjects[1], narrowPreferenceQuestion), before);
+      for (const unrelated of [
+        '用户长期关注的天气信息在哪里查？',
+        'The user plans to bake a cake, what ingredients are needed?',
+        'What animals live in their reserve?',
+        '请解释什么是复利',
+        '海棠备用金和我的另一笔钱，讨论前还需要确认什么？'
+      ]) {
+        await turn(subjects[0], unrelated);
+        assert.deepEqual(seen.at(-1).reference, [], unrelated);
+      }
+      // Multiple current communication imports do not authorize guessing.
+      const conflictTicket = await invoke(subjects[0], generate);
+      const conflictPreview = await invoke(subjects[0], {
+        ...previewRequest,
+        ticket: conflictTicket.body.ticket,
+        paste: '用户偏好答复尽量简短'
+      });
+      assert.equal(conflictPreview.status, 200);
+      const conflicting = await invoke(subjects[0], {
+        action: 'memory_import.confirm',
+        batch: conflictPreview.body.batch,
+        selected: [0]
+      });
+      assert.equal(conflicting.status, 200);
+      assert.equal(conflicting.body.items[0].status, 'saved');
+      assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), before);
+
+      // The real native management list is bounded and also contains disabled
+      // manual rows. Qualify the exact hidden-conflict boundary in the same
+      // disposable scoped database with the existing store, using synthetic
+      // disabled filler records (never recalled or sent to the provider).
+      const { createOwnerMemoryStore, OWNER_MEMORY_LIST_LIMIT } =
+        await import('../src/owner-memory/pg.mts');
+      const memoryScope = createHash('sha256')
+        .update(JSON.stringify(['account-memory@1', workspace[subjects[0]].projectId]))
+        .digest('hex');
+      const fixtureStore = (tx) =>
+        createOwnerMemoryStore({
+          db: tx,
+          dimensions: 1024,
+          embeddingSpace: 'account-char-bigram@1',
+          embed: async () => Array.from({ length: 1024 }, (_, i) => (i === 0 ? 1 : 0))
+        });
+      const fillers = await withPostgresRuntimeScope(
+        postgres,
+        { scope: memoryScope },
+        async (tx) => {
+          const store = fixtureStore(tx);
+          const rows = [];
+          for (let index = 0; index < OWNER_MEMORY_LIST_LIMIT - 1; index++)
+            rows.push(
+              await store.create(memoryScope, '合成的分页隔离记录 ' + index, { enabled: false })
+            );
+          return rows;
+        }
+      );
+      const page = (await list(subjects[0])).body.memories;
+      assert.equal(page.length, OWNER_MEMORY_LIST_LIMIT);
+      assert.ok(!page.some((record) => record.body === thirdPersonPreference));
+      assert.ok(
+        page.some((record) => record.id === conflicting.body.items[0].id && record.enabled)
+      );
+      // The visible page now appears to have one preference. The older
+      // conflicting record still exists, so the full page cannot admit it.
+      await withPostgresRuntimeScope(
+        postgres,
+        { scope: memoryScope, readOnly: true },
+        async (tx) => {
+          const older = await fixtureStore(tx).get(
+            memoryScope,
+            savedAll.find((r) => r.body === thirdPersonPreference).id
+          );
+          assert.equal(older?.enabled, true);
+        }
+      );
+      assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), before);
+      await withPostgresRuntimeScope(postgres, { scope: memoryScope }, async (tx) => {
+        const store = fixtureStore(tx);
+        for (const filler of fillers)
+          assert.equal(await store.remove(memoryScope, filler.id, filler.version), true);
+      });
+      assert.equal((await list(subjects[0])).body.memories.length, savedAll.length + 1);
+      assert.equal(
+        (
+          await invoke(subjects[0], {
+            action: 'memory_import.undo',
+            batch: conflictPreview.body.batch
+          })
+        ).status,
+        200
+      );
+      assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), after);
+      const removed = await invoke(subjects[0], {
+        action: 'memory_import.undo',
+        batch: previewAll.body.batch
+      });
+      assert.equal(removed.status, 200);
+      assert.deepEqual(removed.body.removed.sort(), savedAll.map((record) => record.id).sort());
+      assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), before);
+      assert.deepEqual((await list(subjects[0])).body.memories, []);
 
       const receipt = await turn(subjects[0], write);
       assert.equal(receipt.memoryCapture?.status, 'saved');

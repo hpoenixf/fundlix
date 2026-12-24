@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { previewImport, scopes, type Scope, type Candidate } from './import-preview.mts';
-import { ownerMemoryId, type OwnerMemoryStore } from './pg.mts';
+import { ownerMemoryId, OWNER_MEMORY_LIST_LIMIT, type OwnerMemoryStore } from './pg.mts';
 
 type ImportStore = Pick<OwnerMemoryStore, 'list' | 'create' | 'remove'>;
 type ToolRequest = { intent: string; scopes: Scope[]; tool: 'memory_import.generate_prompt' };
@@ -159,7 +159,7 @@ export function createMemoryImport(host: ImportHost) {
           const rows = await store.list(workspace);
           const fresh = previewImport(card.body!, draft.scope, rows);
           if (
-            rows.length >= 200 ||
+            rows.length >= OWNER_MEMORY_LIST_LIMIT ||
             fresh.length !== 1 ||
             !canSave(fresh[0]) ||
             !(await authorized())
