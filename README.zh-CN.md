@@ -105,9 +105,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v2.2.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.2.1) · 自然使用研究工具、同一 Owner 记忆、授权链接原文及更清晰的定时意图。** [范围与验证](docs/handoffs/v2.2.1-release-preflight.md)
 - **[v2.2.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.2.0) · 复算家庭现金流与退休变化，恢复原研究操作，追溯已授权的数据和报告证据。** [范围与验证](docs/handoffs/v2.2.0-release-preflight.md)
 - **[v2.1.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.2) · 按风险冻结 10/20/30 题测评计划，保持正式发布的同包证据。** [范围与验证](docs/handoffs/v2.1.2-release-preflight.md)
-- **[v2.1.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.1) · 对比账户与投资者收益，复算现金分红，按披露日期核对跨境基金估值。** [范围与验证](docs/handoffs/v2.1.1-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
