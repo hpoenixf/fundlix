@@ -248,3 +248,33 @@ test('purchase memory questions are exact, separate from current portfolio recor
     assert.equal(selfReportPurchaseQuestion(question), false, question);
   assert.equal(privateHoldingIntent('查一下我当前实际持仓'), true);
 });
+
+// No external provider, database operation, or request-body identity can
+// authorize prompt generation: only the native server's verified callback.
+test('native memory import prompt requires a currently verified non-temporary Account request', async () => {
+  const { accountMemory } = await import('../src/owner-memory/account.mts');
+  const origin = 'https://synthetic-import.example.test';
+  const memory = accountMemory('not-used-for-prompt-generation', origin, 'fixture-import-project');
+  const body = JSON.stringify({
+    action: 'memory_import.generate_prompt',
+    scopes: ['communication'],
+    intent: '生成记忆提示词'
+  });
+  const request = () =>
+    new Request(origin + '/api/owner/memories/import', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', 'x-owner': 'fixture-import-project' },
+      body
+    });
+  assert.equal((await memory.handle(request())).status, 404);
+  assert.equal((await memory.handle(request(), async () => false)).status, 404);
+  let reads = 0;
+  assert.equal((await memory.handle(request(), async () => ++reads === 1)).status, 400);
+  assert.equal(reads, 2);
+  const accepted = await memory.handle(request(), async () => true);
+  assert.equal(accepted.status, 200);
+  const result = await accepted.json();
+  assert.match(result.prompt, /沟通与答复偏好/);
+  assert.match(result.ticket, /^[a-f0-9-]{36}$/u);
+  assert.equal((await memory.handle(request())).status, 404);
+});
