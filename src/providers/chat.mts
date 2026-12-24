@@ -491,7 +491,7 @@ export function createChatGateway({
             signal
           });
           signal?.throwIfAborted();
-          if (prefix?.current()) {
+          if (prefix && (await prefix.current())) {
             const enriched = encodeInput({
               messages: [...prefix.messages, ...messages],
               tools,

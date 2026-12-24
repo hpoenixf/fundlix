@@ -15,6 +15,7 @@ import { ownerDataAuthority } from '../data/owner-readonly.mjs';
 import { openPostgresBetterAuth, type PostgresAccountDatabaseOptions } from './postgres.mts';
 import {
   accountProjectBasename,
+  accountRequestSession,
   canonicalAccountOrigin,
   MAX_ACCOUNT_WORKSPACES,
   startAccountSite,
@@ -294,6 +295,11 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
               config.ownerData
             )
           : { env: Object.freeze({}) }),
+        ...(config.ownerOpenAI
+          ? {
+              accountOwnerSession: (req) => accountRequestSession(req, subject)
+            }
+          : {}),
         ownerWatchMail,
         processRole: 'web'
       });
