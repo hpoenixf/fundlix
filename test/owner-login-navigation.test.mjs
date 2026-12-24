@@ -5,8 +5,8 @@ import { setImmediate as tick } from 'node:timers/promises';
 import { runInNewContext } from 'node:vm';
 import { readBrowserAsset } from '../src/gui-host/browser-assets.mts';
 
-const browserScript = async () =>
-  (await readBrowserAsset('login.mjs')).toString().replace(/export \{\};\s*$/, '');
+const browserScript = async (name = 'login') =>
+  (await readBrowserAsset(name + '.mjs')).toString().replace(/export \{\};\s*$/, '');
 
 const adjacentEmail =
   '<label for="email">账号邮箱</label>\n' +
@@ -18,6 +18,8 @@ const legacyRoute = '/api/auth/sign-in/password';
 // a claim that its entire installed transport or an external account was tested.
 const legacyScript = (script) =>
   script
+    .replace(", email = requireElement('email', HTMLInputElement)", '')
+    .replace('{ email: email.value, password: password.value }', '{ password: password.value }')
     .replaceAll(nativeRoute, legacyRoute)
     .replaceAll('email.focus();', 'password.focus();')
     .replaceAll('账号邮箱和密码', '访问密码');
@@ -69,7 +71,11 @@ async function scenario(
   );
   if (controls !== 'none' && controls !== 'label-only') nodes.email = new Control();
   if (controls !== 'none' && controls !== 'input-only') nodes['email-label'] = new Control();
-  if (nodes.email) nodes.email.value = 'fixture@example.test';
+  if (nodes.email) {
+    nodes.email.value = 'fixture@example.test';
+    nodes.email.hidden = false;
+    nodes.email.required = true;
+  }
   let signedOut = false;
   runInNewContext(script, {
     document: { getElementById: (id) => nodes[id] ?? null },
@@ -150,15 +156,16 @@ test('only a newly submitted and confirmed owner login enters the fixed workspac
 });
 
 test('native password and legacy transform each submit once and sign out', async () => {
-  const script = await browserScript();
+  const legacy = await browserScript();
+  const native = await browserScript('login-native');
   const html = await readFile(new URL('../src/account-ui/login.html', import.meta.url), 'utf8');
   assert.equal(html.split(adjacentEmail).length, 2);
   const transformed = html.replace(adjacentEmail, '');
   assert.ok(!transformed.includes('id="email"'));
   assert.ok(!transformed.includes('for="email"'));
   for (const [input, route, controls, single] of [
-    [script, nativeRoute, 'pair', true],
-    [legacyScript(script), legacyRoute, 'none', false]
+    [native, nativeRoute, 'pair', true],
+    [legacyScript(legacy), legacyRoute, 'none', false]
   ]) {
     const status = (authenticated) => accountStatus(authenticated, single);
     const result = await scenario(input, {
@@ -187,34 +194,31 @@ test('native password and legacy transform each submit once and sign out', async
       });
       assert.deepEqual(rejected.paths, []);
       assert.deepEqual(rejected.writes, [[route, { password: 'fixture' }]]);
-      if (code === 401) assert.match(rejected.text, /核对密码/);
+      if (code === 401) {
+        assert.match(rejected.text, single ? /核对密码/ : /访问密码/);
+        assert.doesNotMatch(rejected.text, /邮箱/);
+      }
       if (code === 429) assert.match(rejected.text, /过于频繁/);
       if (code === 503) assert.match(rejected.text, /无法确认登录状态/);
     }
   }
 });
 
-test('inconsistent markup or mode cannot select an alternate sign-in route', async () => {
-  const script = await browserScript();
-  const proxy = legacyScript(script);
+test('native mode refuses missing controls, a legacy rewrite or unknown status', async () => {
+  const script = await browserScript('login-native');
   for (const [input, controls] of [
     [script, 'none'],
     [script, 'label-only'],
     [script, 'input-only'],
-    [proxy, 'pair'],
-    [proxy, 'label-only'],
-    [proxy, 'input-only']
+    [legacyScript(script), 'pair']
   ])
     await assert.rejects(
-      scenario(input, { initial: accountStatus(false), controls }),
+      scenario(input, { initial: accountStatus(false, true), controls }),
       /登录页结构不完整/
     );
 
-  for (const [input, initial, route, controls] of [
-    [script, { authenticated: false, loginMode: 'unknown' }, nativeRoute, 'pair'],
-    [proxy, accountStatus(false, true), legacyRoute, 'none']
-  ]) {
-    const result = await scenario(input, { initial, route, controls, write: 200 });
+  for (const initial of [accountStatus(false), { authenticated: false, loginMode: 'unknown' }]) {
+    const result = await scenario(script, { initial, write: 200 });
     assert.deepEqual(result.paths, []);
     assert.deepEqual(result.writes, []);
     assert.deepEqual(result.calls, ['/api/account/status']);

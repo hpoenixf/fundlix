@@ -24,6 +24,19 @@ Each config is a mode-0600 JSON file. The common keys are `origin`, `secretFile`
 
 For a self-hosted installation with one existing owner account, add `"loginMode": "single-password"` to the private `serve` JSON. Omit it for ordinary email/password sign-in. Exactly one existing `owners` entry is required; the same credential account is resolved by its pinned subject in PostgreSQL, not by a submitted username. The application renders password-only sign-in without revealing the registered address and uses the same password verification, throttling, cookie, expiration, and logout implementation. No password, address, secret, or new identity needs to be added to this configuration. This does not enable sign-up or remove the HTTPS boundary.
 
+During the migration from the previously released managed sign-in presentation,
+the default email mode intentionally serves its original, compatible login
+HTML, CSS and generated script. Only a validated `single-password` Owner
+binding selects the new native presentation on the **same** `/account/login`
+and asset URLs. The native client requires that declared mode and does not
+retry a different route. Do not combine the native binding with an older
+proxy that rewrites the password form or sign-in route. The existing
+authorization, origin, throttling and cookies remain authoritative in both
+modes. After both Stage and Production have retired the legacy transformation
+and passed the same-session external login/logout checks under the normal
+deployment path, remove the compatibility asset copy and consolidate the
+presentation; do not remove ordinary email authentication.
+
 When replacing a reverse-proxy login-page adapter, first deploy the app and update the private serve configuration, then verify correct and wrong password, authenticated workspace, refresh, logout and denied expired session using the authorized test identity on Stage. Repeat the independently authorized production smoke; only remove the adapter's HTML/JS transformation once the native route is verified. Keep same-origin HTTPS forwarding, existing cookie/session policies, and unrelated admission/access configuration. If the smoke fails, retain the previous working route and investigate the response; do not treat anonymous HTTP 200 as login acceptance.
 
 
