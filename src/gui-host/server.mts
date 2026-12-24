@@ -747,11 +747,15 @@ async function openWorkspace(
     freeform && postgresUrl ? await inspectResearchProject({ projectDir }) : null;
   const dailyDatabase = dailyProject ? projectPostgres(dailyProject) : undefined;
   const dailyConfigVersion = dailyProject ? dailyWatchConfigVersion(dailyProject) : null;
-  const labeledDailyBriefOnly = env.ETF_GUI_DAILY_WATCH_SKILL_SCOPE === 'labeled';
+  const legacyDailyBrief = env.ETF_GUI_DAILY_WATCH_SKILL === 'daily-watch-brief';
+  // An explicitly labeled brief already selects the bundled method. Preserve
+  // the old, explicitly configured all-Watch preview policy during upgrades.
+  const managedDailyBrief =
+    primaryOwner && processRole === 'scheduled-worker' && !isolatedDailyOpenAITrial;
+  const labeledDailyBriefOnly =
+    !legacyDailyBrief || env.ETF_GUI_DAILY_WATCH_SKILL_SCOPE === 'labeled';
   const dailyBriefSkill =
-    dailyDatabase &&
-    env.ETF_GUI_DAILY_AUTORUN === '1' &&
-    env.ETF_GUI_DAILY_WATCH_SKILL === 'daily-watch-brief'
+    dailyDatabase && env.ETF_GUI_DAILY_AUTORUN === '1' && (managedDailyBrief || legacyDailyBrief)
       ? await (
           await createSkillCatalog({
             root: fileURLToPath(new URL('../owner-skills/', import.meta.url)),
