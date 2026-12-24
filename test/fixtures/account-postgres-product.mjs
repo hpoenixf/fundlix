@@ -228,7 +228,7 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
       }
       if (url === ${JSON.stringify(OPENAI_RESPONSES_ENDPOINT)}) {
         const body = JSON.parse(init.body);
-        log({ kind: 'model', tools: body.tools?.map((tool) => tool.name) ?? [] });
+        log({ kind: 'model', tools: body.tools?.map((tool) => tool.name) ?? [], toolChoice: body.tool_choice ?? null });
         const outputs = body.input.filter((item) => item.type === 'function_call_output');
         let output;
         if (modelCall++ === 0) {
@@ -372,6 +372,13 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
     assert.equal(trace.filter((entry) => entry.kind === 'sofr').length, 1);
     const modelRequests = trace.filter((entry) => entry.kind === 'model');
     assert.equal(modelRequests.length, 4);
+    // The existing research-control final slot protects delivery from a
+    // fourth tool proposal. The first three still have the approved Data tools.
+    assert.deepEqual(
+      modelRequests.map((entry) => entry.toolChoice),
+      [null, null, null, 'none']
+    );
+    assert.deepEqual(modelRequests.at(-1).tools, []);
     assert.ok(modelRequests[0].tools.includes('render_financial_chart'));
     assert.equal(modelRequests[0].tools.includes('compute_chart_formula'), chartComputeAvailable());
     // The default local chart does not grant a public web, PDF, or Wind adapter.
@@ -385,7 +392,7 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
         ['search_data', 'describe_data', 'query_data'],
         ['search_data', 'describe_data', 'query_data'],
         ['search_data', 'describe_data', 'query_data'],
-        ['search_data', 'describe_data', 'query_data']
+        []
       ]
     );
     const path = '/api/conversations/' + conversation.data.id + '/messages/' + messageId;
