@@ -6,7 +6,9 @@
 
 **一套可自部署的私人家办工作台：比较家庭财务方案、做投资研究，结论可追溯到原文。**
 
-[免安装试用](https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark) · [自部署工作台](#try-workspace) · [产品指南](https://hpoenixf.com/fundlix/zh-CN/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest)
+暂停储蓄三个月，手头的现金还够付生活费吗？**[免安装试算自己的备用金](https://hpoenixf.com/fundlix/zh-CN/try/#household-trial)**。不用登录或配置模型密钥，数字留在当前浏览器。这是试算，不是线上 Agent 会话。
+
+[核对基金对比示例](https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark) · [自部署工作台](#try-workspace) · [产品指南](https://hpoenixf.com/fundlix/zh-CN/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest)
 
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart

@@ -18,7 +18,7 @@ export const copy = {
     pageTitles: [
       'Fund research and household retirement planning | Fundlix',
       'Check fund fees and trace report citations | Fundlix Agent',
-      'Why did my fund lag the index? A no-key example | Fundlix',
+      'Household cash calculator and fund examples | Fundlix',
       'Available features, pilots and future plans | Fundlix roadmap',
       'Engineering articles with exercises you can check | Fundlix',
       'Compare agent answers on the same financial questions | Fundlix Eval',
@@ -273,7 +273,7 @@ export const copy = {
     pageTitles: [
       '基金研究与家庭养老规划 | Fundlix',
       '核对基金管理费与财报引用 | Fundlix Agent',
-      '基金涨了，为什么还跑输指数？免 Key 试算 | Fundlix',
+      '家庭备用金试算与基金核对示例 | Fundlix',
       '现在能做什么，哪些仍在试点？| Fundlix 路线图',
       '读工程文章，动手核对数据、评分和交付记录 | Fundlix',
       '同一批金融题，怎样比较 Agent 的回答？| Fundlix Eval',

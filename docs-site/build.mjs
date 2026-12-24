@@ -1013,7 +1013,7 @@ function render(lang, i) {
       text(c.switch) +
       '</a>' +
       link(repository, c.github) +
-      link(i === 0 ? '#investing-questions' : local(lang, i, lang, 2) + '#' + trialRoute, zh ? '开始体验 →' : 'Try Fundlix →', 'button primary') +
+      link(i === 2 ? '#' + householdRoute : local(lang, i, lang, 2) + '#' + householdRoute, zh ? '开始体验 →' : 'Try Fundlix →', 'button primary') +
       '</div></div></header>',
     '<main id="content">' + hero + '<div class="shell sections">' + main + '</div></main>',
     '<footer class="foot"><div class="shell"><span>' +
