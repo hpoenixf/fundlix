@@ -20,6 +20,7 @@ const notice = document.getElementById('timeline-status')!;
 const more = document.querySelector<HTMLButtonElement>('#timeline-more')!;
 const retry = document.querySelector<HTMLButtonElement>('#timeline-retry')!;
 const reset = document.querySelector<HTMLButtonElement>('#timeline-reset')!;
+const returnLink = document.querySelector<HTMLAnchorElement>('#timeline-return')!;
 const pageSize = 20;
 const scopeHeader = 'x-owner-timeline-workspace';
 const validScope = /^[a-f0-9]{64}$/u;
@@ -42,8 +43,21 @@ let listRequest: AbortController | undefined;
 let workspaceScope: string | undefined;
 let next: string | null = null;
 let retryCursor: string | null = null;
+let returnTarget: { anchor: string; scope: string } | undefined;
 
+function readReturnTarget() {
+  // The destination stays on this same Workspace; the fragment contains only
+  // the same validated conversation/turn identifier and opaque scope as the
+  // existing original links. Arbitrary URLs, query parameters and text fail closed.
+  const match =
+    /^#return=([A-Za-z0-9_-]{1,48}(?:~[A-Za-z0-9_-]{1,48})?)&workspace=([a-f0-9]{64})$/u.exec(
+      location.hash
+    );
+  return match ? { anchor: match[1], scope: match[2] } : undefined;
+}
 function forget() {
+  returnLink.href = '/';
+  returnLink.textContent = '← 返回工作台';
   listRequest?.abort();
   listRequest = undefined;
   for (const request of pending) request.abort();
@@ -61,6 +75,10 @@ function signedOut() {
 }
 function workspaceChanged() {
   forget();
+  if (returnTarget) {
+    returnTarget = undefined;
+    history.replaceState(null, '', '/timeline#workspace-changed');
+  }
   notice.textContent = '工作台已切换，原时间线已清除。';
   reset.hidden = false;
 }
@@ -197,7 +215,7 @@ async function load(cursor: string | null = null) {
   if (listRequest) return;
   const controller = new AbortController();
   listRequest = controller;
-  const scope = workspaceScope;
+  const scope = workspaceScope ?? returnTarget?.scope;
   const params = new URLSearchParams({ limit: String(pageSize) });
   if (cursor) params.set('cursor', cursor);
   retry.hidden = true;
@@ -241,6 +259,10 @@ async function load(cursor: string | null = null) {
       throw new Error('Timeline page invalid');
     page.items.forEach(validateTurn);
     workspaceScope = confirmedScope;
+    if (returnTarget?.scope === confirmedScope) {
+      returnLink.href = '/?timelineOriginal=' + confirmedScope + '#' + returnTarget.anchor;
+      returnLink.textContent = '← 返回刚才的会话';
+    }
     const fresh = document.createDocumentFragment();
     for (const turn of page.items) {
       const key = turn.conversationId + '/' + turn.messageId;
@@ -295,7 +317,10 @@ function openTimeline() {
   } else if (location.hash === '#original-unavailable') {
     notice.textContent = '未打开原会话，可刷新并重新选择。';
     reset.hidden = false;
-  } else void load();
+  } else {
+    returnTarget = readReturnTarget();
+    void load();
+  }
 }
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) openTimeline();

@@ -3329,6 +3329,22 @@ function conversationHash(hash = location.hash) {
   const parsed = /^#([A-Za-z0-9_-]{1,48})(?:~([A-Za-z0-9_-]{1,48}))?$/.exec(hash);
   return parsed ? { conversationId: parsed[1], messageId: parsed[2] } : {};
 }
+// Keep the actual selected conversation when the cross-conversation reader
+// opens in the same or a new tab. Only include a server-issued Workspace
+// binding and a validated local anchor; never pass question text or a redirect URL.
+function updateTimelineEntry() {
+  const workspace = state.workspace;
+  const { conversationId, messageId } = conversationHash();
+  const scope = workspace?.usageScope;
+  const returnAnchor =
+    conversationId &&
+    workspace?.conversations.some((c) => c.id === conversationId) &&
+    scope &&
+    /^[a-f0-9]{64}$/u.test(scope)
+      ? '#return=' + conversationId + (messageId ? '~' + messageId : '') + '&workspace=' + scope
+      : '';
+  byId('owner-timeline-link').setAttribute('href', '/timeline' + returnAnchor);
+}
 function focusTurn(messageId: string) {
   if (messageId)
     Array.from(byId('transcript').children)
@@ -3369,6 +3385,7 @@ async function select(id: string, messageId?: string) {
   state.loadFailed = false;
   restoreDraft();
   location.hash = id + (messageId ? '~' + messageId : '');
+  updateTimelineEntry();
   refreshHistory();
   if (compactHistory()) setHistoryOpen(false);
   render();
@@ -3421,6 +3438,7 @@ async function load(initialWorkspace?: Workspace) {
     byId('saved-research-link').after(button);
   }
   byId('owner-timeline-link').hidden = !workspace.capabilities.includes('owner-timeline');
+  updateTimelineEntry();
   byId('pdf-picker').hidden = !workspace.capabilities.includes('pdf-attachment');
   byId('material-preflight').hidden = !materialsAvailable();
   configureEffortPicker();
@@ -4318,7 +4336,6 @@ async function restoreWorkbench(initialWorkspace?: Workspace) {
     const { conversationId, messageId } = conversationHash();
     const opened =
       conversationId &&
-      messageId &&
       activeWorkspace().conversations.some((c) => c.id === conversationId) &&
       (await select(conversationId, messageId));
     if (!opened && !timelineOriginalRejected) location.replace('/timeline#original-unavailable');

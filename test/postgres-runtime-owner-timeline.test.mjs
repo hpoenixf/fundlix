@@ -700,14 +700,20 @@ test(
         await page.locator('#owner-timeline-link:not([hidden])').waitFor({ state: 'attached' });
         if (width === 390 && !(await page.locator('#owner-timeline-link').isVisible()))
           await page.locator('#history-toggle').click();
+        const entry = await page.locator('#owner-timeline-link').getAttribute('href');
+        const returnScope = entry.includes('&workspace=') ? ownerBinding : undefined;
         await page.locator('#owner-timeline-link').click();
-        await page.waitForURL(origin + '/timeline');
+        await page.waitForURL(origin + entry);
         await page.locator('#timeline-items > li').nth(19).waitFor();
         const calls = () => requests.filter((req) => req.path.startsWith('/api/owner-timeline'));
         const bodyCalls = () =>
           requests.filter((req) => req.path.endsWith('/body')).map((req) => req.path);
         assert.equal(calls().length, 1, 'one initial list');
-        assert.equal(calls()[0].binding, undefined, 'the initial marker is server-issued');
+        assert.equal(
+          calls()[0].binding,
+          returnScope,
+          'the prior Workspace marker is bound only when returning'
+        );
         assert.deepEqual(bodyCalls(), [], 'no eager body reads');
         assert.equal(await page.locator('#timeline-items > li').count(), 20);
         assert.equal(await page.getByText('Sibling browser fixture.', { exact: true }).count(), 0);
