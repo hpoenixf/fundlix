@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { fork } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -37,6 +38,37 @@ async function waitFor(predicate, label, timeout = 4000, worker) {
     await delay(10);
   }
 }
+// A fork's module loading is not part of the admission contract. Advance on
+// the original loopback HTTP arrival, bounded by the existing test deadline,
+// rather than charging process startup to an extra per-request wall clock.
+async function waitForDispatch(requests, arrivals, count, label, worker, signal) {
+  const waiting = new AbortController();
+  const onAbort = () => waiting.abort(signal.reason);
+  const exited = () => new Error(`Worker exited before ${label}: ${worker.describe()}`);
+  signal.addEventListener('abort', onAbort, { once: true });
+  if (signal.aborted) onAbort();
+  try {
+    signal.throwIfAborted();
+    while (requests.length < count) {
+      if (worker.outcome) throw exited();
+      await Promise.race([
+        once(arrivals, 'dispatch', { signal: waiting.signal }),
+        worker.done.then(() => {
+          if (requests.length < count) throw exited();
+        })
+      ]);
+    }
+    if (requests.length !== count)
+      throw new Error(`Unexpected request count before ${label}: ${worker.describe()}`);
+  } catch (error) {
+    if (signal.aborted)
+      throw new Error(`Test ended before ${label}: ${worker.describe()}`, { cause: error });
+    throw error;
+  } finally {
+    waiting.abort();
+    signal.removeEventListener('abort', onAbort);
+  }
+}
 async function killWorker(worker) {
   assert.equal(worker.child.kill('SIGKILL'), true, worker.describe());
   const result = await worker.done;
@@ -59,6 +91,7 @@ async function fixture(handler, { leaseMs = fixtureLeaseMs, clock } = {}) {
     pollMs: 10
   });
   const requests = [];
+  const arrivals = new EventEmitter();
   const children = [];
   let active = 0;
   let maximum = 0;
@@ -70,6 +103,7 @@ async function fixture(handler, { leaseMs = fixtureLeaseMs, clock } = {}) {
     for await (const chunk of req) body += chunk;
     const record = { question: JSON.parse(body).messages[0].content, res };
     requests.push(record);
+    arrivals.emit('dispatch');
     await handler(record, requests);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -119,6 +153,8 @@ async function fixture(handler, { leaseMs = fixtureLeaseMs, clock } = {}) {
     session,
     admission,
     requests,
+    waitForDispatch: (count, label, worker, signal) =>
+      waitForDispatch(requests, arrivals, count, label, worker, signal),
     launch,
     endpoint,
     maximum: () => maximum,
@@ -152,17 +188,85 @@ function complete(res, finish = 'stop') {
 }
 
 test(
-  'two original Gateway workers share one slot; settled original ticket survives acknowledgement loss',
+  'dispatch observation waits for the event, reports exit and cancels with the test',
   { timeout: 12000 },
   async () => {
+    const requests = [];
+    const arrivals = new EventEmitter();
+    const deadline = new AbortController();
+    let exit;
+    let outcome;
+    const worker = {
+      done: new Promise((resolve) => {
+        exit = () => {
+          outcome = { code: 1 };
+          resolve(outcome);
+        };
+      }),
+      get outcome() {
+        return outcome;
+      },
+      describe: () => 'synthetic worker diagnostics'
+    };
+    // No clock or startup duration controls the wait; the server alone proves
+    // dispatch. A request before the waiter is registered also remains visible.
+    let observed = false;
+    const pending = waitForDispatch(requests, arrivals, 1, 'initial', worker, deadline.signal).then(
+      () => {
+        observed = true;
+      }
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(observed, false);
+    requests.push({ synthetic: true });
+    arrivals.emit('dispatch');
+    await pending;
+    assert.equal(observed, true);
+    assert.equal(arrivals.listenerCount('dispatch'), 0);
+    await waitForDispatch(requests, arrivals, 1, 'early', worker, deadline.signal);
+    assert.equal(arrivals.listenerCount('dispatch'), 0);
+    await assert.rejects(
+      waitForDispatch([{}, {}], arrivals, 1, 'duplicate', worker, deadline.signal),
+      /Unexpected request count before duplicate/
+    );
+    assert.equal(arrivals.listenerCount('dispatch'), 0);
+
+    const exited = waitForDispatch(requests, arrivals, 2, 'next', worker, deadline.signal);
+    exit();
+    await assert.rejects(exited, /Worker exited before next: synthetic worker diagnostics/);
+    assert.equal(arrivals.listenerCount('dispatch'), 0);
+
+    const stopped = waitForDispatch(
+      [],
+      arrivals,
+      1,
+      'pending request',
+      { done: new Promise(() => {}), describe: worker.describe },
+      deadline.signal
+    );
+    deadline.abort();
+    await assert.rejects(
+      stopped,
+      /Test ended before pending request: synthetic worker diagnostics/
+    );
+    assert.equal(arrivals.listenerCount('dispatch'), 0);
+  }
+);
+
+test(
+  'two original Gateway workers share one slot; settled original ticket survives acknowledgement loss',
+  { timeout: 12000 },
+  async (t) => {
     const f = await fixture(() => {});
     try {
       const a = f.launch('first');
-      await waitFor(() => f.requests.length === 1, 'first dispatch');
+      await f.waitForDispatch(1, 'first dispatch', a, t.signal);
       const b = f.launch('second');
       await waitFor(
         () => f.admission.snapshot().requests.some((x) => x.state === 'queued'),
-        'second queued'
+        'second queued',
+        4000,
+        b
       );
       assert.equal(f.requests.length, 1);
       complete(f.requests[0].res);
@@ -172,7 +276,7 @@ test(
         'completed',
         a.describe()
       );
-      await waitFor(() => f.requests.length === 2, 'second dispatch', 4000, b);
+      await f.waitForDispatch(2, 'second dispatch', b, t.signal);
       complete(f.requests[1].res);
       const [ar, br] = await Promise.all([a.done, b.done]);
       assert.equal(ar.code, 0, ar.stderr);
@@ -210,18 +314,20 @@ test(
 test(
   'queued cancellation makes no request; complete remote cancellation releases the slot',
   { timeout: 12000 },
-  async () => {
+  async (t) => {
     const f = await fixture(() => {});
     try {
       const a = f.launch('cancel-owner');
-      await waitFor(() => f.requests.length === 1, 'first dispatch');
+      await f.waitForDispatch(1, 'first dispatch', a, t.signal);
       const b = f.launch('cancel-queued');
       await waitFor(
         () =>
           f.admission
             .snapshot()
             .requests.some((x) => x.runId === 'cancel-queued' && x.state === 'queued'),
-        'queued'
+        'queued',
+        4000,
+        b
       );
       b.child.send('cancel');
       const br = await b.done;
@@ -234,7 +340,7 @@ test(
         ['cancelled', 'cancelled']
       );
       const c = f.launch('after-cancel');
-      await waitFor(() => f.requests.length === 2, 'next after remote termination');
+      await f.waitForDispatch(2, 'next after remote termination', c, t.signal);
       complete(f.requests[1].res);
       assert.equal((await c.done).message.result.status, 'completed');
     } finally {
@@ -274,13 +380,13 @@ test(
 test(
   'killed dispatched process stays occupied; killed queued process expires without dispatch',
   { timeout: 12000 },
-  async () => {
+  async (t) => {
     // Preserve an observable handshake window even on a loaded CI runner.
     const queuedWorkerTimeoutMs = 1500;
     const f = await fixture(() => {});
     try {
       const a = f.launch('killed-dispatched');
-      await waitFor(() => f.requests.length === 1, 'dispatch');
+      await f.waitForDispatch(1, 'dispatch', a, t.signal);
       const b = f.launch('killed-queued', { queueTimeoutMs: queuedWorkerTimeoutMs });
       await waitFor(
         () =>
@@ -306,7 +412,7 @@ test(
     const recoveredQueue = await fixture(() => {});
     try {
       const a = recoveredQueue.launch('queue-recovery-owner');
-      await waitFor(() => recoveredQueue.requests.length === 1, 'queue recovery owner');
+      await recoveredQueue.waitForDispatch(1, 'queue recovery owner', a, t.signal);
       const b = recoveredQueue.launch('queue-recovery-killed', {
         queueTimeoutMs: queuedWorkerTimeoutMs
       });
@@ -330,7 +436,7 @@ test(
         a.describe()
       );
       const c = recoveredQueue.launch('queue-recovery-next');
-      await waitFor(() => recoveredQueue.requests.length === 2, 'queue recovered', 4000, c);
+      await recoveredQueue.waitForDispatch(2, 'queue recovered', c, t.signal);
       complete(recoveredQueue.requests[1].res);
       await completedWorker(c);
       assert.equal(recoveredQueue.admission.snapshot().requests[1].state, 'cancelled');
@@ -460,16 +566,18 @@ for (const revoke of ['cancel-root', 'takeover-fence'])
   test(
     `observed ${revoke} while queued prevents original HTTP dispatch`,
     { timeout: 12000 },
-    async () => {
+    async (t) => {
       const f = await fixture(() => {});
       let takeover;
       try {
         const a = f.launch(`block-${revoke}`);
-        await waitFor(() => f.requests.length === 1, 'blocking dispatch');
+        await f.waitForDispatch(1, 'blocking dispatch', a, t.signal);
         const b = f.launch(`queued-${revoke}`);
         await waitFor(
           () => f.admission.snapshot().requests.some((x) => x.runId === `queued-${revoke}`),
-          'queued reservation'
+          'queued reservation',
+          4000,
+          b
         );
         if (revoke === 'cancel-root') f.session.cancel(`queued-${revoke}`);
         else {
