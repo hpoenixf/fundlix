@@ -2893,7 +2893,7 @@ test(
       )
     );
     for (const subject of subjects)
-      assert.ok(workspace[subject].capabilities.includes('owner-memory'));
+      assert.ok(workspace[subject].capabilities.includes('owner-memory-capture'));
     const list = (subject) =>
       http(app, '/api/owner/memories', {
         subject,
@@ -2909,7 +2909,7 @@ test(
         method: 'POST',
         body: { messageId, question }
       });
-      assert.equal(sent.status, 202);
+      assert.equal(sent.status, 202, JSON.stringify(sent.body));
       for (let i = 0; i < 150; i++) {
         const detail = await http(app, '/api/conversations/' + id, { subject });
         const message = detail.body?.messages?.find((m) => m.id === messageId);

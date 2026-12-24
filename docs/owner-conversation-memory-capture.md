@@ -1,6 +1,6 @@
 # Conversation-memory capture: narrow host seam
 
-The native authenticated Account Web mount enables capture and recall with the existing qualified PostgreSQL memory tables and private primary owner route. It uses the same partition as memory management (no new flag or second model request). Other hosts must explicitly supply an authenticated resolver. Guest, Worker, unbound and temporary flows do not acquire this route. A save is confirmed only by a committed memory readback.
+The native authenticated Account Web mount enables capture and recall with the existing qualified PostgreSQL memory tables and private primary owner route. It uses the same partition as memory management (no new flag or second model request). Other hosts must explicitly supply an authenticated resolver. Guest, Worker, unbound and temporary flows do not acquire this route. A save is confirmed only by a committed memory readback. The native workspace advertises conversational capture as a read-only capability, not a deployment switch. An explicitly requested, low-sensitivity investment-name self-report can use this route only when the server actually acquires the capture grant; ordinary portfolio queries, account details and combined requests remain on the local-only portfolio guard.
 
 ## Host contract before activation
 

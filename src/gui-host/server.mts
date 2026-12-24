@@ -10,7 +10,7 @@ import { planningExamples, planningPreview } from '../finance/planning/workbench
 import { householdHttpStatus } from '../household/history.mts';
 import { household } from '../household/workspace.mts';
 import { workspacePanel } from '../portfolio-ledger/workspace-panel.mts';
-import { privateHoldingIntent } from '../gui/portfolio-intent.mts';
+import { explicitInvestmentMemory, privateHoldingIntent } from '../gui/portfolio-intent.mts';
 import { workspaceQuery } from '../portfolio-ledger/workspace-query.mts';
 import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
 import { readOwnerRequestUsage } from './owner-request-usage.mts';
@@ -2288,6 +2288,7 @@ async function openWorkspace(
                 ? ['home-recommendations', 'home-recommendations-schedule']
                 : []),
               ...((await memoryAvailable(req)) ? ['owner-memory'] : []),
+              ...(builtinCapture && accountOwnerSession?.(req) ? ['owner-memory-capture'] : []),
               ...((await scheduleManagementAvailable(req)) ? ['schedule-management'] : []),
               ...(acceptsPdf ? ['pdf-attachment'] : []),
               ...(materialPreflight ? ['research-material-preflight'] : []),
@@ -2721,7 +2722,15 @@ async function openWorkspace(
             input.skillId !== undefined)
         )
           reject(400, 'GUI_GEMINI_PUBLIC_SCOPE');
-        if (authenticatedMount && privateHoldingIntent(input.question))
+        const investmentMemory =
+          authenticatedMount &&
+          privateHoldingIntent(input.question) &&
+          explicitInvestmentMemory(input.question);
+        if (
+          authenticatedMount &&
+          privateHoldingIntent(input.question) &&
+          (!investmentMemory || !builtinCapture)
+        )
           reject(400, 'LOCAL_PORTFOLIO_QUERY_REQUIRED');
         const inputKey = workKey(conversationId, input.messageId);
         reserve(inputKey);
@@ -2814,6 +2823,8 @@ async function openWorkspace(
                   sourceManifestSha256: sourceId,
                   approveGeminiPublic: input.approveGeminiPublic === true ? true : undefined
                 });
+          if (investmentMemory && !ownerMemoryCapture)
+            reject(400, 'LOCAL_PORTFOLIO_QUERY_REQUIRED');
           if (
             retry &&
             priorInput?.ownerMemoryCaptureBinding !== ownerCaptureBinding(ownerMemoryCapture)

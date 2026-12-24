@@ -1,5 +1,5 @@
 import { planningPanel } from './planning-panel.mts';
-import { privateHoldingIntent } from './portfolio-intent.mts';
+import { explicitInvestmentMemory, privateHoldingIntent } from './portfolio-intent.mts';
 import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
 import type { readConversationProgress } from '../conversation/progress.mts';
@@ -3866,7 +3866,15 @@ byId('composer').addEventListener('submit', async (e) => {
     }
   }
   const portfolioScope = state.workspace?.usageScope;
-  if (!state.pending && portfolioScope && privateHoldingIntent(q.value)) {
+  if (
+    !state.pending &&
+    portfolioScope &&
+    privateHoldingIntent(q.value) &&
+    !(
+      state.workspace?.capabilities?.includes('owner-memory-capture') &&
+      explicitInvestmentMemory(q.value)
+    )
+  ) {
     state.submitting = true;
     controls();
     message();

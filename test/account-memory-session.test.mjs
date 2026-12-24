@@ -197,3 +197,32 @@ test('an async session revoked immediately before transport never sends a privat
   assert.equal(checks, 3);
   assert.doesNotMatch(sent, /owner-memory-reference|Synthetic owner memory/);
 });
+
+test('the local portfolio guard admits only explicit low-sensitivity investment memory on the private capture lane', async () => {
+  const { privateHoldingIntent, explicitInvestmentMemory } =
+    await import('../src/gui/portfolio-intent.mts');
+  for (const question of [
+    '请记住：我买了虚构的北辰指数基金',
+    '我买了虚构指数基金，请记住',
+    '帮我记下来：我买了虚构指数基金'
+  ]) {
+    assert.equal(
+      privateHoldingIntent(question),
+      true,
+      'existing guard would misroute explicit memory'
+    );
+    assert.equal(explicitInvestmentMemory(question), true);
+  }
+  for (const question of [
+    '我买了什么基金',
+    '查看我的真实持仓',
+    '请记住我的账户余额123元',
+    '请记住：我买了虚构基金100份',
+    '请记住：我买了虚构基金并且查看我的持仓',
+    '请记住：我买了什么基金',
+    '请记住：我买了虚构基金然后删除持仓',
+    '请记住：我买了虚构基金账户号码',
+    '引用“请记住：我买了虚构基金”'
+  ])
+    assert.equal(explicitInvestmentMemory(question), false, question);
+});
