@@ -1,3 +1,4 @@
+import { selfReportPurchaseQuestion } from '../gui/portfolio-intent.mts';
 import { createHash } from 'node:crypto';
 import { withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
 import { createOwnerMemoryHandler } from './http.mts';
@@ -25,14 +26,11 @@ function selfReportAnchors(question: string): readonly string[] {
     .normalize('NFKC')
     .trim()
     .replace(/[?？。]+$/, '');
-  if (
-    /^(?:请告诉我[，, ]*)?我(?:以前|曾经|之前)?(?:买了|买过|购买了|投资了)(?:什么|哪些|哪只(?:基金)?|哪种(?:基金)?)$/u.test(
-      text
-    )
-  )
-    return ['我买了', '我买过', '我购买了', '我投资了'];
+  if (selfReportPurchaseQuestion(text))
+    return /^what did i/i.test(text)
+      ? ['I bought', 'I purchased']
+      : ['我买了', '我买过', '我购买了', '我投资了'];
   if (/^我(?:更)?(?:喜欢|偏好)(?:什么|哪些)$/u.test(text)) return ['我喜欢', '我更喜欢', '我偏好'];
-  if (/^what did i (?:buy|purchase)$/i.test(text)) return ['I bought', 'I purchased'];
   if (/^what do i (?:like|prefer)$/i.test(text)) return ['I like', 'I prefer'];
   return [];
 }

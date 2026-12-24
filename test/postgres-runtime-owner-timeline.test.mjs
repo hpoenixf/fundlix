@@ -2945,10 +2945,36 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       assert.equal((await turn(subjects[0], noProposal)).memoryCapture?.status, 'not-saved');
       await turn(subjects[0], sensitive);
       assert.equal((await list(subjects[0])).body.memories.length, 1);
-      await turn(subjects[0], query);
-      assert.deepEqual(seen.at(-1).reference, [fact]);
-      await turn(subjects[1], query);
-      assert.deepEqual(seen.at(-1).reference, []);
+      const recallQuestions = [
+        query,
+        '我买了什么基金？',
+        '我之前告诉过你我买了哪只基金？',
+        '我买过哪只基金'
+      ];
+      for (const question of recallQuestions) {
+        await turn(subjects[0], question);
+        assert.deepEqual(seen.at(-1).reference, [fact], question);
+        await turn(subjects[1], question);
+        assert.deepEqual(seen.at(-1).reference, [], question);
+      }
+      const newConversation = await http(app, '/api/conversations', {
+        subject: subjects[0],
+        method: 'POST',
+        body: {}
+      });
+      const callsBeforePortfolio = seen.length;
+      const blockedPortfolio = await http(
+        app,
+        '/api/conversations/' + newConversation.body.id + '/messages',
+        {
+          subject: subjects[0],
+          method: 'POST',
+          body: { messageId: 'fixture-holdings', question: '查一下我当前实际持仓' }
+        }
+      );
+      assert.equal(blockedPortfolio.status, 400);
+      assert.equal(blockedPortfolio.body.error, 'LOCAL_PORTFOLIO_QUERY_REQUIRED');
+      assert.equal(seen.length, callsBeforePortfolio);
       assert.equal((await list(subjects[1])).body.memories.length, 0);
       const disabled = await http(app, '/api/owner/memories/' + first[0].id, {
         subject: subjects[0],

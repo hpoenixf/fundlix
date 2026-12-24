@@ -969,7 +969,8 @@ test(
       const writes = [],
         messages = [],
         faults = [],
-        unexpected = [];
+        unexpected = [],
+        portfolio = [];
       let release,
         holdNext = false,
         held = false,
@@ -989,6 +990,7 @@ test(
             liveNotice: { freeform: true, connectivity: { web: true, linkedPdf: true } },
             capabilities: [
               'owner-memory',
+              'owner-memory-capture',
               'schedule-management',
               'daily-watch',
               'deep-research',
@@ -1004,6 +1006,10 @@ test(
             turnPagination: true
           });
         if (method === 'GET' && path === route) return send({ id, older: null, messages });
+        if (method === 'POST' && path === '/api/owner/portfolio/query') {
+          portfolio.push(JSON.parse(request.postData() || '{}'));
+          return send({ status: 'unavailable', message: '合成实际持仓未提供' });
+        }
         if (method === 'POST' && path === route + '/messages') {
           const body = JSON.parse(request.postData() || '{}');
           writes.push(body);
@@ -1230,6 +1236,34 @@ test(
           document.querySelectorAll('#transcript .turn').length === 2
       );
       assert.deepEqual(writes[1], writes[2]);
+      if (width === 390) {
+        for (const question of [
+          '我买了什么',
+          '我买了什么基金？',
+          '我之前告诉过你我买了哪只基金？',
+          '我买过哪只基金'
+        ]) {
+          const before = writes.length;
+          await page.focus('#question');
+          await page.type('#question', question);
+          await page.click('#send');
+          await page.waitForFunction(
+            () =>
+              !document.querySelector('#question').value &&
+              !document.querySelector('#question').readOnly
+          );
+          assert.equal(writes.length, before + 1);
+          assert.equal(writes.at(-1).question, question);
+        }
+        assert.deepEqual(portfolio, []);
+        const before = writes.length;
+        await page.focus('#question');
+        await page.type('#question', '查一下我当前实际持仓');
+        await page.click('#send');
+        await page.waitForFunction(() => !document.querySelector('#question').value);
+        assert.equal(writes.length, before);
+        assert.deepEqual(portfolio, [{ question: '查一下我当前实际持仓' }]);
+      }
       assert.deepEqual(unexpected, []);
       assert.deepEqual(faults, []);
       await context.close();

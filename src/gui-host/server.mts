@@ -11,7 +11,11 @@ import { planningExamples, planningPreview } from '../finance/planning/workbench
 import { householdHttpStatus } from '../household/history.mts';
 import { household } from '../household/workspace.mts';
 import { workspacePanel } from '../portfolio-ledger/workspace-panel.mts';
-import { explicitInvestmentMemory, privateHoldingIntent } from '../gui/portfolio-intent.mts';
+import {
+  explicitInvestmentMemory,
+  privateHoldingIntent,
+  selfReportPurchaseQuestion
+} from '../gui/portfolio-intent.mts';
 import { workspaceQuery } from '../portfolio-ledger/workspace-query.mts';
 import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
 import { readOwnerRequestUsage } from './owner-request-usage.mts';
@@ -2750,9 +2754,20 @@ async function openWorkspace(
           authenticatedMount &&
           privateHoldingIntent(input.question) &&
           explicitInvestmentMemory(input.question);
+        const recallSession =
+          builtinRecall &&
+          !hasPdf &&
+          !hasSelection &&
+          !answerReference &&
+          !input.approveGeminiPublic &&
+          selfReportPurchaseQuestion(input.question)
+            ? accountOwnerSession?.(req)
+            : undefined;
+        const investmentRecall = recallSession ? await recallSession() : false;
         if (
           authenticatedMount &&
           privateHoldingIntent(input.question) &&
+          !investmentRecall &&
           (!investmentMemory || !builtinCapture)
         )
           reject(400, 'LOCAL_PORTFOLIO_QUERY_REQUIRED');

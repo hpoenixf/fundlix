@@ -226,3 +226,25 @@ test('the local portfolio guard admits only explicit low-sensitivity investment 
   ])
     assert.equal(explicitInvestmentMemory(question), false, question);
 });
+
+test('purchase memory questions are exact, separate from current portfolio records and mixed requests', async () => {
+  const { selfReportPurchaseQuestion, privateHoldingIntent } =
+    await import('../src/gui/portfolio-intent.mts');
+  for (const question of [
+    '我买了什么',
+    '我买了什么基金？',
+    '我之前告诉过你我买了哪只基金？',
+    '我买过哪只基金'
+  ])
+    assert.equal(selfReportPurchaseQuestion(question), true, question);
+  for (const question of [
+    '查一下我当前实际持仓',
+    '我买了什么基金并查看最新持仓',
+    '我买了什么基金，帮我删除它',
+    '我买了什么基金的金额',
+    '引用“我买了什么基金”',
+    '我个人账户买了什么基金'
+  ])
+    assert.equal(selfReportPurchaseQuestion(question), false, question);
+  assert.equal(privateHoldingIntent('查一下我当前实际持仓'), true);
+});
