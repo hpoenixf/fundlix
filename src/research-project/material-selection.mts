@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ensureSafeDirectory, publishImmutable, safeDirectory } from '../storage/files.mts';
 import { openResearchMaterials } from './materials.mts';
-import { inspectResearchProject, readProjectJson } from './project.mts';
+import { inspectResearchProject } from './project-reader.mts';
+import { readProjectJson } from './project-json.mts';
 import { composeProjectLocalSources, loadProjectSources } from './sources.mts';
 
 type Scope = { projectDir: string; signal?: AbortSignal };

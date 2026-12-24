@@ -90,6 +90,38 @@ test('runtime dependency graph only retires reviewed cycles and Agent boundary p
       'Reading a Child method or profile must not load the executor'
     );
   }
+  // Metadata and source readers must not transitively initialize task
+  // execution or ticket writers, including through lazy imports.
+  const execution = new Set([
+    'src/research-project/project.mts',
+    'src/admission/owner.mts',
+    'src/runtime/driver.mts',
+    'src/composition/runtime.mts',
+    'src/session/owner.mts',
+    'src/child/execution.mts',
+    'src/tools/host.mts'
+  ]);
+  for (const entry of [
+    'src/research-project/project-reader.mts',
+    'src/research-project/material-selection.mts',
+    'src/web/acquisition.mts',
+    'src/finance/planning/goal-risk-cli.mts',
+    'src/portfolio-ledger/private-cli.mts',
+    'src/gui-host/jaeger-receipt-owner.mts',
+    'src/gui-host/migrate-daily.mts'
+  ]) {
+    assert.ok(files.has(entry), entry);
+    const { boundary } = inspectDependencies(graph, {
+      entry,
+      includeDynamic: true,
+      denied: (name) => execution.has(name)
+    });
+    assert.deepEqual(
+      [...boundary.edges.values()].map((edge) => formatPath(boundary.witness(edge))),
+      [],
+      entry
+    );
+  }
   assert.ok(
     !graph.edges.has(
       edgeKey({

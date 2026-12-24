@@ -1,4 +1,4 @@
-import { inspectResearchProject } from '../research-project/project.mts';
+import { inspectResearchProject } from '../research-project/project-reader.mts';
 import { writeFile, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';

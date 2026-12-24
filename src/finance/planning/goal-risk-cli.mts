@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { readPrivatePortfolioJson } from '../../portfolio-ledger/statement.mts';
 import { readGrant } from '../../portfolio-ledger/workspace-query.mts';
-import { inspectResearchProject } from '../../research-project/project.mts';
+import { inspectResearchProject } from '../../research-project/project-reader.mts';
 import { goalRisk } from './goal-risk.mts';
 try {
   const [file, projectDir, projectId, ...extra] = process.argv.slice(2);

@@ -1,7 +1,7 @@
 // Read and validate a project and its existing capacity owner without importing the research task orchestrator.
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readPostgresAdmissionGroup } from '../admission/owner.mts';
+import { readPostgresAdmissionGroup } from '../admission/capacity-group.mts';
 import { sha256 } from '../artifacts/source.mts';
 import { OWNER_OPENAI_PRIMARY_PROFILE } from '../providers/openai-responses.mts';
 import { safeDirectory } from '../storage/files.mts';

@@ -1,6 +1,6 @@
 // Explicit provisioning for a new PostgreSQL project only. No legacy read or copy.
 import { safeDirectory } from '../storage/files.mts';
-import { inspectResearchProject } from '../research-project/project.mts';
+import { inspectResearchProject } from '../research-project/project-reader.mts';
 import { projectPostgres } from '../research-project/persistence.mts';
 import { acquirePostgresScheduledWorker } from '../postgres/scheduled-worker.mts';
 import type { PostgresTransaction } from '../postgres/async-transaction.mts';
