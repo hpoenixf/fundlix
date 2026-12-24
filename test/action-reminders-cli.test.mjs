@@ -18,15 +18,11 @@ const cliArgs = (store, command, args) => [
 ];
 const options = { encoding: 'utf8', timeout: 15000 };
 
-// Node can emit its own diagnostics after the application's structured error.
-// Allow only the known native warnings; unlike selecting a JSON-looking line,
-// this still fails on ambiguous records and unexpected stderr.
-const sqliteWarning =
-  /^\(node:\d+\) ExperimentalWarning: SQLite is an experimental feature and might change at any time$/;
-const proxyWarning =
-  /^\(node:\d+\) \[UNDICI-EHPA\] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time\.$/;
+// Node can emit its own diagnostics before or after the application's error.
+// Distinguish standard Node warning headers from the one JSON protocol record.
+// Do not depend on a particular runtime warning type, wording or patch version.
+const nativeWarning = (line) => /^\(node:\d+\) (?:\[[^\]\r\n]+\] )?\w*Warning: \S.*$/.test(line);
 const traceHint = '(Use `node --trace-warnings ...` to show where the warning was created)';
-const nativeWarning = (line) => sqliteWarning.test(line) || proxyWarning.test(line);
 function cliError(stderr) {
   const records = stderr
     .trimEnd()
@@ -82,7 +78,8 @@ test('CLI error records are independent of native warning order, but unexpected 
     [record],
     [record, sqlite, traceHint],
     [proxy, traceHint, record, sqlite],
-    [sqlite, record]
+    [sqlite, record],
+    [record, '(node:81) [EXAMPLE] FutureRuntimeWarning: a different diagnostic']
   ]) {
     assert.deepEqual(cliError(lines.join('\n') + '\n'), expected);
   }
@@ -90,6 +87,8 @@ test('CLI error records are independent of native warning order, but unexpected 
     [sqlite, traceHint],
     [record, record],
     [record, 'unexpected runtime error'],
+    [record, '(node:81) Error: a real error is not a warning'],
+    [record, '{malformed json}'],
     [record, traceHint],
     ['{"message":"not an error"}']
   ]) {
