@@ -519,6 +519,11 @@ test('single-password is exclusively mapped server-side to the existing account 
     mutation(app, '/api/auth/sign-in/email', body, undefined, headers);
   for (const body of [creds[0], creds[1], { password: creds[0].password, subject: 'fixture-1' }])
     assert.equal((await login(body)).status, 400);
+  // The compatibility UI never adds a second public AccountSite sign-in route.
+  const legacyRoute = await mutation(app, '/api/auth/sign-in/password', {
+    password: creds[0].password
+  });
+  assert.equal(legacyRoute.status, 404);
   assert.equal(auth.seen.length, 0);
   const wrong = await login({ password: creds[1].password });
   assert.equal(wrong.status, 401);
