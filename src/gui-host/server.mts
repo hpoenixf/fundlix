@@ -384,6 +384,7 @@ const assets = new Map([
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
   ['/markdown-citations.mjs', ['markdown-citations.mjs', 'text/javascript']],
   ['/planning-panel.mjs', ['planning-panel.mjs', 'text/javascript']],
+  ['/household-entry.mjs', ['household-entry.mjs', 'text/javascript']],
   ['/portfolio-intent.mjs', ['portfolio-intent.mjs', 'text/javascript']],
   ['/answer-sources.mjs', ['answer-sources.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],

@@ -20,6 +20,7 @@ const browserAssets = new Map(
     'schedule-management-page',
     'saved-research',
     'planning-panel',
+    'household-entry',
     'portfolio-intent',
     'public-pdf-navigation',
     'guest',

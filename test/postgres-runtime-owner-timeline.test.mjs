@@ -1944,24 +1944,22 @@ test(
     const f = await fixture(t);
     const { projectId } = (await f.read('/api/workspace')).body;
     const { publication } = await import('../fixtures/portfolio-desk/demo.mjs');
-    await writeFile(
-      join(f.root, 'review-' + projectId + '.json'),
-      JSON.stringify(publication(projectId)),
-      { mode: 0o600 }
-    );
+    const boardFile = join(f.root, 'review-' + projectId + '.json');
+    const portfolioFile = join(f.root, 'portfolio-' + projectId + '.json');
     const { digest, inspectPortfolioInput } = await import('../src/portfolio-ledger/model.mts');
     const raw = JSON.parse(await readFile('fixtures/portfolio-ledger/january.json', 'utf8'));
     const { input } = inspectPortfolioInput(raw);
-    await writeFile(
-      join(f.root, 'portfolio-' + projectId + '.json'),
-      JSON.stringify({
-        schemaVersion: 'confirmed-portfolio-read@1',
-        projectId,
-        expiresAt: Date.now() + 300000,
-        versions: [{ input, versionId: 'portfolio:' + digest(input), revision: 1 }]
-      }),
-      { mode: 0o600 }
-    );
+    const grant = () =>
+      writeFile(
+        portfolioFile,
+        JSON.stringify({
+          schemaVersion: 'confirmed-portfolio-read@1',
+          projectId,
+          expiresAt: Date.now() + 300000,
+          versions: [{ input, versionId: 'portfolio:' + digest(input), revision: 1 }]
+        }),
+        { mode: 0o600 }
+      );
     const { chromium } = await import(playwright);
     const browser = await chromium.launch({
       executablePath: process.env.GUI_PDF_CHROMIUM || '/usr/bin/chromium',
@@ -1969,6 +1967,8 @@ test(
     });
     t.after(() => browser.close());
     for (const width of [390, 1280]) {
+      await rm(boardFile, { force: true });
+      await rm(portfolioFile, { force: true });
       const ctx = await browser.newContext({
         viewport: { width, height: 760 },
         isMobile: width === 390,
@@ -2011,16 +2011,37 @@ test(
         if (!(await page.locator('#portfolio-link').isVisible()))
           await page.locator('#history-toggle').click();
         await page.locator('#portfolio-link').click();
-        await page.getByText('复盘 · 资料覆盖 3 / 4').waitFor();
+        await page.getByText('关注基金（自选）').waitFor();
       };
       await page.goto(origin + '/');
       await open();
+      await page.getByText(/当前无法读取获准持仓/).waitFor();
+      await page.getByText(/目前没有可查看的复盘报告/).waitFor();
+      if (process.env.DESK_SCREENSHOTS)
+        await page.locator('#portfolio-panel').screenshot({
+          path: join(process.env.DESK_SCREENSHOTS, 'portfolio-blank-' + width + '.png')
+        });
+      await page.locator('#portfolio-panel header button').click();
+      await grant();
+      await writeFile(boardFile, JSON.stringify(publication(projectId)), { mode: 0o600 });
+      await open();
+      await page.getByText('复盘 · 资料覆盖 3 / 4').waitFor();
       await page.getByLabel('基金代码', { exact: true }).fill('510001');
       await page.getByLabel('份额类别', { exact: true }).fill('A');
       await page.getByText('加入自选', { exact: true }).click();
       await page.getByText(/510001 A/).waitFor();
+      await page.getByRole('button', { name: '准备公开研究问题' }).click();
+      assert.match(await page.locator('#question').inputValue(), /公开基金.*510001/);
+      assert.equal(f.modelCalls(), 0);
+      await page.locator('#question').fill('');
+      await open();
+      await page.getByRole('button', { name: '查看已确认持仓' }).click();
+      await page.locator('#private-holdings').waitFor();
+      assert.match(await page.locator('#private-holdings').innerText(), /synthetic-a/);
+      await page.locator('#private-holdings header button').click();
       await page.reload();
       await open();
+      await page.getByText('复盘 · 资料覆盖 3 / 4').waitFor();
       await page.locator('#portfolio-panel summary').first().click();
       await page.getByText(/hard-v1/).waitFor();
       if (process.env.DESK_SCREENSHOTS)
@@ -2225,7 +2246,10 @@ test(
         const h = await req.allHeaders(),
           headers = { Cookie: h.cookie };
         if (h[scopeHeader]) headers[scopeHeader] = h[scopeHeader];
-        if (req.method() === 'POST' && url.pathname !== '/api/owner/household')
+        if (
+          req.method() === 'POST' &&
+          !['/api/owner/household', '/api/owner/portfolio/query'].includes(url.pathname)
+        )
           failures.push(url.pathname);
         const res = await f.request(url.pathname + url.search, {
           method: req.method(),
@@ -2240,20 +2264,89 @@ test(
         await link.waitFor({ state: 'attached' });
         if (!(await link.isVisible())) await page.locator('#history-toggle').click();
         await link.click();
-        await page.getByLabel('账本快照 JSON').waitFor();
+        await page.getByText(/已确认版本 ·/).waitFor();
       };
       await page.goto(origin + '/');
       await open();
-      await page.getByLabel('账本快照 JSON').fill(JSON.stringify(sample(width === 1280)));
-      await page.getByText('预检并保存草稿', { exact: true }).click();
+      if (width === 390) {
+        await page.getByRole('form', { name: '记录月度收支' }).waitFor();
+        assert.equal(await page.getByLabel('账本快照 JSON').isVisible(), false);
+        if (process.env.DESK_SCREENSHOTS)
+          await page
+            .locator('#household-panel')
+            .screenshot({ path: join(process.env.DESK_SCREENSHOTS, 'household-form-390.png') });
+        await page.locator('[name=month]').fill('2026-03');
+        await page.locator('[name=income]').fill('12000');
+        await page.locator('[name=expense]').fill('7000');
+        await page.locator('[name=interest]').fill('500');
+        await page.locator('[name=principal]').fill('1000');
+        await page.locator('[name=cash]').fill('0');
+        await page.getByText('保存草稿并核对', { exact: true }).click();
+      } else {
+        await page.getByText('高级：导入或编辑完整快照（JSON）', { exact: true }).click();
+        await page.getByLabel('账本快照 JSON').fill(JSON.stringify(sample(true)));
+        await page.getByText('预检并保存草稿', { exact: true }).click();
+      }
       await page.getByText('草稿已保存').waitFor();
       await page.reload();
       await open();
       await page.getByText('继续复核 2026-03-31').click();
+      if (width === 390) {
+        await page.getByText(/收入 12,000.00 元/).waitFor();
+        await page.getByText(/偿还本金 1,000.00 元/).waitFor();
+        if (process.env.DESK_SCREENSHOTS)
+          await page
+            .locator('#household-panel')
+            .screenshot({ path: join(process.env.DESK_SCREENSHOTS, 'household-review-390.png') });
+      }
       await page.getByText('确认入账', { exact: true }).click();
       await page.getByText('已确认版本 · ' + (width === 390 ? 1 : 2)).waitFor();
       await page.getByText('查看收支', { exact: true }).click();
-      await page.locator('#household-panel pre').filter({ hasText: 'knownSavingCents' }).waitFor();
+      await page
+        .locator('#household-panel .wealth-result')
+        .getByText(/已知储蓄/)
+        .waitFor();
+      assert.match(await page.locator('#household-panel pre').textContent(), /knownSavingCents/);
+      if (width === 390) {
+        await page
+          .locator('#household-panel .wealth-result')
+          .getByText(/已知储蓄 4,500.00 元/)
+          .waitFor();
+        await page
+          .locator('#household-panel .wealth-result')
+          .getByText(/已知还本后结余 3,500.00 元/)
+          .waitFor();
+        const { digest, inspectPortfolioInput } = await import('../src/portfolio-ledger/model.mts');
+        const raw = JSON.parse(await readFile('fixtures/portfolio-ledger/january.json', 'utf8'));
+        raw.asOf = '2026-01-31';
+        for (const account of raw.accounts)
+          for (const row of account.positions) row.navDate = raw.asOf;
+        const { input } = inspectPortfolioInput(raw);
+        await writeFile(
+          join(f.root, 'portfolio-' + projectId + '.json'),
+          JSON.stringify({
+            schemaVersion: 'confirmed-portfolio-read@1',
+            projectId,
+            expiresAt: Date.now() + 300000,
+            versions: [{ input, versionId: 'portfolio:' + digest(input), revision: 1 }]
+          }),
+          { mode: 0o600 }
+        );
+        await page.getByRole('button', { name: '选择已确认持仓' }).click();
+        await page.getByText(/已选 2026-01-31 持仓/).waitFor();
+        await page.getByText('查看总览', { exact: true }).click();
+        await page.getByText(/证券市值 2,200.00 元.*净资产 待核对/).waitFor();
+        await page.getByText(/已记录现金 0.00 元.*已记录负债 待核对/).waitFor();
+        if (process.env.DESK_SCREENSHOTS)
+          await page
+            .locator('#household-panel')
+            .screenshot({ path: join(process.env.DESK_SCREENSHOTS, 'household-holdings-390.png') });
+        await page.getByText('查看收支', { exact: true }).click();
+        await page
+          .locator('#household-panel .wealth-result')
+          .getByText(/已知储蓄 4,500.00 元/)
+          .waitFor();
+      }
       if (process.env.DESK_SCREENSHOTS)
         await page.screenshot({
           path: join(process.env.DESK_SCREENSHOTS, 'household-' + width + '.png')
