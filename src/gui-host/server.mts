@@ -2104,13 +2104,14 @@ async function openWorkspace(
           req.method === 'GET'
             ? undefined
             : new Uint8Array(await readBody(req, OWNER_MEMORY_JSON_LIMIT));
-        const result = await handleMemory(
-          new Request(new URL(target, origin), {
-            method: req.method,
-            headers: requestHeaders,
-            body
-          })
-        );
+        const memoryRequest = new Request(new URL(target, origin), {
+          method: req.method,
+          headers: requestHeaders,
+          body
+        });
+        const result = builtinMemory
+          ? await builtinMemory.handle(memoryRequest, accountOwnerSession?.(req))
+          : await handleMemory(memoryRequest);
         if (!result) reject(404, 'NOT_FOUND');
         const privacy = { 'cache-control': 'private, no-store', vary: 'Cookie' };
         if (result.status === 204) {
