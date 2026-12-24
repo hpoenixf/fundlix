@@ -3,7 +3,12 @@ import { readProjectJson } from './project-json.mts';
 import { frozenTaskQuestion, reportDeliveryFor } from './frozen-question.mts';
 import { freezeOwnerClock, needsOwnerDate } from './owner-evidence.mts';
 import { canonical, fail, hex, integer, keys, object } from './record-shape.mts';
-import { isOpenAITextOnly, supportsOwnerFreeform, validateResearchConfig } from './config.mts';
+import {
+  isOpenAITextOnly,
+  supportsOwnerFreeform,
+  ownerWebCapabilities,
+  validateResearchConfig
+} from './config.mts';
 export { isOpenAITextOnly, supportsOwnerFreeform, validateResearchConfig };
 export { readProjectJson };
 import {
@@ -1110,7 +1115,7 @@ function validateOwnerWebExcerpts({
   if (
     ownerEvidenceReadRevision !== undefined &&
     (ownerEvidenceReadRevision !== ORIGINAL_READ_OUTCOME ||
-      config.ownerConnectivity?.evidenceReadOutcomes !== true ||
+      !ownerWebCapabilities(config).evidenceReadOutcomes ||
       !ownerWebExcerptRevision)
   )
     fail('PROJECT_WEB_EVIDENCE_REVISION');
@@ -1157,7 +1162,7 @@ function validateOwnerWebExcerpts({
       !ownerWebExcerptRevision ||
       sourceManifestSha256 !== null ||
       schedule !== undefined ||
-      config.ownerConnectivity?.linkedPdf !== true)
+      !ownerWebCapabilities(config).linkedPdf)
   )
     fail('PROJECT_LINKED_PDF_REVISION');
 }
@@ -2221,7 +2226,12 @@ async function assemble(
     let pdfCellResolver;
     if (connectivity) {
       const web = openOwnerWeb({
-        profile: connectivity,
+        profile: {
+          ...connectivity,
+          ...(definition.ownerLinkedPdfRevision && ownerWebCapabilities(config).linkedPdf
+            ? { linkedPdf: true }
+            : {})
+        },
         linkedPdfRevision: definition.ownerLinkedPdfRevision,
         projectDir,
         projectId: definition.projectId,
@@ -2783,7 +2793,7 @@ export async function submitResearchTask({
       : undefined;
   const ownerEvidenceReadRevision = prior
     ? prior.ownerEvidenceReadRevision
-    : ownerWebExcerptRevision && config.ownerConnectivity?.evidenceReadOutcomes === true
+    : ownerWebExcerptRevision && ownerWebCapabilities(config).evidenceReadOutcomes
       ? ORIGINAL_READ_OUTCOME
       : undefined;
   validateOwnerWebExcerpts({

@@ -411,3 +411,39 @@ test('public read scope and provider, data and cost approvals remain explicit at
     'PROJECT_LIVE_APPROVAL_REQUIRED'
   );
 });
+
+test('native owner public web consent includes linked PDF and original evidence without altering the pinned configuration', async () => {
+  const { ownerWebCapabilities } = await import('../src/research-project/config.mts');
+  const { OWNER_OPENAI_PRIMARY_PROFILE } = await import('../src/providers/openai-responses.mts');
+  const native = {
+    openAIResponsesProfile: OWNER_OPENAI_PRIMARY_PROFILE,
+    ownerConnectivity: { web: true }
+  };
+  const original = structuredClone(native);
+  assert.deepEqual(ownerWebCapabilities(native), {
+    web: true,
+    linkedPdf: true,
+    evidenceReadOutcomes: true
+  });
+  assert.deepEqual(native, original);
+  assert.deepEqual(ownerWebCapabilities({ openAIResponsesProfile: OWNER_OPENAI_PRIMARY_PROFILE }), {
+    web: false,
+    linkedPdf: false,
+    evidenceReadOutcomes: false
+  });
+  assert.deepEqual(ownerWebCapabilities({ ownerConnectivity: { web: true } }), {
+    web: true,
+    linkedPdf: false,
+    evidenceReadOutcomes: false
+  });
+  assert.deepEqual(
+    ownerWebCapabilities({
+      ownerConnectivity: { web: true, linkedPdf: true, evidenceReadOutcomes: true }
+    }),
+    {
+      web: true,
+      linkedPdf: true,
+      evidenceReadOutcomes: true
+    }
+  );
+});

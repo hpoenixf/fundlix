@@ -1,3 +1,4 @@
+import { ownerWebCapabilities } from '../research-project/config.mts';
 type Fields = Record<string, unknown>;
 type OwnerCall = { id: string; name: string; arguments: unknown };
 type OwnerMessage = {
@@ -27,7 +28,10 @@ type Definition = {
   runId: string;
   projectId: string;
   sourceManifestSha256?: string | null;
-  config?: { ownerConnectivity?: { web?: boolean; linkedPdf?: boolean } };
+  config?: {
+    openAIResponsesProfile?: string;
+    ownerConnectivity?: { web?: boolean; linkedPdf?: boolean };
+  };
   ownerLinkedPdfRevision?: string;
   ownerWebExcerptRevision?: string;
   ownerEvidenceReadRevision?: string;
@@ -241,7 +245,7 @@ export async function readOwnerWebSources({ projectDir, definition, run, publica
       OWNER_LINKED_PDF_CELLS,
       OWNER_LINKED_PDF_INDEXED_CELLS
     ].includes(definition.ownerLinkedPdfRevision ?? '') &&
-    definition.config.ownerConnectivity.linkedPdf === true;
+    ownerWebCapabilities(definition.config).linkedPdf;
   const withCells =
     linkedPdf &&
     [OWNER_LINKED_PDF_CELLS, OWNER_LINKED_PDF_INDEXED_CELLS].includes(

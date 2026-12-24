@@ -60,6 +60,24 @@ export function supportsOwnerFreeform(config: ConfigInput) {
   );
 }
 
+// The managed native Owner's existing public-web authorization covers the
+// bounded linked-document reader and original-evidence outcomes. These are
+// local protocol defaults, not new external provider grants. Do not normalize
+// the persisted configuration: its exact bytes and revision bind permissions.
+export function ownerWebCapabilities(config: {
+  openAIResponsesProfile?: string;
+  ownerConnectivity?: { web?: boolean; linkedPdf?: boolean; evidenceReadOutcomes?: boolean };
+}) {
+  const web = config.ownerConnectivity?.web === true;
+  const managed = config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE;
+  return {
+    web,
+    linkedPdf: web && (managed || config.ownerConnectivity?.linkedPdf === true),
+    evidenceReadOutcomes:
+      web && (managed || config.ownerConnectivity?.evidenceReadOutcomes === true)
+  };
+}
+
 export function validateResearchConfig(input: ConfigInput): ProjectConfig {
   keys(input, [
     'schemaVersion',
