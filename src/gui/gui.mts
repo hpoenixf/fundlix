@@ -22,6 +22,8 @@ import {
 import { clarificationPanel } from './clarification.mts';
 import { answerFeedback, disposeAnswerFeedback } from './answer-feedback.mts';
 import { answerControl, answerIcon } from './answer-controls.mts';
+import { createWorkspaceActionCard } from './workspace-action-card.mts';
+import { memoryActionCard, type MemoryActionCard } from './workspace-card.mts';
 import { requestUsage } from './request-usage.mts';
 import { downloadAnswerImage } from './answer-image.mts';
 import { createFinancialChartView } from './financial-chart-view.mts';
@@ -73,7 +75,15 @@ type Workspace = {
   };
 };
 type Conversation = { id: string; messages: Turn[]; title?: string; older?: string | null };
-type MemoryReceipt = { status: string; body?: string; callId?: string };
+type MemoryReceipt = {
+  decision?: string;
+  status: string;
+  body?: string;
+  callId?: string;
+  id?: string;
+  version?: number;
+  actionCard?: unknown;
+};
 type Chart = { series?: { receiptId?: string }[] };
 type ChartBatch = { container: HTMLElement; finished: () => boolean; next: () => void };
 type Turn = {
@@ -107,6 +117,7 @@ type Turn = {
     sources?: Evidence[];
   };
   memoryCapture?: MemoryReceipt;
+  actionCards?: unknown[];
   chartViews?: Chart[];
 };
 type Evidence = { pdfPage?: number; text: string; sha256?: string };
@@ -2571,11 +2582,170 @@ function showAnswerCharts(response: HTMLElement, views: Chart[], blocks: HTMLEle
 // The identity includes the workspace, selection and original Run/request.
 const clarificationPanelKeys = new WeakMap<HTMLElement, string>();
 const feedbackPanelKeys = new WeakMap<HTMLElement, string>();
+type PendingMemoryCard = { key: string; actionId: string; body: string };
+const pendingMemoryPanels = new WeakMap<HTMLElement, PendingMemoryCard>();
+function memoryReceiptView(card: MemoryActionCard) {
+  switch (card.status) {
+    case 'succeeded':
+      return { status: 'saved', title: '已保存记忆', body: card.body };
+    case 'awaiting-confirmation':
+      return { status: 'confirmation-required', title: '建议记住', body: card.body };
+    case 'failed':
+      return {
+        status: card.disposition,
+        title: {
+          deleted: '这条记忆已删除',
+          disabled: '这条记忆已停用',
+          changed: '这条记忆已在管理页修改'
+        }[card.disposition]
+      };
+    case 'unknown':
+      return { status: 'not-saved', title: '未确认保存记忆' };
+  }
+}
+function renderMemoryAction(m: Turn, previous?: ReadonlyMap<string, HTMLElement>) {
+  if (!ownerMode()) return;
+  const capture = memoryActionCard(m.memoryCapture, m.actionCards);
+  const conversation = state.conversation,
+    selection = state.selection,
+    scope = state.workspace?.usageScope;
+  const key = JSON.stringify([
+    state.workspace?.projectId,
+    scope,
+    conversation,
+    selection,
+    m.id,
+    m.runId
+  ]);
+  const earlier = previous?.get(key);
+  const pending = earlier && pendingMemoryPanels.get(earlier);
+  // While an original save is unresolved, a delayed read showing the original
+  // suggestion (or missing receipt) cannot offer another POST.
+  if (
+    earlier &&
+    pending &&
+    (!capture ||
+      capture.status === 'unknown' ||
+      (capture.status === 'awaiting-confirmation' &&
+        capture.actionId === pending.actionId &&
+        capture.body === pending.body))
+  )
+    return earlier;
+  if (!capture) return;
+  const view = memoryReceiptView(capture);
+  const { panel, controls, setState } = createWorkspaceActionCard(document, capture, {
+    label: '对话记忆',
+    title: view.title,
+    body: view.body
+  });
+  panel.classList.add('workspace-memory-receipt');
+  panel.dataset.status = view.status;
+  if (capture.status !== 'awaiting-confirmation' || !conversation || !m.runId) return panel;
+  const actionId = capture.actionId,
+    runId = m.runId;
+  const current = () => {
+    if (
+      !panel.isConnected ||
+      state.selection !== selection ||
+      state.conversation !== conversation ||
+      state.workspace?.usageScope !== scope
+    )
+      return;
+    return state.detail?.messages.find((turn) => turn.id === m.id && turn.runId === runId);
+  };
+  const readback = () => {
+    setState('unknown', '未确认保存记忆');
+    panel.dataset.status = 'not-saved';
+    const button = make('button', '核对原记忆状态', 'secondary');
+    button.type = 'button';
+    const note = make('small', '只核对原记忆，不会再次保存。');
+    note.setAttribute('role', 'status');
+    const focused = controls.contains(document.activeElement);
+    controls.replaceChildren(note, button);
+    if (focused) button.focus({ preventScroll: true });
+    button.addEventListener('click', async () => {
+      if (button.disabled || !current()) return;
+      button.disabled = true;
+      try {
+        const result = await refresh({
+          scope,
+          messageId: m.id,
+          runId,
+          unknownMemory: { actionId, body: capture.body }
+        });
+        if (current() && result === 'still-waiting')
+          note.textContent = '尚未读回保存结果。只核对，不会再次保存。';
+      } catch {
+        if (current()) note.textContent = '暂时无法核对原记忆，请稍后查看。';
+      } finally {
+        button.disabled = false;
+      }
+    });
+  };
+  const confirm = make('button', '保存这条记忆', 'secondary');
+  confirm.type = 'button';
+  confirm.addEventListener('click', async () => {
+    const original = current();
+    if (confirm.disabled || !original) return;
+    const active = memoryActionCard(original.memoryCapture, original.actionCards);
+    if (
+      active?.status !== 'awaiting-confirmation' ||
+      active.actionId !== actionId ||
+      active.body !== capture.body
+    )
+      return;
+    confirm.disabled = true;
+    pendingMemoryPanels.set(panel, { key, actionId, body: capture.body });
+    try {
+      const receipt = await api<MemoryReceipt>(
+        '/api/conversations/' +
+          encodeURIComponent(conversation) +
+          '/messages/' +
+          encodeURIComponent(m.id) +
+          '/confirm-memory',
+        { callId: actionId },
+        undefined,
+        scope
+      );
+      const item = current();
+      if (!item) return;
+      const { actionCard, ...legacy } = receipt;
+      const cards = actionCard === undefined ? undefined : [actionCard];
+      const observed = memoryActionCard(legacy, cards);
+      if (
+        !observed ||
+        observed.status === 'unknown' ||
+        observed.status === 'awaiting-confirmation' ||
+        (observed.status === 'succeeded' && observed.body !== capture.body)
+      ) {
+        readback();
+        return;
+      }
+      item.memoryCapture = legacy;
+      item.actionCards = [
+        ...(item.actionCards ?? []).filter(
+          (entry) => (entry as { type?: string } | null)?.type !== 'memory-update'
+        ),
+        observed
+      ];
+      // A full read started before this verified write response must not
+      // restore its older suggestion into the same turn.
+      state.pinnedTurnReads.set(item, ++state.refreshSequence);
+      pendingMemoryPanels.delete(panel);
+      render();
+    } catch {
+      if (current()) readback();
+    }
+  });
+  controls.append(confirm);
+  return panel;
+}
 function renderTurn(
   m: Turn,
   settleCharts = false,
   previousClarifications?: ReadonlyMap<string, HTMLElement>,
-  previousFeedback?: ReadonlyMap<string, HTMLElement>
+  previousFeedback?: ReadonlyMap<string, HTMLElement>,
+  previousMemory?: ReadonlyMap<string, HTMLElement>
 ) {
   const article = make('article', undefined, 'turn');
   article.dataset.turnId = m.id;
@@ -2710,60 +2880,8 @@ function renderTurn(
   )
     detailControls.append(answerSources.details(m.id, inline));
   const finishCharts = showAnswerCharts(response, m.chartViews ?? [], imageBlocks);
-  const capture = m.memoryCapture;
-  if (capture && ownerMode()) {
-    const card = make('section', undefined, 'workspace-memory-receipt');
-    card.setAttribute('aria-label', '对话记忆');
-    const labels: Record<string, string> = {
-      saved: '已保存记忆',
-      'confirmation-required': '建议记住',
-      disabled: '这条记忆已停用',
-      deleted: '这条记忆已删除',
-      changed: '这条记忆已在管理页修改',
-      'not-saved': '未确认保存记忆'
-    };
-    if (labels[capture.status]) {
-      card.dataset.status = capture.status;
-      const heading = make('div', undefined, 'memory-receipt-heading');
-      heading.append(
-        answerIcon(document, capture.status === 'saved' ? 'success' : 'info'),
-        make('strong', labels[capture.status])
-      );
-      card.append(heading);
-      if (typeof capture.body === 'string') card.append(make('p', capture.body));
-      if (capture.status === 'confirmation-required') {
-        const confirm = make('button', '保存这条记忆', 'secondary');
-        confirm.type = 'button';
-        const conversation = state.conversation!;
-        confirm.addEventListener('click', async () => {
-          if (confirm.disabled || state.conversation !== conversation) return;
-          confirm.disabled = true;
-          try {
-            const receipt = await api<MemoryReceipt>(
-              '/api/conversations/' +
-                encodeURIComponent(conversation) +
-                '/messages/' +
-                encodeURIComponent(m.id) +
-                '/confirm-memory',
-              { callId: capture.callId }
-            );
-            if (state.conversation !== conversation) return;
-            const current = state.detail?.messages.find((row) => row.id === m.id);
-            if (current && receipt.status !== 'confirmation-required') {
-              current.memoryCapture = receipt;
-              render();
-            } else message('暂时没有读回记忆回执，请稍后查看。');
-          } catch {
-            if (state.conversation === conversation) message('未确认保存，请稍后重试。');
-          } finally {
-            confirm.disabled = false;
-          }
-        });
-        card.append(confirm);
-      }
-      response.append(card);
-    }
-  }
+  const memory = renderMemoryAction(m, previousMemory);
+  if (memory) response.append(memory);
   const scope = state.workspace?.usageScope;
   const actions = make('div', undefined, 'turn-actions');
   if (scope && m.runId && state.conversation) {
@@ -3056,6 +3174,7 @@ function render() {
   const atEnd = t.childElementCount > 0 && pane.scrollHeight - pane.clientHeight - savedTop <= 96;
   const previousClarifications = new Map<string, HTMLElement>();
   const previousFeedback = new Map<string, HTMLElement>();
+  const previousMemory = new Map<string, HTMLElement>();
   const focused = document.activeElement as HTMLElement | null;
   let restorePanelFocus = false;
   for (const panel of t.querySelectorAll<HTMLElement>('[data-clarification-panel]')) {
@@ -3070,10 +3189,16 @@ function render() {
     previousFeedback.set(key, panel);
     if (focused && panel.contains(focused)) restorePanelFocus = true;
   }
+  for (const panel of t.querySelectorAll<HTMLElement>('.workspace-memory-receipt')) {
+    const pending = pendingMemoryPanels.get(panel);
+    if (!pending) continue;
+    previousMemory.set(pending.key, panel);
+    if (focused && panel.contains(focused)) restorePanelFocus = true;
+  }
   t.replaceChildren();
   chartQueue = [];
   for (const item of state.detail?.messages ?? [])
-    t.append(renderTurn(item, false, previousClarifications, previousFeedback));
+    t.append(renderTurn(item, false, previousClarifications, previousFeedback, previousMemory));
   for (const panel of previousFeedback.values())
     if (!panel.isConnected) disposeAnswerFeedback(panel);
   byId('intro').hidden = Boolean(
@@ -3193,13 +3318,14 @@ async function retryPausedPoll() {
   }
 }
 async function refresh(original?: {
-  scope: string;
+  scope?: string;
   messageId: string;
   runId: string;
   unknownClarification?: Pick<
     NonNullable<Turn['clarification']>,
     'questionId' | 'questionHash' | 'responseId'
   >;
+  unknownMemory?: { actionId: string; body: string };
 }) {
   const scope = original?.scope;
   const selected = state.conversation,
@@ -3212,7 +3338,7 @@ async function refresh(original?: {
   const stale = () => {
     const left =
       state.selection !== selection ||
-      (scope !== undefined && state.workspace?.usageScope !== scope);
+      (original !== undefined && state.workspace?.usageScope !== scope);
     if (original && left) throw Error('GUI_ORIGINAL_RUN_CHANGED');
     return left || (!original && seq < state.appliedRefresh);
   };
@@ -3265,6 +3391,20 @@ async function refresh(original?: {
       // receipt yet, do not rerender away the owner's submitted text.
       if (clarification.state === 'waiting' && clarification.answer === undefined)
         return 'still-waiting' as const;
+    }
+    if (original.unknownMemory) {
+      const observed = memoryActionCard(item.memoryCapture, item.actionCards);
+      if (!observed || observed.status === 'unknown') return 'still-waiting' as const;
+      if (observed.status === 'awaiting-confirmation') {
+        if (
+          observed.actionId !== original.unknownMemory.actionId ||
+          observed.body !== original.unknownMemory.body
+        )
+          throw Error('GUI_ORIGINAL_RUN_CHANGED');
+        return 'still-waiting' as const;
+      }
+      if (observed.status === 'succeeded' && observed.body !== original.unknownMemory.body)
+        throw Error('GUI_ORIGINAL_RUN_CHANGED');
     }
     state.pinnedTurnReads.set(item, seq);
     current.messages = current.messages.map((turn) => (turn.id === item.id ? item : turn));

@@ -791,11 +791,20 @@ test(
       working: false,
       question: '先前合成问题 ' + n,
       output: { answer: '先前合成回答 ' + n },
-      memoryCapture: {
-        status: saved.has(n) ? 'saved' : 'confirmation-required',
-        body: '合成偏好 ' + n,
-        callId: 'memory-call-' + n
-      }
+      memoryCapture: saved.has(n)
+        ? {
+            decision: 'suggested',
+            status: 'saved',
+            body: '合成偏好 ' + n,
+            id: '01234567-89ab-cdef-0123-456789abcdef',
+            version: n
+          }
+        : {
+            decision: 'suggested',
+            status: 'confirmation-required',
+            body: '合成偏好 ' + n,
+            callId: 'memory-call-' + n
+          }
     });
     for (const width of [1280, 390]) {
       const page = await browser.newPage();
@@ -835,6 +844,7 @@ test(
             messages: [
               memoryTurn(1, saved),
               memoryTurn(2, saved),
+              memoryTurn(3, saved),
               {
                 id: 'clarification',
                 runId: 'original-run',
@@ -853,9 +863,11 @@ test(
           writes.push([path, JSON.parse(request.postData() ?? '{}')]);
           const memory = /\/messages\/memory-(\d)\/confirm-memory$/.exec(path);
           if (memory) {
-            await new Promise((resolve) => releases.set(Number(memory[1]), resolve));
-            saved.add(Number(memory[1]));
-            return send({ status: 'saved', body: '合成偏好 ' + memory[1] });
+            const n = Number(memory[1]);
+            if (n === 3) return send({ error: 'FIXTURE_MEMORY_RESPONSE_LOST' }, 503);
+            await new Promise((resolve) => releases.set(n, resolve));
+            saved.add(n);
+            return send(memoryTurn(n, saved).memoryCapture);
           }
           if (path === conversationPath + '/messages/clarification/clarification') {
             clarificationScopes.push(request.headers()['x-owner-timeline-workspace']);
@@ -900,6 +912,22 @@ test(
         })),
         { text: '合成补充', focused: true, start: 1, end: 3 }
       );
+      const unknown = '[data-turn-id="memory-3"] .workspace-action-card';
+      await page.click(unknown + ' button');
+      await page.waitForFunction(
+        (selector) =>
+          document.querySelector(selector)?.dataset.actionStatus === 'unknown' &&
+          document.querySelector(selector + ' button')?.textContent === '核对原记忆状态',
+        {},
+        unknown
+      );
+      await page.click(unknown + ' button');
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector)?.textContent.includes('尚未读回保存结果'),
+        {},
+        unknown
+      );
+      assert.equal(await page.$eval(unknown + ' button', (el) => el.textContent), '核对原记忆状态');
       await page.click('[data-turn-id="memory-2"] .workspace-memory-receipt button');
       await page.click(action);
       await page.waitForFunction(
@@ -921,6 +949,11 @@ test(
         { text: '合成补充', readOnly: true }
       );
       assert.equal(await page.$eval(action, (node) => node.textContent), '核对原任务状态');
+      assert.equal(
+        await page.$eval(unknown + ' button', (el) => el.textContent),
+        '核对原记忆状态',
+        'unrelated memory receipt must not restore a previous write button'
+      );
       committed = true;
       await page.click(action);
       await page.waitForFunction(
@@ -930,8 +963,19 @@ test(
         {},
         panel
       );
+      assert.equal(await page.$eval(unknown + ' button', (el) => el.textContent), '核对原记忆状态');
+      saved.add(3);
+      await page.click(unknown + ' button');
+      await page.waitForFunction(
+        (selector) =>
+          document.querySelector(selector)?.dataset.actionStatus === 'succeeded' &&
+          !document.querySelector(selector + ' button'),
+        {},
+        unknown
+      );
       assert.deepEqual(writes, [
         [conversationPath + '/messages/memory-1/confirm-memory', { callId: 'memory-call-1' }],
+        [conversationPath + '/messages/memory-3/confirm-memory', { callId: 'memory-call-3' }],
         [conversationPath + '/messages/memory-2/confirm-memory', { callId: 'memory-call-2' }],
         [
           conversationPath + '/messages/clarification/clarification',
@@ -945,7 +989,7 @@ test(
         ]
       ]);
       assert.deepEqual(clarificationScopes, [scope]);
-      assert.deepEqual(scopedReads, [scope]);
+      assert.deepEqual(scopedReads, [scope, scope, scope]);
       assert.deepEqual(faults, []);
       await page.close();
     }
@@ -1358,7 +1402,13 @@ async function answerToolbarFixture(page, app) {
         older: null,
         messages: [
           turn('ordinary', ordinary, {
-            memoryCapture: { status: 'saved', body: '合成偏好：先看结论。' }
+            memoryCapture: {
+              decision: 'explicit',
+              status: 'saved',
+              body: '合成偏好：先看结论。',
+              id: '01234567-89ab-cdef-0123-456789abcdef',
+              version: 1
+            }
           }),
           turn('research', research.replace('HEADLESS_CITATION', ref), {
             deepProgress: { phase: 'delivered', originalsRead: 1 },

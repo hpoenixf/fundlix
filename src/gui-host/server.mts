@@ -46,6 +46,7 @@ import {
   confirmSuggestedConversationMemory
 } from '../owner-memory/conversation-capture.mjs';
 import { ownerToolCatalog } from './tool-catalog.mts';
+import { projectMemoryActionCard } from '../actions/workspace-card.mts';
 import { isResearchSkillChoice } from '../finance/financial-analysis-methods.mts';
 import {
   INPUT_CHART_SKILL,
@@ -391,6 +392,8 @@ const assets = new Map([
   ['/clarification.mjs', ['clarification.mjs', 'text/javascript']],
   ['/answer-feedback.mjs', ['answer-feedback.mjs', 'text/javascript']],
   ['/answer-controls.mjs', ['answer-controls.mjs', 'text/javascript']],
+  ['/workspace-action-card.mjs', ['workspace-action-card.mjs', 'text/javascript']],
+  ['/workspace-card.mjs', ['workspace-card.mjs', 'text/javascript']],
   ['/request-usage.mjs', ['request-usage.mjs', 'text/javascript']],
   ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']],
   ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']],
@@ -1181,8 +1184,10 @@ async function openWorkspace(
           else canAnswer = question?.view.state === 'waiting';
         }
       }
+      const memoryAction = projectMemoryActionCard(memoryCapture);
       messages.push({
         ...(memoryCapture ? { memoryCapture } : {}),
+        ...(memoryAction ? { actionCards: [memoryAction] } : {}),
         id: m.messageId,
         runId: m.runId,
         ...(source
@@ -2663,7 +2668,8 @@ async function openWorkspace(
           input.callId
         );
         if (!result) reject(404, 'NOT_FOUND');
-        return send(200, result, undefined, {
+        const actionCard = projectMemoryActionCard(result);
+        return send(200, { ...result, ...(actionCard ? { actionCard } : {}) }, undefined, {
           'cache-control': 'private, no-store',
           vary: 'Cookie'
         });

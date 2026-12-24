@@ -12,6 +12,8 @@ import * as imageType from '../src/gui/answer-image.mts';
 import * as markdown from '../dist/browser/markdown.mjs';
 import * as markdownType from '../src/gui/markdown.mts';
 import { markdownCitationRefs as neutralRefs } from '../src/markdown/markdown-citations.mts';
+import { projectMemoryActionCard, memoryActionCard } from '../src/actions/workspace-card.mts';
+import * as browserCard from '../dist/browser/workspace-card.mjs';
 import {
   assertBrowserAssetCurrent,
   browserOnlyTypeSources,
@@ -45,7 +47,8 @@ test('only browser-only authors are excluded; compiled output matches every name
     'public-pdf-navigation.mts',
     'request-usage.mts',
     'saved-research.mts',
-    'schedule-management-page.mts'
+    'schedule-management-page.mts',
+    'workspace-action-card.mts'
   ]);
   for (const name of [
     'answer-controls',
@@ -68,7 +71,8 @@ test('only browser-only authors are excluded; compiled output matches every name
     'schedule-management-page',
     'planning-panel',
     'portfolio-intent',
-    'public-pdf-navigation'
+    'public-pdf-navigation',
+    'workspace-action-card'
   ]) {
     const source = await readFile(
       guiFile(name === 'login' ? '../account-ui/login.mts' : name + '.mts'),
@@ -140,12 +144,62 @@ test('Workspace serves exact built GUI and financial chart bytes over their norm
     'answer-sources.mjs',
     'financial-chart-view.mjs',
     'markdown-citations.mjs',
+    'workspace-card.mjs',
+    'workspace-action-card.mjs',
     'vendor/marked-16.4.2.mjs'
   ]) {
     const response = await fetch(workspace.origin + '/' + file);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), /javascript/);
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readBrowserAsset(file));
+  }
+});
+
+test('versioned memory presentation is the same server and browser projection; no invented success', () => {
+  const id = '01234567-89ab-cdef-0123-456789abcdef';
+  const receipt = { decision: 'explicit', status: 'saved', id, version: 2, body: '合成偏好' };
+  const saved = projectMemoryActionCard(receipt);
+  assert.deepEqual(saved, {
+    schemaVersion: 'workspace-action-card@1',
+    type: 'memory-update',
+    status: 'succeeded',
+    object: { type: 'owner-memory', id },
+    decision: 'explicit',
+    body: receipt.body,
+    receipt: { id, version: 2 }
+  });
+  assert.deepEqual(browserCard.projectMemoryActionCard(receipt), saved);
+  assert.deepEqual(memoryActionCard(receipt, [saved]), saved);
+  assert.deepEqual(memoryActionCard(receipt), saved, 'legacy host is supported');
+  assert.equal(
+    memoryActionCard(receipt, [{ ...saved, receipt: { id, version: 3 } }]).status,
+    'unknown'
+  );
+  assert.equal(
+    memoryActionCard(receipt, [{ ...saved, schemaVersion: 'workspace-action-card@2' }]).status,
+    'unknown'
+  );
+  assert.equal(projectMemoryActionCard({ ...receipt, id: undefined }).status, 'unknown');
+  assert.equal(projectMemoryActionCard({ ...receipt, version: 0 }).status, 'unknown');
+  assert.equal(
+    projectMemoryActionCard({ decision: 'explicit', status: 'not-saved' }).status,
+    'unknown'
+  );
+  assert.equal(projectMemoryActionCard({ status: 'saved', body: receipt.body }), undefined);
+  const suggestion = {
+    decision: 'suggested',
+    status: 'confirmation-required',
+    body: '合成建议',
+    callId: 'original-call'
+  };
+  assert.equal(projectMemoryActionCard(suggestion).status, 'awaiting-confirmation');
+  assert.equal(projectMemoryActionCard(suggestion).actionId, 'original-call');
+  assert.equal(projectMemoryActionCard({ ...suggestion, callId: '' }).status, 'unknown');
+  for (const disposition of ['deleted', 'disabled', 'changed']) {
+    const card = projectMemoryActionCard({ decision: 'explicit', status: disposition });
+    assert.equal(card.status, 'failed');
+    assert.equal(card.disposition, disposition);
+    assert.ok(!Object.hasOwn(card, 'receipt'));
   }
 });
 
