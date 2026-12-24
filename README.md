@@ -10,12 +10,12 @@
 
 If you paused saving for three months, would your cash cover living costs? **[Calculate your own cash buffer](https://hpoenixf.com/fundlix/try/#household-trial)**. No installation, account or model key. Your numbers stay in the browser; this is a calculation, not a hosted Agent session.
 
-[Inspect a fund comparison](https://hpoenixf.com/fundlix/try/#fund-vs-benchmark) · [Self-host the Workspace](#try-workspace) · [Product guide](https://hpoenixf.com/fundlix/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest)
+[Inspect a fund comparison](https://hpoenixf.com/fundlix/try/#fund-vs-benchmark) · [Self-host the Workspace](#try-workspace) · [Product guide](https://hpoenixf.com/fundlix/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Find a starter task](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)
 
 <a id="quickstart"></a>
 ## Quickstart
 
-**When is a fund’s net asset value measured, and when is it disclosed?** Run this in an empty directory. It reads an **offline, synthetic example, not a live quote**. Only the first download needs npm access; the command needs no account, model key or database.
+**When is a fund’s net asset value measured, and when is it disclosed?** With [supported Node.js and npm](packages/cli/README.md), run this in an empty directory. It reads an **offline, synthetic example, not a live quote**. The first download needs internet access; the example needs no account, model key or database.
 
 ```sh
 npx --yes --ignore-scripts @fundlix/cli@2.0.2 data
@@ -154,7 +154,7 @@ Original code and accompanying original documentation are [MIT](LICENSE), Copyri
 
 ### Feedback and contributions
 
-1. **Starter issue:** check for an assignee or linked PR, then comment `/claim` and wait for confirmation. Hold one active claim at a time.
+1. **Starter issue:** open the [unassigned candidates](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee), read the claiming rules, comments and linked PRs, then post `claim` on its own if eligible. Start after assignment; hold one active claim at a time.
 2. **Other work:** open a PR directly; no claim is required. Use the GitHub issue number (`#123` = `FLX-123`). Use `Refs #123` for a partial change and `Closes #123` only when the default-branch merge completes the issue.
 3. **For review:** include the verification command, its result, and what you did not test. AI-assisted contributions are welcome under the same review standards.
 
