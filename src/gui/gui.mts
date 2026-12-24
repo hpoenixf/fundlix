@@ -1,5 +1,12 @@
 import { planningPanel } from './planning-panel.mts';
 import {
+  householdQuickEntry,
+  householdInputSummary,
+  householdMoney,
+  isMonthlyEntry
+} from './household-entry.mts';
+import type { Facts } from '../household/facts.mts';
+import {
   explicitInvestmentMemory,
   privateHoldingIntent,
   selfReportPurchaseQuestion
@@ -938,7 +945,7 @@ type Panel = {
 };
 type HouseholdHome = {
   head: string | null;
-  current: { asOf: string } | null;
+  current: Facts | null;
   baseline: string | null;
   versions: { version: string; asOf: string }[];
   pending: { draft: string; asOf: string; expires: number }[];
@@ -953,9 +960,13 @@ function householdPanel(scope: string) {
   title.append(make('h2', '家庭账本'), close);
   const body = make('section'),
     result = make('pre'),
-    summary = make('section'),
+    technical = make('details', undefined, 'wealth-example'),
+    summary = make('section', undefined, 'wealth-result'),
     notice = make('p', '读取中…', 'muted');
-  dialog.append(title, notice, body, summary, result);
+  notice.setAttribute('role', 'status');
+  technical.append(make('summary', '完整数据详情（JSON）'), result);
+  technical.hidden = true;
+  dialog.append(title, notice, summary, body, technical);
   const dismiss = () => {
     if (document.hidden) dialog.close();
   };
@@ -969,6 +980,7 @@ function householdPanel(scope: string) {
   const request = <T,>(data: unknown) => api<T>('/api/owner/household', data, 15000, scope);
   function action(text: string, run: () => Promise<void>) {
     const button = make('button', text, 'secondary');
+    button.type = 'button';
     button.onclick = () => void perform(run);
     return button;
   }
@@ -978,10 +990,12 @@ function householdPanel(scope: string) {
     busy = true;
     summary.replaceChildren();
     result.textContent = '';
+    technical.hidden = true;
+    technical.open = false;
     notice.textContent = '正在核对…';
     try {
       await run();
-      notice.textContent = '金额单位为分。仅供本人核对，不发送给模型。';
+      notice.textContent = '只供自己核对，不发送给模型。页面金额为元。';
     } catch {
       body.replaceChildren(action('重新读取', open));
       result.textContent = '';
@@ -990,7 +1004,7 @@ function householdPanel(scope: string) {
       busy = false;
     }
   }
-  const show = (value: unknown) => {
+  const show = (value: unknown, showTotals = true) => {
     const view = value as {
       detail?: {
         month: string;
@@ -999,13 +1013,16 @@ function householdPanel(scope: string) {
         interest: number;
         principal: number;
         knownSavingCents: number;
+        afterPrincipalCents: number;
         complete: boolean;
         missing: string[];
+        unmatched?: { kind: string }[];
+        differences?: { actual: { kind: string }[] }[];
         preferenceDifferenceCents: number | null;
       };
       history?: boolean[];
-      totals?: { cashCents: number; debtCents: number };
-      balances?: { cashCents: number; debtCents: number };
+      totals?: { cashCents: number; debtCents: number; uncovered?: string[] };
+      balances?: { cashCents: number; debtCents: number; uncovered?: string[] };
       overlap?: string[];
       knownSecuritiesCents?: number | null;
       netCents?: number | null;
@@ -1016,15 +1033,18 @@ function householdPanel(scope: string) {
       unexplainedIncludingInteractionsCents?: number | null;
     };
     const line = (s: string) => summary.append(make('p', s));
-    const money = (v: number | undefined | null) =>
-      v == null
-        ? '待核对'
-        : (v / 100).toLocaleString('zh-CN', {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-          }) + ' 元';
+    const money = householdMoney;
     const totals = view.totals ?? view.balances;
-    if (totals) line('现金 ' + money(totals.cashCents) + ' · 负债 ' + money(totals.debtCents));
+    if (totals && showTotals) {
+      const partial = !!totals.uncovered?.length;
+      line(
+        '已记录现金 ' +
+          money(partial && totals.cashCents === 0 ? null : totals.cashCents) +
+          ' · 已记录负债 ' +
+          money(partial && totals.debtCents === 0 ? null : totals.debtCents)
+      );
+      if (partial) line('手工余额覆盖不全，未录入的项目不是零。');
+    }
     if (view.coverage) {
       line('证券市值 ' + money(view.knownSecuritiesCents) + ' · 净资产 ' + money(view.netCents));
       if (view.overlap?.length) line('账户重叠，请人工核对 ' + view.overlap.join('、'));
@@ -1034,12 +1054,27 @@ function householdPanel(scope: string) {
     if (view.detail) {
       const m = view.detail;
       line(m.month + ' · ' + (view.history?.at(-1) ? '已处理' : '待核对'));
-      line('收入 ' + money(m.income) + ' · 支出 ' + money(m.expense));
-      line('贷款本金 ' + money(m.principal) + ' · 利息 ' + money(m.interest));
+      const actuals = [
+        ...(m.unmatched ?? []),
+        ...(m.differences ?? []).flatMap((row) => row.actual)
+      ];
+      const recorded = (kind: string, value: number) =>
+        money(m.complete || value !== 0 || actuals.some((row) => row.kind === kind) ? value : null);
+      line('收入 ' + recorded('income', m.income) + ' · 支出 ' + recorded('expense', m.expense));
+      line(
+        '贷款本金 ' +
+          recorded('principal', m.principal) +
+          ' · 利息 ' +
+          recorded('interest', m.interest)
+      );
       line(
         '已知储蓄 ' + money(m.knownSavingCents) + ' · 较期望 ' + money(m.preferenceDifferenceCents)
       );
-      if (!m.complete) line('资料不足，不计算完整储蓄率。待匹配 ' + m.missing.length + ' 项。');
+      line('已知还本后结余 ' + money(m.afterPrincipalCents));
+      if (!m.complete)
+        line(
+          '仅为已记录的收支，资料不足，不计算完整储蓄率。待匹配计划 ' + m.missing.length + ' 项。'
+        );
     }
     if (view.mode === 'confirmed') {
       line(
@@ -1056,26 +1091,56 @@ function householdPanel(scope: string) {
           : '覆盖期或资料不完整，暂不计算实际偏差。'
       );
     result.textContent = JSON.stringify(value, null, 2);
+    technical.hidden = false;
   };
   async function review(draft: string) {
-    const view = await request<{ preview?: string }>({ action: 'review', draft });
+    const view = await request<{ preview?: string; input?: Facts }>({ action: 'review', draft });
     if (!view.preview) return open();
     body.replaceChildren(
-      make('h3', '复核完整快照'),
+      make('h3', '核对这次记录'),
       make('p', '确认后追加一个版本，原版保留。请核对下方各行及来源。'),
+      ...(view.input ? [householdInputSummary(view.input)] : []),
       action('返回', open),
       action('确认入账', async () => {
         await request({ action: 'confirm', draft, preview: view.preview, confirm: true });
-        await open();
+        await open(true);
       })
     );
-    show(view);
+    show(view, false);
   }
-  async function open() {
+  async function open(showMonth = false) {
     const home = await request<HouseholdHome>({ action: 'open' });
-    body.replaceChildren(make('h3', '已确认版本 · ' + home.versions.length));
+    body.replaceChildren(
+      make('p', '每月记录已经发生的收支，下次回看变化；也可选择已确认持仓核对资产。'),
+      make('h3', '已确认版本 · ' + home.versions.length)
+    );
+    if (home.current)
+      body.append(make('p', '最近记录至 ' + home.current.asOf + ' · 原有版本可回看。', 'muted'));
     for (const pending of home.pending)
       body.append(action('继续复核 ' + pending.asOf, () => review(pending.draft)));
+    async function prepare(input: unknown) {
+      const d = await request<{ draft: string }>({ action: 'prepare', input, parent: home.head });
+      body.replaceChildren(
+        make('h3', '草稿已保存'),
+        make('p', '还没有入账。先核对记录，再决定是否确认。'),
+        action('复核明细', () => review(d.draft)),
+        action('返回', open)
+      );
+      show(d, false);
+    }
+    const quick = !home.current || isMonthlyEntry(home.current);
+    if (quick) {
+      const entry = householdQuickEntry((input) => void perform(() => prepare(input)));
+      if (home.current) {
+        const next = make('details', undefined, 'wealth-example');
+        next.append(make('summary', '新增或更正一个月的记录'), entry);
+        body.append(next);
+      } else {
+        body.append(make('h3', '记一个月的收支'), entry);
+      }
+    }
+    const advanced = make('details', undefined, 'wealth-example');
+    advanced.append(make('summary', '高级：导入或编辑完整快照（JSON）'));
     const editor = make('textarea');
     editor.setAttribute('aria-label', '账本快照 JSON');
     editor.spellcheck = false;
@@ -1108,25 +1173,19 @@ function householdPanel(scope: string) {
         if (!selected || selected.size > 16000) throw Error();
         editor.value = JSON.stringify(JSON.parse(await selected.text()), null, 2);
       });
-    body.append(
-      make('p', '手工填写或导入完整 JSON，代号不授予访问权限。请勿填姓名、证件或银行凭据。'),
+    advanced.append(
+      make(
+        'p',
+        '用于完整余额、负债到期日或多月方案等。JSON 金额单位为分，请勿填姓名、证件或银行凭据。'
+      ),
       file,
       editor,
-      action('预检并保存草稿', async () => {
-        const d = await request<{ draft: string }>({
-          action: 'prepare',
-          input: JSON.parse(editor.value),
-          parent: home.head
-        });
-        body.replaceChildren(
-          make('h3', '草稿已保存'),
-          action('复核明细', () => review(d.draft)),
-          action('返回', open)
-        );
-        show(d);
-      })
+      action('预检并保存草稿', () => prepare(JSON.parse(editor.value)))
     );
-    if (!home.versions.length) return;
+    if (!home.versions.length) {
+      body.append(advanced);
+      return;
+    }
     function choose(label: string, defaultValue: string | null) {
       const select = make('select');
       select.setAttribute('aria-label', label);
@@ -1135,6 +1194,7 @@ function householdPanel(scope: string) {
       if (defaultValue) select.value = defaultValue;
       select.onchange = () => {
         result.textContent = '';
+        technical.hidden = true;
         summary.replaceChildren();
       };
       return select;
@@ -1149,8 +1209,16 @@ function householdPanel(scope: string) {
     months.placeholder = '实绩月份，逗号分隔，留空只比较计划';
     months.setAttribute('aria-label', '实绩月份');
     const snapshots = make('input');
-    snapshots.placeholder = '可选持仓版本，逗号分隔';
+    snapshots.placeholder = '已确认持仓版本，逗号分隔';
     snapshots.setAttribute('aria-label', '持仓版本');
+    const holdingsSelection = make('p', '未选持仓，只看手工余额。', 'muted');
+    const holdingVersions = make('details', undefined, 'wealth-example');
+    holdingVersions.append(make('summary', '高级：指定持仓版本'), snapshots);
+    active.addEventListener('change', () => {
+      snapshots.value = '';
+      holdingsSelection.textContent = '已切换账本版本，请重新选择持仓。';
+      month.value = home.versions.find((v) => v.version === active.value)?.asOf.slice(0, 7) ?? '';
+    });
     const split = (s: string) =>
       s
         .split(/[,，]/)
@@ -1163,6 +1231,7 @@ function householdPanel(scope: string) {
       });
     body.append(
       make('h3', '月度核对'),
+      make('p', '选择要回看的记录和月份，计算已知储蓄。'),
       active,
       month,
       inspect('查看收支', () => ({ action: 'monthly', version: active.value, month: month.value })),
@@ -1179,26 +1248,73 @@ function householdPanel(scope: string) {
         handled: false
       })),
       make('h3', '资产和负债'),
-      snapshots,
+      make('p', '可选择截至这份账本日期的已确认持仓；同一账户的现金不要重复记录。'),
+      action('选择已确认持仓', async () => {
+        const asOf = home.versions.find((v) => v.version === active.value)?.asOf;
+        if (!asOf) return;
+        const data = await api<LocalHoldings>(
+          '/api/owner/portfolio/query',
+          { question: '全部账户 ' + asOf + ' 持仓' },
+          12000,
+          scope
+        );
+        if (data.status !== 'available' || !data.snapshots?.length) {
+          snapshots.value = '';
+          holdingsSelection.textContent = data.message ?? '没有可用于这份账本的已确认持仓。';
+          return;
+        }
+        const selected = data.snapshots[0];
+        snapshots.value = selected.versionId;
+        holdingsSelection.textContent =
+          '已选 ' +
+          selected.asOf +
+          ' 持仓（' +
+          (selected.complete ? '声明完整' : '部分数据') +
+          '）。选择“查看总览”核对结果。';
+      }),
+      holdingsSelection,
       inspect('查看总览', () => ({
         action: 'overview',
         version: active.value,
         holdings: split(snapshots.value)
       })),
-      make('h3', '复盘 · 对照版本'),
-      base,
-      months,
-      inspect('比较两版', () => ({
-        action: 'compare',
-        original: base.value,
-        current: active.value,
-        months: split(months.value)
-      })),
+      holdingVersions
+    );
+    if (home.versions.length > 1) {
+      body.append(
+        make('h3', '复盘 · 对照版本'),
+        make(
+          'p',
+          '用两份已确认的完整计划对照目标差异；选填月份核对实绩。月度摘要不替代完整计划。',
+          'muted'
+        ),
+        base,
+        months,
+        inspect('比较两版', () => ({
+          action: 'compare',
+          original: base.value,
+          current: active.value,
+          months: split(months.value)
+        }))
+      );
+    } else {
+      body.append(make('p', '已有一份记录。确认第二份记录后，可回看两版差异。', 'muted'));
+    }
+    body.append(
       action('确认将核对版本设为基线', async () => {
         await request({ action: 'baseline', version: active.value, confirm: true });
         await open();
-      })
+      }),
+      advanced
     );
+    if (showMonth && month.value && active.value) {
+      try {
+        show(await request({ action: 'monthly', version: active.value, month: month.value }));
+        summary.scrollIntoView({ block: 'start' });
+      } catch {
+        summary.append(make('p', '已确认入账，但暂未读到月份结果；可点击查看收支重新读取。'));
+      }
+    }
   }
   void perform(open);
 }
@@ -1231,22 +1347,85 @@ function portfolioPanel(scope: string) {
     try {
       const data = await api<Panel>('/api/owner/portfolio/panel', request, 12000, scope);
       if (!dialog.open) return;
-      body.replaceChildren(make('p', '自选只记录研究兴趣，不计入持仓金额或风险权重。', 'muted'));
+      body.replaceChildren(
+        make(
+          'p',
+          '在这里记下想研究的基金，或者回看历史报告。关注不等于买入；只有已确认持仓计入资产。'
+        )
+      );
+      const jump = make('nav', undefined, 'wealth-jump');
+      jump.setAttribute('aria-label', '关注和复盘');
+      const to = (label: string, id: string) => {
+        const link = make('button', label, 'secondary');
+        link.type = 'button';
+        link.onclick = () => dialog.querySelector('#' + id)?.scrollIntoView({ block: 'start' });
+        return link;
+      };
+      jump.append(to('关注基金', 'wealth-interests'), to('历史复盘', 'wealth-history'));
+      body.append(jump);
+      const interests = make('section', undefined, 'wealth-section');
+      interests.id = 'wealth-interests';
+      interests.append(
+        make('h3', '关注基金（自选）'),
+        make(
+          'p',
+          '记录感兴趣的基金，稍后可以直接准备公开研究问题。不会自动发起研究或保存交易。',
+          'muted'
+        )
+      );
+      const field = (caption: string, control: HTMLElement) => {
+        const label = make('label', caption);
+        label.append(control);
+        return label;
+      };
+      const marketNames: Record<string, string> = {
+        SSE: '上海交易所',
+        SZSE: '深圳交易所',
+        'CN-OTC': '场外基金',
+        HKEX: '香港交易所'
+      };
+      const holdingLink = make('button', '查看已确认持仓', 'secondary');
+      holdingLink.type = 'button';
+      holdingLink.onclick = () => {
+        dialog.close();
+        void localHoldings('全部账户 持仓', scope).catch(() =>
+          message('暂未能读取已确认持仓，未调用模型。')
+        );
+      };
       const form = make('form'),
         market = make('select'),
         code = make('input'),
         share = make('input');
       market.setAttribute('aria-label', '市场');
-      for (const name of ['SSE', 'SZSE', 'CN-OTC', 'HKEX']) market.add(new Option(name, name));
-      code.placeholder = '基金代码';
+      for (const [value, name] of Object.entries(marketNames)) market.add(new Option(name, value));
+      code.placeholder = '例如 510001';
       code.required = true;
-      code.pattern = '[0-9]{5,6}';
+      code.inputMode = 'numeric';
+      const updateMarket = () => {
+        const digits = market.value === 'HKEX' ? 5 : 6;
+        code.pattern = '[0-9]{' + digits + '}';
+        code.maxLength = digits;
+        code.placeholder = digits === 5 ? '填写5位数字' : '填写6位数字';
+      };
+      market.onchange = updateMarket;
+      updateMarket();
       code.setAttribute('aria-label', '基金代码');
-      share.placeholder = '份额类别';
+      share.placeholder = '例如 A / C';
       share.required = true;
       share.setAttribute('aria-label', '份额类别');
+      share.pattern = '[A-Z0-9\\-]{1,12}';
       share.maxLength = 12;
-      form.append(market, code, share, make('button', '加入自选'));
+      share.oninput = () => {
+        share.value = share.value.toUpperCase();
+      };
+      const add = make('button', '加入自选');
+      add.type = 'submit';
+      form.append(
+        field('基金市场', market),
+        field('基金代码', code),
+        field('实际份额类别', share),
+        add
+      );
       form.onsubmit = (e) => {
         e.preventDefault();
         void refresh({
@@ -1254,15 +1433,24 @@ function portfolioPanel(scope: string) {
           fund: { market: market.value, code: code.value, share: share.value.trim().toUpperCase() }
         });
       };
-      body.append(form, make('h3', '研究范围 · ' + data.scope.items.length));
+      interests.append(form, make('h3', '研究范围 · ' + data.scope.items.length));
+      if (!data.scope.items.length)
+        interests.append(
+          make('p', '还没有关注或带身份的持仓。先添加一只基金试试；自选只记录研究兴趣。', 'muted')
+        );
       if (data.unresolved === null)
-        body.append(make('p', '持仓未授权或不可用，仅显示自选。', 'muted'));
+        interests.append(
+          make('p', '当前无法读取获准持仓，仅显示自选；这不代表没有持仓。', 'muted')
+        );
       else if (data.unresolved)
-        body.append(make('p', data.unresolved + ' 项持仓缺少明确市场或份额，暂未合并。', 'muted'));
+        interests.append(
+          make('p', data.unresolved + ' 项持仓缺少明确市场或份额，暂未合并。', 'muted')
+        );
+      interests.append(holdingLink);
       for (const { fund, origins } of data.scope.items) {
         const line = make(
           'p',
-          fund.market +
+          (marketNames[fund.market] ?? fund.market) +
             ' ' +
             fund.code +
             ' ' +
@@ -1273,13 +1461,64 @@ function portfolioPanel(scope: string) {
         if (origins.includes('manual')) {
           const remove = make('button', '移除自选', 'secondary');
           remove.onclick = () => void refresh({ action: 'remove', fund });
-          line.append(remove);
+          const research = make('button', '准备公开研究问题', 'secondary');
+          research.onclick = () => {
+            const question = byId('question');
+            if (question.value.trim() || state.pending || state.submitting || question.disabled) {
+              const existing = line.querySelector('[role=status]');
+              if (!existing) {
+                const warning = make('span', ' 输入框已有未完成的问题，请先处理。', 'muted');
+                warning.setAttribute('role', 'status');
+                line.append(warning);
+              }
+              return;
+            }
+            dialog.close();
+            question.value =
+              '请核对公开基金 ' +
+              (marketNames[fund.market] ?? fund.market) +
+              ' ' +
+              fund.code +
+              ' ' +
+              fund.share +
+              ' 份额的公开费用和风险，注明原始出处。';
+            question.dispatchEvent(new Event('input', { bubbles: true }));
+            question.focus();
+          };
+          line.append(research, remove);
         }
-        body.append(line);
+        interests.append(line);
       }
+      body.append(interests);
+      const history = make('section', undefined, 'wealth-section');
+      history.id = 'wealth-history';
+      history.append(
+        make('h3', '历史研究复盘'),
+        make(
+          'p',
+          '比较已发布、获准读取的报告，看看原判断是否发生变化。这里不会自动获取新数据。',
+          'muted'
+        )
+      );
+      const saved = byId('saved-research-link');
+      if (!saved.hidden) {
+        const records = make('button', '查看研究记录', 'secondary');
+        records.onclick = () => {
+          dialog.close();
+          saved.click();
+        };
+        history.append(records);
+      }
+      body.append(history);
       const b = data.board;
       if (!b) {
-        body.append(make('p', '暂无获准查看的复盘报告。', 'muted'));
+        history.append(
+          make(
+            'p',
+            '目前没有可查看的复盘报告。先关注并研究一只基金，再核对已有报告；尚无可复盘版本时保持空白。',
+            'muted'
+          )
+        );
         return;
       }
       const versions = make('select');
@@ -1288,7 +1527,11 @@ function portfolioPanel(scope: string) {
         versions.add(new Option(v.asOf + ' · ' + v.version, v.version));
       versions.value = b.version;
       versions.onchange = () => void refresh({ action: 'view', version: versions.value });
-      body.append(make('h3', '复盘 · 资料覆盖 ' + b.covered + ' / ' + b.total), versions);
+      history.append(
+        make('h3', '复盘 · 资料覆盖 ' + b.covered + ' / ' + b.total),
+        make('p', '截至 ' + b.asOf + ' · 展开各基金查看变化及原始依据。', 'muted'),
+        field('报告日期', versions)
+      );
       const labels: Record<string, string> = {
         review: '需核对',
         changed: '已有变化',
@@ -1297,26 +1540,45 @@ function portfolioPanel(scope: string) {
         breach: '硬约束超限'
       };
       for (const group of ['review', 'changed', 'unchanged', 'insufficient']) {
-        body.append(make('h4', labels[group] + ' · ' + b.counts[group]));
+        history.append(make('h4', labels[group] + ' · ' + b.counts[group]));
         for (const r of b.items.filter((r) => r.group === group)) {
           const details = make('details');
           details.append(
-            make('summary', r.key + ' · ' + r.reasons.map((k) => labels[k]).join('、'))
+            make(
+              'summary',
+              r.key
+                .split(':')
+                .map((part, i) => (i === 0 ? (marketNames[part] ?? part) : part))
+                .join(' ') +
+                ' · ' +
+                r.reasons.map((k) => labels[k]).join('、')
+            )
           );
           for (const source of r.evidence)
-            details.append(make('strong', source.id), make('pre', source.text));
-          body.append(details);
+            details.append(
+              make('pre', source.text),
+              make('small', '依据记录：' + source.id, 'muted')
+            );
+          history.append(details);
         }
       }
       for (const arrival of b.pending)
-        body.append(
+        history.append(
           make(
             'p',
             '待复核 · ' + arrival.fund.code + ' · ' + arrival.source + ' · ' + arrival.received
           )
         );
     } catch {
-      body.replaceChildren(make('p', '未能读取或修改自选，请核对登录、市场、代码和份额。'));
+      const retry = make('button', '重新读取当前自选', 'secondary');
+      retry.onclick = () => void refresh({ action: 'view' });
+      body.replaceChildren(
+        make(
+          'p',
+          '未能读取或修改自选。请核对登录、市场、代码和份额；重新读取确认当前状态后再操作。'
+        ),
+        retry
+      );
     } finally {
       busy = false;
     }
@@ -3051,21 +3313,19 @@ async function load(initialWorkspace?: Workspace) {
       planningPanel((body) => api('/api/owner/planning', body, 15000, portfolioScope));
     byId('schedule-management-link').after(button);
   }
-  if (
-    portfolioScope &&
-    workspace.capabilities.includes('owner-household') &&
-    !document.getElementById('household-link')
-  ) {
+  document.getElementById('household-link')?.remove();
+  document.getElementById('portfolio-link')?.remove();
+  if (portfolioScope && workspace.capabilities.includes('owner-household')) {
     const button = make('button', '家庭账本', 'secondary');
     button.id = 'household-link';
     button.onclick = () => householdPanel(portfolioScope);
-    byId('owner-timeline-link').after(button);
+    byId('saved-research-link').after(button);
   }
-  if (portfolioScope && !document.getElementById('portfolio-link')) {
+  if (portfolioScope) {
     const button = make('button', '自选与复盘', 'secondary');
     button.id = 'portfolio-link';
     button.onclick = () => portfolioPanel(portfolioScope);
-    byId('owner-timeline-link').after(button);
+    byId('saved-research-link').after(button);
   }
   byId('owner-timeline-link').hidden = !workspace.capabilities.includes('owner-timeline');
   byId('pdf-picker').hidden = !workspace.capabilities.includes('pdf-attachment');

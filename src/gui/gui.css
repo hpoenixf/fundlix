@@ -526,3 +526,33 @@ button.secondary.workspace-page-back[hidden]{display:none}
   .workbench-wordmark{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
 @media(max-height:550px){.intro{margin-block-start:.5rem}.masthead{min-height:44px}}
+
+/* Ordinary wealth tasks use clear labels and sensible touch targets; retain advanced raw evidence. */
+:is(#household-panel,#portfolio-panel) header{display:flex;justify-content:space-between;align-items:center;gap:.65rem;position:sticky;top:-1rem;background:var(--paper);z-index:1;padding:.6rem 0}
+:is(#household-panel,#portfolio-panel) h2{font-size:1.2rem;margin:0}
+:is(#household-panel,#portfolio-panel) :is(button,input,select){min-height:44px}
+:is(#household-panel,#portfolio-panel) p{line-height:1.55}
+:is(#household-panel,#portfolio-panel) .wealth-section{border-top:1px solid var(--line);padding-top:.7rem;margin-top:.8rem}
+:is(#household-panel,#portfolio-panel) .wealth-example{border:1px solid var(--line);border-radius:.55rem;padding:.65rem .8rem;margin:.65rem 0}
+:is(#household-panel,#portfolio-panel) .wealth-example summary{cursor:pointer;font-weight:600;min-height:32px;display:list-item}
+#household-panel .wealth-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem .85rem}
+#household-panel .wealth-grid label,#portfolio-panel form label{display:flex;flex-direction:column;gap:.25rem;font-weight:600;min-width:0}
+#household-panel .wealth-grid label input{margin:0;font-weight:400;min-width:0}
+#household-panel .wealth-grid small{font-size:.78rem;font-weight:400;line-height:1.45}
+#household-panel .wealth-result:not(:empty),#household-panel .wealth-summary{border:1px solid var(--line);border-inline-start:3px solid var(--primary);border-radius:.55rem;padding:.7rem .85rem;margin:.8rem 0;background:var(--base)}
+#household-panel .wealth-summary ul{padding-inline-start:1.15rem;line-height:1.6;margin:.25rem 0}
+#household-panel .wealth-error:not(:empty){color:#9a3000}
+#household-panel .wealth-form button[type=submit]{background:var(--primary);color:var(--paper);border-color:var(--primary);font-weight:650}
+#portfolio-panel form{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.6rem}
+#portfolio-panel form :is(input,select){width:100%;min-width:0;flex:none;font-weight:400}
+#portfolio-panel form button[type=submit]{justify-self:start;grid-column:1/-1;background:var(--primary);color:var(--paper);border-color:var(--primary)}
+#portfolio-panel .wealth-section > p button{margin:.25rem .2rem 0 0;min-height:44px}
+@media(max-width:520px){
+  #household-panel .wealth-grid,#portfolio-panel form{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #household-panel .wealth-grid label:first-child,#household-panel .wealth-grid label:last-child,#portfolio-panel form label:first-child{grid-column:1/-1}
+  :is(#household-panel,#portfolio-panel) :is(input,select,textarea){font-size:16px}
+}
+
+#household-panel .wealth-result{scroll-margin-top:5rem}
+#portfolio-panel .wealth-section{scroll-margin-top:5rem}
+#portfolio-panel .wealth-jump{display:flex;gap:.45rem;flex-wrap:wrap;margin:.4rem 0;position:static}
