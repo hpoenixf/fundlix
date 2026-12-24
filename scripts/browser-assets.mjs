@@ -41,6 +41,10 @@ browserAssets.set('login', {
   typed: new URL('../src/account-ui/login.mts', import.meta.url),
   legacy: new URL('../src/account-ui/login.mjs', import.meta.url)
 });
+browserAssets.set('login-native', {
+  typed: new URL('../src/account-ui/login-native.mts', import.meta.url),
+  legacy: new URL('../src/account-ui/login-native.mjs', import.meta.url)
+});
 // The GUI uses a flat browser import; the backend imports the same DOM-free source directly.
 browserAssets.set('markdown-citations', {
   typed: new URL('../src/markdown/markdown-citations.mts', import.meta.url),

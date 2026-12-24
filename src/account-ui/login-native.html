@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fundlix · 工作台登录</title>
+<link rel="stylesheet" href="/account/login.css">
+<script type="module" src="/account/login.mjs"></script>
+</head>
+<body>
+<main class="login-layout">
+  <div class="login-shell">
+  <header class="login-brand">
+    <div class="brand-lockup">
+      <span class="brand-mark" aria-hidden="true">F</span>
+      <span>Fundlix</span>
+    </div>
+    <p class="brand-kicker">你的私人财富工作台</p>
+    <p class="brand-value">让投资研究与家庭财富规划更有条理。</p>
+    <p class="brand-detail">从了解持仓、查找资料，到梳理长期目标，都在一个工作台完成。</p>
+  </header>
+  <section class="login-card" aria-labelledby="login-heading">
+    <p class="eyebrow">账号登录</p>
+    <h1 id="login-heading">欢迎回来</h1>
+    <p id="login-help" class="muted">使用已经开通的账号登录，继续你的研究与财富规划。</p>
+    <form id="login" hidden aria-describedby="login-help status">
+      <label id="email-label" for="email">账号邮箱</label>
+      <input id="email" type="email" required autocomplete="username" placeholder="name@example.com">
+      <label for="password">密码</label>
+      <input id="password" type="password" required autocomplete="current-password">
+      <button type="submit">登录工作台</button>
+    </form>
+    <section id="session" hidden aria-label="已认证的会话">
+      <p>你已经登录。</p>
+      <a href="/" class="primary-link">进入工作台</a>
+      <button type="button" id="logout">退出登录</button>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+    <p class="login-note"><span class="note-icon" aria-hidden="true">i</span><span>当前不开放自助注册。如需开通或恢复账号，请联系管理员。</span></p>
+  </section>
+  </div>
+</main>
+</body>
+</html>
