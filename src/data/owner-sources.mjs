@@ -284,7 +284,7 @@ async function read(sdk, state, args, signal) {
 export async function readSource(state, raw, signal, privateView = false) {
   const { args, source: info } = inspectRead(raw, catalog(state.keys));
   if (info.delivery === 'owner-only' && !privateView)
-    return { ...info, status: 'owner-view-required', view: '选工具 → Fundlix Data 直接查询' };
+    return { ...info, status: 'owner-view-required', view: '查数据 → Fundlix Data 只读查询' };
   signal.throwIfAborted();
   let result;
   try {

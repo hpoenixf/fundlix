@@ -409,7 +409,7 @@ function sourceTools(authority, { projectId, configSha256, runId, signal }) {
       const source = entries().find((row) => row.handle === args.handle);
       if (!source) fail('OWNER_DATA_UNKNOWN_HANDLE');
       if (source.delivery === 'owner-only')
-        return { ...source, status: 'owner-view-required', view: '选工具 → Fundlix Data 直接查询' };
+        return { ...source, status: 'owner-view-required', view: '查数据 → Fundlix Data 只读查询' };
       validateRead(args, entries());
       const reads = state.requests.get(runId) ?? new Set();
       const id = JSON.stringify(args, Object.keys(args).sort());
