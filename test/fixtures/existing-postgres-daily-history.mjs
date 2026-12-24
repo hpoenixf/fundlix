@@ -68,6 +68,7 @@ export async function seedExistingPostgresDailyHistory(
     localTime: '09:00',
     timeZone: 'Asia/Shanghai',
     enabled: true,
+    canArchive: true,
     requiresReview: false
   };
   const expected = [
