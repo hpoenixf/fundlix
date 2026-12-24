@@ -203,7 +203,6 @@ type Controls = Record<
   | 'workspace-entry-retry'
   | 'turn-history-load'
   | 'turn-history-latest'
-  | 'chart-skill-clear'
   | 'material-refresh'
   | 'material-preview'
   | 'material-freeze'
@@ -230,17 +229,12 @@ type Controls = Record<
     HTMLFormElement
   > &
   Record<
-    | 'source'
-    | 'chart-skill'
-    | 'research-depth'
-    | 'reasoning-effort'
-    | 'material-pdf'
-    | 'material-text',
+    'source' | 'research-depth' | 'reasoning-effort' | 'material-pdf' | 'material-text',
     HTMLSelectElement
   > &
   Record<'question', HTMLTextAreaElement> &
   Record<
-    | 'chart-skill-picker'
+    | 'owner-tool-catalog'
     | 'owner-direct-data-disclosure'
     | 'pdf-picker'
     | 'research-settings'
@@ -420,13 +414,10 @@ function effortHistory(value: Turn['reasoningEffort']) {
     '；提供方实际采用情况未确认。'
   );
 }
-function selectedTurnSkill(): Pick<Draft, 'chartSkill' | 'skillId'> {
-  const field = byId('chart-skill'),
-    value = field.value;
-  if (byId('chart-skill-picker').hidden) return {};
-  if (value === 'financial-chart@1')
-    return { chartSkill: value, ...(activeWorkspace().toolCatalog ? { skillId: 'auto' } : {}) };
-  return activeWorkspace().toolCatalog ? { skillId: value || 'auto' } : {};
+function automaticTurnSkill(): Pick<Draft, 'skillId'> {
+  // A new turn always uses the current research methods by intent. Persisted
+  // pending inputs are retried verbatim, including legacy explicit choices.
+  return activeWorkspace().toolCatalog ? { skillId: 'auto' } : {};
 }
 function configureDataPanel() {
   const section = byId('owner-direct-data');
@@ -665,31 +656,28 @@ function configureDataPanel() {
 
 function configureToolCatalog() {
   configureDataPanel();
-  const catalog = activeWorkspace().toolCatalog;
-  const field = byId('chart-skill');
-  const supportsChart = activeWorkspace().capabilities.includes('financial-chart-skill');
-  const rows = catalog?.skills ?? [
-    { id: 'auto', label: '自动' },
-    ...(supportsChart ? [{ id: 'financial-chart@1', label: '金融图表' }] : [])
+  const workspace = activeWorkspace(),
+    catalog = workspace.toolCatalog;
+  const tools = catalog?.tools ?? [];
+  const methods = (catalog?.skills ?? []).filter(({ id }) => id !== 'auto');
+  const rows = [
+    ...methods.map(({ label }) => ({ label, note: 'Agent 根据问题按需使用。' })),
+    ...tools
   ];
-  field.replaceChildren(
-    ...rows.map(({ id, label }) => {
-      const option = document.createElement('option');
-      option.value = id === 'auto' ? '' : id;
-      option.textContent = label;
-      return option;
-    })
-  );
-  byId('chat-tool-help').textContent =
-    '选择本轮分析方式后再发送问题。Agent 按需调用已授权的工具。' +
-    (catalog && !activeWorkspace().capabilities.includes('pdf-attachment')
+  const disclosure = byId('owner-tool-catalog');
+  disclosure.hidden = rows.length === 0;
+  disclosure.open = false;
+  byId('owner-tool-help').textContent =
+    '直接提问，Agent 按需使用已授权的工具；无需手动选择。附 PDF 时不使用外部网页或行情工具。' +
+    (catalog && !workspace.capabilities.includes('pdf-attachment')
       ? ' 本工作区不支持上传本地 PDF。'
       : '');
-  const tools = catalog?.tools ?? [];
-  byId('owner-tool-inventory').hidden = tools.length === 0;
-  byId('owner-tool-inventory-toggle').textContent = '本轮可用工具 · ' + tools.length + ' 项';
+  byId('owner-tool-catalog-toggle').setAttribute(
+    'aria-label',
+    '可用工具与权限 · ' + rows.length + ' 项'
+  );
   byId('owner-tool-list').replaceChildren(
-    ...tools.map(({ label, note }) => {
+    ...rows.map(({ label, note }) => {
       const row = document.createElement('li'),
         name = document.createElement('strong'),
         hint = document.createElement('small');
@@ -699,10 +687,6 @@ function configureToolCatalog() {
       return row;
     })
   );
-  const chatAvailable = Boolean(catalog || supportsChart);
-  byId('chat-tool-choice').hidden = !chatAvailable;
-  byId('chart-skill-picker').hidden = !chatAvailable;
-  byId('chart-skill-slot').hidden = byId('chart-skill-picker').hidden;
 }
 type MaterialChoice = { id: string; version: number };
 type MaterialRow = MaterialChoice & {
@@ -924,7 +908,7 @@ function formDraft(): Draft {
     ...(chosenMaterials && materialsAvailable() ? { materialSelectionId: chosenMaterials } : {}),
     researchDepth: byId('research-depth').value,
     ...effortField(byId('reasoning-effort').value),
-    ...selectedTurnSkill()
+    ...automaticTurnSkill()
   };
 }
 
@@ -1477,13 +1461,6 @@ function restoreDraft() {
       ? draft.researchDepth
       : 'auto';
   byId('reasoning-effort').value = requestedEffort(draft?.reasoningEffort) ?? '';
-  const skill = draft?.chartSkill ?? draft?.skillId ?? '';
-  byId('chart-skill').value =
-    !byId('chart-skill-picker').hidden &&
-    Array.from(byId('chart-skill').options ?? []).some((option) => option.value === skill)
-      ? skill
-      : '';
-  updateChartSkillLabel();
   updateSettingsLabel();
   void restoreMaterials(draft?.materialSelectionId);
 }
@@ -1677,8 +1654,7 @@ function homeBlocked() {
     state.loadFailed ||
     state.detail?.messages.length ||
     byId('question').value.trim() ||
-    byId('pdf-file').files?.length ||
-    byId('chart-skill').value
+    byId('pdf-file').files?.length
   );
 }
 function startHome(card: Card, ref: RecommendationRef) {
@@ -1822,8 +1798,6 @@ function controls() {
   byId('pdf-file').disabled = materialBusy || materialsEditing || !!chosenMaterials;
   byId('research-depth').disabled = Boolean(state.submitting || state.pending);
   byId('reasoning-effort').disabled = Boolean(state.submitting || state.pending);
-  byId('chart-skill-clear').disabled = Boolean(state.submitting || state.pending);
-  byId('chart-skill').disabled = Boolean(state.submitting || state.pending);
   byId('source').disabled = Boolean(
     state.submitting || state.pending || byId('pdf-file').files?.[0]
   );
@@ -3017,8 +2991,6 @@ async function select(id: string, messageId?: string) {
     byId('pdf-file').dispatchEvent(new Event('change'));
     byId('research-depth').value = 'auto';
     byId('reasoning-effort').value = '';
-    byId('chart-skill').value = '';
-    updateChartSkillLabel();
     updateSettingsLabel();
     closeComposerOptions();
     resetEvidence();
@@ -3706,23 +3678,6 @@ byId('pdf-file').addEventListener('change', () => {
   if (file) toggle.title = file.name;
   else toggle.removeAttribute('title');
 });
-function updateChartSkillLabel() {
-  syncHome();
-  const field = byId('chart-skill'),
-    hasSkill = Boolean(field.value);
-  const trigger = byId('chart-skill-toggle');
-  const label = hasSkill
-    ? (
-        field.selectedOptions?.[0]?.textContent ??
-        (field.value === 'financial-chart@1' ? '金融图表' : '已选分析方式')
-      ).split('（')[0]
-    : '分析方式';
-  byId('chart-skill-label').textContent = label;
-  trigger.setAttribute('aria-label', '分析方式：' + (hasSkill ? label : '自动'));
-  trigger.title = '选择本轮分析方式（' + (hasSkill ? label : '自动') + '）';
-  trigger.dataset.active = String(hasSkill);
-  byId('chart-skill-clear').hidden = !hasSkill;
-}
 function updateSettingsLabel() {
   const settings = byId('research-settings');
   settings.hidden = byId('research-depth-picker').hidden && byId('reasoning-effort-picker').hidden;
@@ -3747,7 +3702,7 @@ function updateSettingsLabel() {
   trigger.dataset.active = String(active);
 }
 const composerOptions = [
-  'chart-skill-picker',
+  'owner-tool-catalog',
   'owner-direct-data-disclosure',
   'pdf-picker',
   'research-settings',
@@ -3781,20 +3736,6 @@ window.addEventListener('pointerdown', (event) => {
     const panel = byId(id);
     if (panel.open && !panel.contains(target)) panel.open = false;
   }
-});
-byId('chart-skill-clear').addEventListener('click', () => {
-  if (state.pending || state.submitting) return;
-  byId('chart-skill').value = '';
-  updateChartSkillLabel();
-  saveDraft();
-  byId('chart-skill-picker').open = false;
-  byId('chart-skill-toggle').focus({ preventScroll: true });
-});
-byId('chart-skill').addEventListener('change', () => {
-  updateChartSkillLabel();
-  if (!state.pending) saveDraft();
-  byId('chart-skill-picker').open = false;
-  byId('chart-skill-toggle').focus({ preventScroll: true });
 });
 byId('source').addEventListener('change', () => {
   if (!state.pending) saveDraft();
@@ -3910,11 +3851,6 @@ byId('composer').addEventListener('submit', async (e) => {
     const original = formDraft();
     const homeRef = homeChat?.prompt === original.question ? homeChat.ref : undefined;
     homeChat = undefined;
-    const chartSkill = !state.pending ? original.chartSkill : undefined;
-    if (file && chartSkill) {
-      message('请在图表 Skill 和 PDF 附件之间选择一种。');
-      return;
-    }
     if (!state.conversation) await create(original);
     else if (!state.pending) saveDraft(original);
     let attachment;
@@ -3940,7 +3876,7 @@ byId('composer').addEventListener('submit', async (e) => {
         question: original.question,
         ...(ownerMode()
           ? {
-              ...(attachment ? { attachmentId: attachment } : chartSkill ? { chartSkill } : {}),
+              ...(attachment ? { attachmentId: attachment } : {}),
               ...(selectedAnswer ? { answerReference: selectedAnswer } : {}),
               researchDepth: original.researchDepth,
               ...(original.skillId ? { skillId: original.skillId } : {}),
@@ -3974,8 +3910,6 @@ byId('composer').addEventListener('submit', async (e) => {
     byId('pdf-file').dispatchEvent(new Event('change'));
     byId('research-depth').value = 'auto';
     byId('reasoning-effort').value = '';
-    byId('chart-skill').value = '';
-    updateChartSkillLabel();
     updateSettingsLabel();
     closeComposerOptions();
     // The write was already confirmed. A history refresh failure must not

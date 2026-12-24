@@ -127,27 +127,16 @@
           <textarea id="question" rows="2" maxlength="3000" enterkeyhint="send" aria-describedby="composer-key-hint" disabled required placeholder="例如：对比 Alpha 与 Beta 的费率，并注明来源。"></textarea>
           <div id="composer-actions" class="composer-actions">
             <div class="composer-tools">
-              <div id="chart-skill-slot" hidden>
-                <details id="chart-skill-picker" class="composer-option" hidden>
-                  <summary id="chart-skill-toggle" aria-label="分析方式：自动" title="选择本轮分析方式">
-                    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12M4 10h12M4 14h12"/><circle cx="7" cy="6" r="1.5" fill="var(--paper)"/><circle cx="13" cy="10" r="1.5" fill="var(--paper)"/><circle cx="9" cy="14" r="1.5" fill="var(--paper)"/></svg>
-                    <span id="chart-skill-label" class="option-label">分析方式</span>
-                  </summary>
-                  <div class="composer-panel tool-catalog">
-                    <div id="chat-tool-choice">
-                      <label for="chart-skill">本轮分析方式</label>
-                      <select id="chart-skill" aria-describedby="chat-tool-help"><option value="">自动</option></select>
-                      <p id="chat-tool-help" class="tool-choice-note">选择一种分析方式后再发送问题；Agent 按需调用已启用的工具。</p>
-                    </div>
-                    <details id="owner-tool-inventory" class="tool-inventory" aria-label="本轮可用工具" hidden>
-                      <summary id="owner-tool-inventory-toggle">本轮可用工具</summary>
-                      <p>Agent 按需调用，以已授权资料和权限为准。附 PDF 时不使用外部网页或行情工具。</p>
-                      <ul id="owner-tool-list"></ul>
-                    </details>
-                  </div>
-                </details>
-                <button id="chart-skill-clear" class="secondary" type="button" aria-label="恢复自动分析方式" title="恢复自动分析方式" hidden><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m6 6 8 8M14 6l-8 8"/></svg></button>
-              </div>
+              <details id="owner-tool-catalog" class="composer-option" hidden>
+                <summary id="owner-tool-catalog-toggle" aria-label="可用工具与权限" title="查看可用工具与权限">
+                  <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12M4 10h12M4 14h12"/></svg>
+                  <span class="option-label">工具</span>
+                </summary>
+                <div class="composer-panel tool-catalog">
+                  <p id="owner-tool-help">直接提问，Agent 按需使用已授权的工具；无需手动选择工具或分析方式。</p>
+                  <ul id="owner-tool-list" aria-label="可用工具与方法"></ul>
+                </div>
+              </details>
               <details id="owner-direct-data-disclosure" class="composer-option" hidden>
                 <summary id="owner-direct-data-toggle" aria-label="Fundlix Data 只读查询" title="直接查数据，不调用模型">
                   <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="10" cy="5" rx="6" ry="2.5"/><path d="M4 5v9c0 3.3 12 3.3 12 0V5M4 9.5c0 3.3 12 3.3 12 0"/></svg>

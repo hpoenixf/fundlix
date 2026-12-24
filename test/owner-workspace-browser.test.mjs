@@ -364,10 +364,10 @@ test(
       // A data-only catalog must stay visible without a chat skill, and a
       // fixture response must never trigger a model or write into a conversation.
       await page.click('#schedule-management-pane > button');
-      assert.equal(await page.$eval('#chart-skill-picker', (node) => node.hidden), true);
+      assert.equal(await page.$eval('#owner-tool-catalog', (node) => node.hidden), true);
       await page.click('#owner-direct-data-toggle');
       await page.waitForSelector('#owner-direct-data select', { visible: true });
-      assert.equal(await page.$eval('#chat-tool-choice', (node) => node.hidden), true);
+      assert.equal(await page.$('#chart-skill'), null);
       const requestCount = app.dataRequests.length;
       await page.$eval('#owner-direct-data input[data-field=on]', (node) => {
         node.value = '2026-12-09';
@@ -420,7 +420,7 @@ test(
       app.setDataAvailable(false);
       await page.reload();
       await page.waitForFunction(() => !document.getElementById('owner-memory-link').hidden);
-      assert.equal(await page.$eval('#chart-skill-picker', (node) => node.hidden), true);
+      assert.equal(await page.$eval('#owner-tool-catalog', (node) => node.hidden), true);
       assert.equal(await page.$eval('#owner-direct-data-disclosure', (node) => node.hidden), true);
       assert.equal(app.dataRequests.length, requestCount + 2);
       app.setDataAvailable(true);
@@ -1057,25 +1057,23 @@ test(
         });
       assert.equal(await page.$eval('#question', (node) => node.enterKeyHint), 'send');
       assert.equal(await page.$eval('#send', (node) => node.disabled), true);
-      await page.click('#chart-skill-toggle');
+      await page.click('#owner-tool-catalog-toggle');
       assert.ok(
-        await panelFits('#chart-skill-picker'),
+        await panelFits('#owner-tool-catalog'),
         'analysis panel fits above draft at ' + width
       );
-      assert.equal(await page.$eval('#owner-tool-inventory', (node) => node.open), false);
-      await page.click('#owner-tool-inventory > summary');
+      assert.equal(await page.$('#owner-tool-catalog select'), null);
+      assert.equal(await page.$('#chart-skill-clear'), null);
       assert.ok((await page.$eval('#owner-tool-list', (node) => node.innerText)).includes('PDF'));
       await page.keyboard.press('Escape');
-      assert.equal(await page.$eval('#chart-skill-picker', (node) => node.open), false);
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'chart-skill-toggle');
-      await page.click('#chart-skill-toggle');
-      await page.select('#chart-skill', 'financial-chart@1');
-      assert.equal(await page.$eval('#chart-skill-picker', (node) => node.open), false);
-      await page.click('#chart-skill-clear');
-      assert.equal(await page.$eval('#chart-skill', (node) => node.value), '');
-      await page.click('#chart-skill-toggle');
+      assert.equal(await page.$eval('#owner-tool-catalog', (node) => node.open), false);
+      assert.equal(
+        await page.evaluate(() => document.activeElement.id),
+        'owner-tool-catalog-toggle'
+      );
+      await page.click('#owner-tool-catalog-toggle');
       await page.click('#question');
-      assert.equal(await page.$eval('#chart-skill-picker', (node) => node.open), false);
+      assert.equal(await page.$eval('#owner-tool-catalog', (node) => node.open), false);
       await page.type('#question', '未发送草稿');
       await page.click('#owner-direct-data-toggle');
       await page.waitForSelector('#owner-direct-data select', { visible: true });
@@ -1142,8 +1140,6 @@ test(
       );
       await page.select('#research-depth', 'deep');
       await page.keyboard.press('Escape');
-      await page.click('#chart-skill-toggle');
-      await page.select('#chart-skill', 'financial-chart@1');
       await page.$eval('#question', (node) => {
         node.value = '';
         node.dispatchEvent(new Event('input', { bubbles: true }));
@@ -1151,12 +1147,15 @@ test(
       });
       await page.keyboard.press('Enter');
       assert.equal(writes.length, 0);
-      await page.type('#question', '合成问题');
+      await page.type('#question', '根据季度数据画个收入图并解释');
       await page.keyboard.down('Shift');
       await page.keyboard.press('Enter');
       await page.keyboard.up('Shift');
       await page.type('#question', '第二行');
-      assert.equal(await page.$eval('#question', (node) => node.value), '合成问题\n第二行');
+      assert.equal(
+        await page.$eval('#question', (node) => node.value),
+        '根据季度数据画个收入图并解释\n第二行'
+      );
       await page.$eval('#question', (node) => {
         node.dispatchEvent(
           new CompositionEvent('compositionstart', { bubbles: true, data: '合成' })
@@ -1206,9 +1205,10 @@ test(
       await page.waitForFunction(() =>
         document.querySelector('#transcript').textContent.includes('合成回答')
       );
-      assert.equal(writes[0].question, '合成问题\n第二行');
+      assert.equal(writes[0].question, '根据季度数据画个收入图并解释\n第二行');
       assert.equal(writes[0].researchDepth, 'deep');
-      assert.equal(writes[0].chartSkill, 'financial-chart@1');
+      assert.equal(Object.hasOwn(writes[0], 'chartSkill'), false);
+      assert.equal(writes[0].skillId, 'auto');
       assert.equal(await page.$eval('#question', (node) => node.value), '');
       failNext = true;
       await page.focus('#question');
