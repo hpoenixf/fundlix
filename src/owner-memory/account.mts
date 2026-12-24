@@ -4,6 +4,7 @@ import { withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
 import { createOwnerMemoryHandler } from './http.mts';
 import { createOwnerMemoryStore } from './pg.mts';
 import type { ImportHost } from './import.mts';
+import { selectAccountMemoryRecall } from './account-recall.mts';
 
 // A local lexical index for owner-entered and conversational text. Never mix these features
 // with a semantic encoder, or send the user's memory to a model on save.
@@ -54,10 +55,30 @@ export function accountMemory(connectionString: string, trustedOrigin: string, p
       captureEmbedLocal: encode,
       conversationAnchors: selfReportAnchors
     });
-  const store = makeStore({
+  const originalStore = makeStore({
     query: (sql, values) =>
       withPostgresRuntimeScope(connectionString, { scope }, (tx) => tx.query(sql, values))
   });
+  const store: typeof originalStore = {
+    ...originalStore,
+    async recall(workspace, question, options) {
+      if (workspace !== scope) throw Error('OWNER_MEMORY_SCOPE_CHANGED');
+      // Preserve the existing trusted nearest-order rollback and ordinary
+      // management queries. Supplemental selection is native conversation-only.
+      const strict = await originalStore.recall(workspace, question, options);
+      if (typeof question !== 'string' || !options?.conversation || options.order === 'nearest@1')
+        return strict;
+      try {
+        // Both reads use the existing native scope transaction. The local pool
+        // is bounded by the ordinary store and never becomes a provider prompt.
+        // A failed supplemental read must not replace the original vector result.
+        const pool = await originalStore.list(workspace);
+        return selectAccountMemoryRecall(question, strict, pool);
+      } catch {
+        return strict;
+      }
+    }
+  };
   const memoryImport: ImportHost = {
     // The management action is already an explicit, validated invocation of
     // exactly one deterministic template tool. There is no private-text or
