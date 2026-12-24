@@ -7,7 +7,7 @@ test('Data can validate a Wind observation without importing a Workspace, key ho
     load(url, context, next) {
       if (
         url.includes('/src/gui-host/') ||
-        /\/src\/adapters\/wind\/(?:owner-host\.mts|wind-fund\.mjs)(?:\?|$)/u.test(url)
+        /\/src\/adapters\/wind\/(?:owner-host\.mts|wind-fund\.mts)(?:\?|$)/u.test(url)
       )
         throw Error('Unexpected credential, transport or Workspace module: ' + url);
       return next(url, context);
@@ -17,10 +17,20 @@ test('Data can validate a Wind observation without importing a Workspace, key ho
     for (const guarded of [
       '../src/gui-host/owner-wind.mts',
       '../src/adapters/wind/owner-host.mts',
-      '../src/adapters/wind/wind-fund.mjs'
+      '../src/adapters/wind/wind-fund.mts'
     ])
       await assert.rejects(import(guarded + '?guard-probe'), /Unexpected credential/);
-    await import('../src/data/owner-sources.mjs');
+    const { catalog, validateRead } = await import('../src/data/owner-sources.mjs');
+    const sources = catalog({ wind: 'synthetic-configured-key' });
+    const wind = validateRead(
+      { handle: 'wind-close', symbol: '510300.SH', on: '2026-06-02' },
+      sources
+    );
+    assert.equal(wind.handle, 'wind-close');
+    assert.equal(
+      validateRead({ handle: 'nyfed-sofr', on: '2026-06-02' }, sources).handle,
+      'nyfed-sofr'
+    );
     const { windProvider } = await import('../src/data/wind.mjs');
     const q = { windCode: '510300.SH', beginDate: '2026-06-01', endDate: '2026-06-02' };
     let observed = 0;
