@@ -46,6 +46,7 @@ import {
   confirmSuggestedConversationMemory
 } from '../owner-memory/conversation-capture.mjs';
 import { ownerToolCatalog } from './tool-catalog.mts';
+import { projectMemoryActionCard, projectScheduleActionCard } from '../actions/workspace-card.mts';
 import { isResearchSkillChoice } from '../finance/financial-analysis-methods.mts';
 import {
   INPUT_CHART_SKILL,
@@ -394,6 +395,8 @@ const assets = new Map([
   ['/clarification.mjs', ['clarification.mjs', 'text/javascript']],
   ['/answer-feedback.mjs', ['answer-feedback.mjs', 'text/javascript']],
   ['/answer-controls.mjs', ['answer-controls.mjs', 'text/javascript']],
+  ['/workspace-action-card.mjs', ['workspace-action-card.mjs', 'text/javascript']],
+  ['/workspace-card.mjs', ['workspace-card.mjs', 'text/javascript']],
   ['/request-usage.mjs', ['request-usage.mjs', 'text/javascript']],
   ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']],
   ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']],
@@ -1217,9 +1220,14 @@ async function openWorkspace(
           else canAnswer = question?.view.state === 'waiting';
         }
       }
+      const actionCards = [
+        projectMemoryActionCard(memoryCapture),
+        projectScheduleActionCard(scheduleProposal)
+      ].filter((card) => card !== undefined);
       messages.push({
         ...(memoryCapture ? { memoryCapture } : {}),
         ...(scheduleProposal ? { scheduleProposal } : {}),
+        ...(actionCards.length ? { actionCards } : {}),
         id: m.messageId,
         runId: m.runId,
         ...(source
@@ -2141,13 +2149,14 @@ async function openWorkspace(
           req.method === 'GET'
             ? undefined
             : new Uint8Array(await readBody(req, OWNER_MEMORY_JSON_LIMIT));
-        const result = await handleMemory(
-          new Request(new URL(target, origin), {
-            method: req.method,
-            headers: requestHeaders,
-            body
-          })
-        );
+        const memoryRequest = new Request(new URL(target, origin), {
+          method: req.method,
+          headers: requestHeaders,
+          body
+        });
+        const result = builtinMemory
+          ? await builtinMemory.handle(memoryRequest, accountOwnerSession?.(req))
+          : await handleMemory(memoryRequest);
         if (!result) reject(404, 'NOT_FOUND');
         const privacy = { 'cache-control': 'private, no-store', vary: 'Cookie' };
         if (result.status === 204) {
@@ -2699,7 +2708,8 @@ async function openWorkspace(
           input.callId
         );
         if (!result) reject(404, 'NOT_FOUND');
-        return send(200, result, undefined, {
+        const actionCard = projectMemoryActionCard(result);
+        return send(200, { ...result, ...(actionCard ? { actionCard } : {}) }, undefined, {
           'cache-control': 'private, no-store',
           vary: 'Cookie'
         });

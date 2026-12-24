@@ -1,6 +1,6 @@
 # Import preferences into an Owner workspace
 
-Open **记忆管理 → 发起记忆迁移**. Edit the request and choose the scope before sending. Copy the resulting prompt into an assistant of your choice. Remove private data from its reply before pasting it into the same panel. Review the proposed additions and supplements. Rewrite uncertain entries with a precise scope or date, preview the edits, then save the selected entries.
+Open **记忆管理 → 导入记忆**. Edit the request and choose the scope before sending. Copy the resulting prompt into an assistant of your choice. Remove private data from its reply before pasting it into the same panel. Review the proposed additions and supplements. Rewrite uncertain entries with a precise scope or date, preview the edits, then save the selected entries.
 
 The receipt lists saved, pending, unsuccessful and skipped items separately. Only verified writes appear in the summary. If the connection fails, refresh and compare the batch prefix before doing anything else. **撤销迁移** removes unchanged entries from future retrieval. Edits and disabled entries with later versions survive undo. Earlier answers stay intact.
 
@@ -20,7 +20,13 @@ For an automated UI check with local Chrome and a separately installed Playwrigh
 
 Run `bash scripts/acceptance/owner-memory-postgres.sh` with Docker for the disposable pgvector qualification. It uses the actual Workspace HTTP, storage and dispatch paths. A synthetic encoder and simulated model make the same question reproducible before preview, after preview, after confirmation and after undo. This verifies the supplied references and recorded answers. Model quality and external assistant behavior require separate evaluation.
 
+## Native Account workbench
+
+The authenticated Account workspace enables import automatically when the existing Owner memory tables qualify. It uses the same restricted Workspace transaction, local character-bigram encoder and memory records as manual memory and ordinary conversation recall. No new credential or database migration is needed. An explicit management action selects the fixed local prompt template without a model call; the preview never invokes an external assistant. The Account session is revalidated against the server-selected workspace, including each confirmation or undo. Temporary sessions and callers lacking the original Account session cannot enable import. An actual SQL failure rolls back the native transaction before any success receipt.
+
 ## Host integration
+
+The following adapter is for custom hosts, not another required setup step for the native Account workbench.
 
 Mount one long-lived handler per trusted origin. Return the authenticated owner's workspace ID and explicit `temporary: false` from the server session resolver. Configure the existing [Owner recall path](owner-conversation-memory-capture.md) separately, in the same embedding space.
 
@@ -39,4 +45,4 @@ The preview accepts up to 8 KiB and 32 items. Its Chinese and English rules are 
 
 An inference label such as **推断** applies to the statements below it, including nested headings. Review the underlying evidence before rewriting them as confirmed preferences. When two limits might apply to the same money, the preview withholds the checkboxes. Combine related statements into one clear entry or review the saved record first. A separately scoped limit may supplement a general portfolio preference.
 
-Keep request bodies out of host logs and analytics. Tickets and filtered candidates expire ten minutes after prompt generation and live in one handler process. Route a review to that process throughout. A restart requires a fresh preview. PostgreSQL serializes imports per workspace and isolates failed entries with savepoints. Batch references, source label and position survive in the normal Owner records. The management list exposes up to 200 current entries and importing stops when this limit is reached. Undo uses the visible batch and the existing version-checked deletion path.
+Keep request bodies out of host logs and analytics. Tickets and filtered candidates expire ten minutes after prompt generation and live in one handler process. Route a review to that process throughout. A restart requires a fresh preview. The standalone PostgreSQL adapter serializes imports per workspace and isolates failed entries with savepoints; the native Account adapter instead retains its existing scoped transaction and rolls back on SQL errors. Batch references, source label and position survive in the normal Owner records. The management list exposes up to 200 current entries and importing stops when this limit is reached. Undo uses the visible batch and the existing version-checked deletion path.

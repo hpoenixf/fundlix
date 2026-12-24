@@ -846,14 +846,20 @@ test(
         await page.locator('#owner-timeline-link:not([hidden])').waitFor({ state: 'attached' });
         if (width === 390 && !(await page.locator('#owner-timeline-link').isVisible()))
           await page.locator('#history-toggle').click();
+        const entry = await page.locator('#owner-timeline-link').getAttribute('href');
+        const returnScope = entry.includes('&workspace=') ? ownerBinding : undefined;
         await page.locator('#owner-timeline-link').click();
-        await page.waitForURL(origin + '/timeline');
+        await page.waitForURL(origin + entry);
         await page.locator('#timeline-items > li').nth(19).waitFor();
         const calls = () => requests.filter((req) => req.path.startsWith('/api/owner-timeline'));
         const bodyCalls = () =>
           requests.filter((req) => req.path.endsWith('/body')).map((req) => req.path);
         assert.equal(calls().length, 1, 'one initial list');
-        assert.equal(calls()[0].binding, undefined, 'the initial marker is server-issued');
+        assert.equal(
+          calls()[0].binding,
+          returnScope,
+          'the prior Workspace marker is bound only when returning'
+        );
         assert.deepEqual(bodyCalls(), [], 'no eager body reads');
         assert.equal(await page.locator('#timeline-items > li').count(), 20);
         assert.equal(await page.getByText('Sibling browser fixture.', { exact: true }).count(), 0);
@@ -2667,6 +2673,7 @@ test(
     await page.locator('#daily-question').fill('合成账户追踪');
     await page.locator('#daily-time').fill('12:30');
     await page.locator('#daily-enabled').uncheck();
+    await page.locator('#daily-use-original').check();
     await page.locator('#daily-save').click();
     await page.getByRole('heading', { name: '合成账户追踪' }).waitFor();
     await page.reload();
@@ -2897,6 +2904,15 @@ test(
     }
     const first = await turn([...schedulePrompts.keys()][0]);
     assert.equal(first.row.scheduleProposal?.status, 'draft');
+    assert.deepEqual(first.row.actionCards, [
+      {
+        schemaVersion: 'workspace-action-card@1',
+        type: 'schedule-create',
+        status: 'awaiting-confirmation',
+        object: { type: 'scheduled-task' },
+        actionId: first.row.scheduleProposal.requestId
+      }
+    ]);
     assert.equal(first.row.scheduleProposal.localTime, '09:00');
     assert.equal(first.row.scheduleProposal.question, scheduleQuestion);
     assert.equal(first.row.scheduleProposal.compilation, 'compiled');
@@ -2913,11 +2929,13 @@ test(
     assert.equal(second.row.scheduleProposal?.localTime, '09:00');
     const unclear = await turn([...schedulePrompts.keys()][2]);
     assert.equal(unclear.row.scheduleProposal?.missing, 'time');
+    assert.equal(unclear.row.actionCards[0].status, 'proposed');
     const workdays = await turn([...schedulePrompts.keys()][3]);
     assert.equal(workdays.row.scheduleProposal?.missing, 'unsupported-timing');
     const invalid = await turn([...schedulePrompts.keys()][4]);
     assert.equal(invalid.row.scheduleProposal?.compilation, 'unconfirmed');
     assert.equal(invalid.row.scheduleProposal?.compiledPrompt, undefined);
+    assert.equal(invalid.row.actionCards[0].status, 'awaiting-confirmation');
     const ordinary = await turn('请解释定时任务的历史记录，不要创建任何新任务');
     assert.equal(ordinary.row.scheduleProposal, undefined);
     assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
@@ -2939,7 +2957,18 @@ test(
     assert.deepEqual((await call('/api/daily-watch', body, owner, headers)).body, saved.body);
     assert.equal((await f.read('/api/daily-watch')).body.items.length, 1);
     assert.deepEqual((await f.read('/api/daily-watch', subjects[1])).body.items, []);
-    assert.equal((await f.read(first.path)).body.messages[0].scheduleProposal.status, 'saved');
+    const readback = (await f.read(first.path)).body.messages[0];
+    assert.equal(readback.scheduleProposal.status, 'saved');
+    assert.deepEqual(readback.actionCards, [
+      {
+        schemaVersion: 'workspace-action-card@1',
+        type: 'schedule-create',
+        status: 'succeeded',
+        object: { type: 'scheduled-task', id: proposal.requestId },
+        actionId: proposal.requestId,
+        receipt: { id: proposal.requestId }
+      }
+    ]);
     assert.equal(
       f.modelCalls(),
       11,
@@ -3296,10 +3325,105 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
         }
         assert.fail('account memory turn did not complete');
       }
-      assert.equal((await list(subjects[0])).body.memories.length, 0);
+      // The previous external preview host advertised import even though the
+      // native Account mount did not. Exercise the actual signed-in route,
+      // its existing scope/transaction, and the same subsequent recall path.
+      const nativeList = await list(subjects[0]);
+      assert.equal(nativeList.status, 200);
+      assert.equal(nativeList.body.memoryImport, true);
+      assert.deepEqual(nativeList.body.memories, []);
+      const invoke = (subject, data, binding = workspace[subject]?.usageScope) =>
+        http(app, '/api/owner/memories/import', {
+          subject,
+          method: 'POST',
+          body: data,
+          headers: binding ? { [scopeHeader]: binding } : {}
+        });
+      const beforeImport = seen.length;
+      const generate = {
+        action: 'memory_import.generate_prompt',
+        scopes: ['investment', 'communication'],
+        intent: '生成记忆提示词'
+      };
+      assert.equal((await invoke(undefined, generate)).status, 401);
+      assert.equal(
+        (await invoke(subjects[1], generate, workspace[subjects[0]].usageScope)).status,
+        412
+      );
+      const generated = await invoke(subjects[0], generate);
+      assert.equal(generated.status, 200);
+      assert.match(generated.body.prompt, /第三人称/);
+      const importedFact = '我偏好答复先给结论，再举例';
+      const previewRequest = {
+        action: 'memory_import.preview',
+        assistant: 'ChatGPT',
+        ticket: generated.body.ticket,
+        paste: [
+          importedFact + '。',
+          '海棠备用金用于2027年9月学费，仅这一笔要控制波动',
+          '推断：整体保守',
+          '密码 SYNTHETIC_FIXTURE'
+        ].join('\n')
+      };
+      assert.equal((await invoke(subjects[1], previewRequest)).status, 400);
+      const preview = await invoke(subjects[0], previewRequest);
+      assert.equal(preview.status, 200);
+      assert.deepEqual(
+        preview.body.cards.map((card) => card.status),
+        ['add', 'add', 'review', 'skip']
+      );
+      assert.doesNotMatch(JSON.stringify(preview.body), /SYNTHETIC_FIXTURE/);
+      assert.deepEqual((await list(subjects[0])).body.memories, []);
+      const confirm = {
+        action: 'memory_import.confirm',
+        batch: preview.body.batch,
+        selected: [0]
+      };
+      assert.equal((await invoke(subjects[1], confirm)).status, 400);
+      const confirmed = await Promise.all([
+        invoke(subjects[0], confirm),
+        invoke(subjects[0], confirm)
+      ]);
+      assert.ok(confirmed.every((r) => r.status === 200));
+      assert.equal(confirmed.filter((r) => r.body.replay).length, 1);
+      assert.deepEqual(
+        confirmed.find((r) => r.body.items).body.items.map((i) => i.status),
+        ['saved', 'skipped', 'review', 'skipped']
+      );
+      const persisted = (await list(subjects[0])).body.memories;
+      assert.equal(persisted.length, 1);
+      assert.equal(persisted[0].body, importedFact);
+      assert.equal(persisted[0].source.kind, 'import');
+      assert.equal(persisted[0].source.ref, 'import:' + preview.body.batch + ':0');
+      assert.deepEqual((await list(subjects[1])).body.memories, []);
+      assert.equal(seen.length, beforeImport, 'import must not call a model');
+      await turn(subjects[0], '我偏好什么？');
+      assert.deepEqual(seen.at(-1).reference, [importedFact]);
+      await turn(subjects[1], '我偏好什么？');
+      assert.deepEqual(seen.at(-1).reference, []);
+      const undo = { action: 'memory_import.undo', batch: preview.body.batch };
+      assert.equal((await invoke(subjects[1], undo)).status, 400);
+      const undone = await invoke(subjects[0], undo);
+      assert.equal(undone.status, 200);
+      assert.deepEqual(undone.body.removed, [persisted[0].id]);
+      assert.deepEqual((await list(subjects[0])).body.memories, []);
+      await turn(subjects[0], '我偏好什么？');
+      assert.deepEqual(seen.at(-1).reference, []);
+
       const receipt = await turn(subjects[0], write);
       assert.equal(receipt.memoryCapture?.status, 'saved');
       assert.equal(receipt.memoryCapture.body, fact);
+      assert.deepEqual(receipt.actionCards, [
+        {
+          schemaVersion: 'workspace-action-card@1',
+          type: 'memory-update',
+          status: 'succeeded',
+          object: { type: 'owner-memory', id: receipt.memoryCapture.id },
+          decision: receipt.memoryCapture.decision,
+          body: fact,
+          receipt: { id: receipt.memoryCapture.id, version: receipt.memoryCapture.version }
+        }
+      ]);
       const first = (await list(subjects[0])).body.memories;
       assert.equal(first.length, 1);
       assert.equal(first[0].body, fact);

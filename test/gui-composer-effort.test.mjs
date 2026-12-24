@@ -5,6 +5,8 @@ import { createContext, runInContext } from 'node:vm';
 import { createAnswerSources } from '../dist/browser/answer-sources.mjs';
 import { answerControl, answerIcon } from '../dist/browser/answer-controls.mjs';
 import { disposeAnswerFeedback } from '../dist/browser/answer-feedback.mjs';
+import { memoryActionCard, scheduleActionCard } from '../dist/browser/workspace-card.mjs';
+import { createWorkspaceActionCard } from '../dist/browser/workspace-action-card.mjs';
 import { mountOwnerMemory } from '../dist/browser/owner-memory.mjs';
 import {
   mountScheduleManagementPage,
@@ -109,6 +111,9 @@ function boot({ realSelect = false } = {}) {
     answerControl,
     answerIcon,
     disposeAnswerFeedback,
+    memoryActionCard,
+    scheduleActionCard,
+    createWorkspaceActionCard,
     mountOwnerMemory,
     mountScheduleManagementPage,
     readScheduleManagement,

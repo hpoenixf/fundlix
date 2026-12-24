@@ -510,7 +510,20 @@ test(
             phase: 'terminal',
             working: false,
             output: { answer: '合成结构化提议' },
-            scheduleProposal: proposal
+            scheduleProposal: proposal,
+            ...(proposal.kind === 'draft'
+              ? {
+                  actionCards: [
+                    {
+                      schemaVersion: 'workspace-action-card@1',
+                      type: 'schedule-create',
+                      status: 'awaiting-confirmation',
+                      object: { type: 'scheduled-task' },
+                      actionId: requestId
+                    }
+                  ]
+                }
+              : {})
           });
           return reply({ id: messageId, runId: turns.at(-1).runId, status: 'completed' }, 202);
         }
@@ -526,6 +539,10 @@ test(
         await page.type('#question', '帮我每天上午洪水预警');
         await page.click('#send');
         await waitText('[aria-label="定时任务提议"]', '请告诉我具体执行时间');
+        assert.equal(
+          await page.$eval('[aria-label="定时任务提议"]', (node) => node.dataset.actionStatus),
+          'proposed'
+        );
         assert.equal(writes.filter((path) => path.startsWith('/api/daily-watch')).length, 0);
         await page.type('#question', draft);
         await page.click('#send');
@@ -535,6 +552,13 @@ test(
           )
         );
         assert.equal(writes.filter((path) => path.startsWith('/api/daily-watch')).length, 0);
+        assert.equal(
+          await page.$eval(
+            '[data-action-type="schedule-create"][data-action-status="awaiting-confirmation"]',
+            (node) => node.getAttribute('aria-label')
+          ),
+          '定时任务提议'
+        );
         await page.$eval('[aria-label="定时任务提议"] button', (node) => node.click());
         await waitText('#schedule-status', '未保存任何改动');
         assert.equal(await page.$eval('#schedule-form-slot', (node) => node.hidden), true);
@@ -847,11 +871,20 @@ test(
       working: false,
       question: '先前合成问题 ' + n,
       output: { answer: '先前合成回答 ' + n },
-      memoryCapture: {
-        status: saved.has(n) ? 'saved' : 'confirmation-required',
-        body: '合成偏好 ' + n,
-        callId: 'memory-call-' + n
-      }
+      memoryCapture: saved.has(n)
+        ? {
+            decision: 'suggested',
+            status: 'saved',
+            body: '合成偏好 ' + n,
+            id: '01234567-89ab-cdef-0123-456789abcdef',
+            version: n
+          }
+        : {
+            decision: 'suggested',
+            status: 'confirmation-required',
+            body: '合成偏好 ' + n,
+            callId: 'memory-call-' + n
+          }
     });
     for (const width of [1280, 390]) {
       const page = await browser.newPage();
@@ -891,6 +924,7 @@ test(
             messages: [
               memoryTurn(1, saved),
               memoryTurn(2, saved),
+              memoryTurn(3, saved),
               {
                 id: 'clarification',
                 runId: 'original-run',
@@ -909,9 +943,11 @@ test(
           writes.push([path, JSON.parse(request.postData() ?? '{}')]);
           const memory = /\/messages\/memory-(\d)\/confirm-memory$/.exec(path);
           if (memory) {
-            await new Promise((resolve) => releases.set(Number(memory[1]), resolve));
-            saved.add(Number(memory[1]));
-            return send({ status: 'saved', body: '合成偏好 ' + memory[1] });
+            const n = Number(memory[1]);
+            if (n === 3) return send({ error: 'FIXTURE_MEMORY_RESPONSE_LOST' }, 503);
+            await new Promise((resolve) => releases.set(n, resolve));
+            saved.add(n);
+            return send(memoryTurn(n, saved).memoryCapture);
           }
           if (path === conversationPath + '/messages/clarification/clarification') {
             clarificationScopes.push(request.headers()['x-owner-timeline-workspace']);
@@ -956,6 +992,22 @@ test(
         })),
         { text: '合成补充', focused: true, start: 1, end: 3 }
       );
+      const unknown = '[data-turn-id="memory-3"] .workspace-action-card';
+      await page.click(unknown + ' button');
+      await page.waitForFunction(
+        (selector) =>
+          document.querySelector(selector)?.dataset.actionStatus === 'unknown' &&
+          document.querySelector(selector + ' button')?.textContent === '核对原记忆状态',
+        {},
+        unknown
+      );
+      await page.click(unknown + ' button');
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector)?.textContent.includes('尚未读回保存结果'),
+        {},
+        unknown
+      );
+      assert.equal(await page.$eval(unknown + ' button', (el) => el.textContent), '核对原记忆状态');
       await page.click('[data-turn-id="memory-2"] .workspace-memory-receipt button');
       await page.click(action);
       await page.waitForFunction(
@@ -977,6 +1029,11 @@ test(
         { text: '合成补充', readOnly: true }
       );
       assert.equal(await page.$eval(action, (node) => node.textContent), '核对原任务状态');
+      assert.equal(
+        await page.$eval(unknown + ' button', (el) => el.textContent),
+        '核对原记忆状态',
+        'unrelated memory receipt must not restore a previous write button'
+      );
       committed = true;
       await page.click(action);
       await page.waitForFunction(
@@ -986,8 +1043,19 @@ test(
         {},
         panel
       );
+      assert.equal(await page.$eval(unknown + ' button', (el) => el.textContent), '核对原记忆状态');
+      saved.add(3);
+      await page.click(unknown + ' button');
+      await page.waitForFunction(
+        (selector) =>
+          document.querySelector(selector)?.dataset.actionStatus === 'succeeded' &&
+          !document.querySelector(selector + ' button'),
+        {},
+        unknown
+      );
       assert.deepEqual(writes, [
         [conversationPath + '/messages/memory-1/confirm-memory', { callId: 'memory-call-1' }],
+        [conversationPath + '/messages/memory-3/confirm-memory', { callId: 'memory-call-3' }],
         [conversationPath + '/messages/memory-2/confirm-memory', { callId: 'memory-call-2' }],
         [
           conversationPath + '/messages/clarification/clarification',
@@ -1001,7 +1069,7 @@ test(
         ]
       ]);
       assert.deepEqual(clarificationScopes, [scope]);
-      assert.deepEqual(scopedReads, [scope]);
+      assert.deepEqual(scopedReads, [scope, scope, scope]);
       assert.deepEqual(faults, []);
       await page.close();
     }
@@ -1414,7 +1482,13 @@ async function answerToolbarFixture(page, app) {
         older: null,
         messages: [
           turn('ordinary', ordinary, {
-            memoryCapture: { status: 'saved', body: '合成偏好：先看结论。' }
+            memoryCapture: {
+              decision: 'explicit',
+              status: 'saved',
+              body: '合成偏好：先看结论。',
+              id: '01234567-89ab-cdef-0123-456789abcdef',
+              version: 1
+            }
           }),
           turn('research', research.replace('HEADLESS_CITATION', ref), {
             deepProgress: { phase: 'delivered', originalsRead: 1 },
@@ -1691,6 +1765,327 @@ test(
       );
       assert.deepEqual(faults, []);
       await page.close();
+    }
+  }
+);
+
+test(
+  'cross-conversation history returns to the exact previously selected chat without loading a different Workspace',
+  { skip: !process.env.GUI_OWNER_PREVIEW_PUPPETEER, timeout: 60000 },
+  async (t) => {
+    const { readFile } = await import('node:fs/promises');
+    const { launch } = await import(process.env.GUI_OWNER_PREVIEW_PUPPETEER);
+    const app = await launchOwnerWorkspacePreview();
+    t.after(() => app.close());
+    const browser = await launch({
+      executablePath: process.env.GUI_OWNER_PREVIEW_CHROMIUM,
+      headless: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage']
+    });
+    t.after(() => browser.close());
+    const a = 'a'.repeat(64),
+      b = 'b'.repeat(64);
+    const older = 'fixture-older',
+      newest = 'fixture-newer',
+      messageId = 'fixture-message';
+    const question = '合成的历史问题';
+    const original = {
+      conversationId: older,
+      messageId,
+      submittedAt: '2026-12-01T01:00:00Z',
+      question,
+      status: 'completed',
+      working: false,
+      detailHref: '/api/conversations/' + older + '?turns=50&through=' + messageId,
+      answerHref: '/api/conversations/' + older + '/messages/' + messageId + '/body'
+    };
+    for (const width of [390, 1280]) {
+      const context = await browser.createBrowserContext();
+      try {
+        const page = await context.newPage();
+        page.setDefaultTimeout(6500);
+        await page.setViewport({
+          width,
+          height: 844,
+          isMobile: width === 390,
+          hasTouch: width === 390
+        });
+        const reads = [],
+          writes = [],
+          faults = [];
+        let scope = a;
+        page.on('pageerror', (error) => faults.push(error.message));
+        await page.setRequestInterception(true);
+        page.on('request', async (request) => {
+          const url = new URL(request.url()),
+            path = url.pathname;
+          if (url.origin !== app.origin) return request.abort();
+          const binding = request.headers()['x-owner-timeline-workspace'];
+          const send = (body, status = 200, headers = {}) =>
+            request.respond({
+              status,
+              headers,
+              contentType: 'application/json',
+              body: JSON.stringify(body)
+            });
+          const file = async (path, contentType) =>
+            request.respond({
+              status: 200,
+              contentType,
+              body: await readFile(new URL(path, import.meta.url))
+            });
+          if (
+            path === '/timeline' ||
+            path === '/owner-timeline.css' ||
+            path === '/owner-timeline.mjs'
+          )
+            return path === '/timeline'
+              ? file('../src/gui/owner-timeline.html', 'text/html')
+              : path.endsWith('.css')
+                ? file('../src/gui/owner-timeline.css', 'text/css')
+                : file('../dist/browser/owner-timeline.mjs', 'text/javascript');
+          if (path === '/' && url.searchParams.has('timelineOriginal')) {
+            if (url.searchParams.get('timelineOriginal') !== scope)
+              return send({ error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, 412);
+            return file('../src/gui/index.html', 'text/html');
+          }
+          if (path === '/api/workspace')
+            return send({
+              projectId: 'synthetic-owner',
+              usageScope: scope,
+              mode: 'live-research',
+              liveNotice: { freeform: true },
+              capabilities: ['owner-timeline'],
+              conversations: [
+                { id: newest, title: '最近会话' },
+                { id: older, title: '以前的会话' }
+              ],
+              sources: [],
+              turnPagination: true
+            });
+          if (path === '/api/owner-timeline') {
+            reads.push(binding);
+            if (binding && binding !== scope)
+              return send({ error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, 412);
+            return send({ items: [original], nextCursor: null }, 200, {
+              'x-owner-timeline-workspace': scope
+            });
+          }
+          if (path === '/api/conversations/' + older || path === '/api/conversations/' + newest) {
+            if (binding && binding !== scope)
+              return send({ error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, 412);
+            return send({
+              id: path.endsWith(older) ? older : newest,
+              older: null,
+              messages: path.endsWith(older)
+                ? [
+                    {
+                      id: messageId,
+                      status: 'completed',
+                      working: false,
+                      question,
+                      output: { answer: '合成回答' }
+                    }
+                  ]
+                : []
+            });
+          }
+          if (request.method() !== 'GET' && !path.startsWith('/api/auth/')) {
+            writes.push(path);
+            return path.endsWith('/messages')
+              ? send({ error: 'FIXTURE_RECEIPT_UNAVAILABLE' }, 503)
+              : send({ error: 'UNEXPECTED_WRITE' }, 405);
+          }
+          return request.continue();
+        });
+        await page.goto(app.origin + '/account/login');
+        await page.type('#email', app.signIn.email);
+        await page.type('#password', app.signIn.password);
+        await page.click('#login button');
+        await page.waitForSelector('#question:not([disabled])');
+        if (
+          (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
+        )
+          await page.click('#history-toggle');
+        await page.locator('[data-conversation="' + older + '"]').click();
+        const selected = async () => {
+          await page.waitForFunction(
+            (id) =>
+              document
+                .querySelector('[data-conversation="' + id + '"]')
+                ?.getAttribute('aria-current') === 'true',
+            {},
+            older
+          );
+          await page.waitForSelector('[data-turn-id="' + messageId + '"]');
+          await page.waitForSelector('#question:not([disabled])');
+        };
+        const timeline = async () => {
+          if (
+            (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
+          )
+            await page.click('#history-toggle');
+          await page.click('#owner-timeline-link');
+          await page.waitForSelector('#timeline-items > li');
+        };
+        await selected();
+        // Browser Back/Forward must restore both the selected conversation and its
+        // actual transcript, not just mutate the address of the unrelated chat.
+        if (
+          (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
+        )
+          await page.click('#history-toggle');
+        await page.locator('[data-conversation="' + newest + '"]').click();
+        await page.waitForFunction(
+          (id) =>
+            document
+              .querySelector('[data-conversation="' + id + '"]')
+              ?.getAttribute('aria-current') === 'true',
+          {},
+          newest
+        );
+        await page.waitForSelector('#question:not([disabled])');
+        await page.goBack();
+        await selected();
+        await page.waitForFunction(
+          (q) => document.querySelector('#transcript').textContent.includes(q),
+          {},
+          question
+        );
+        assert.equal(new URL(page.url()).hash, '#' + older);
+        await page.goForward();
+        await page.waitForFunction(
+          (id) =>
+            document
+              .querySelector('[data-conversation="' + id + '"]')
+              ?.getAttribute('aria-current') === 'true' &&
+            !document.querySelector('#transcript').textContent.includes('合成的历史问题'),
+          {},
+          newest
+        );
+        assert.equal(new URL(page.url()).hash, '#' + newest);
+        // Return to the older conversation for the already-qualified timeline roundtrip.
+        await page.goBack();
+        await selected();
+        await page.waitForSelector('[data-turn-id="' + messageId + '"]');
+        // A bare conversation anchor must not be replaced by the latest chat.
+        await timeline();
+        assert.equal(reads.at(-1), a);
+        const back = '/?timelineOriginal=' + a + '#' + older;
+        assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), back);
+        await page.click('#timeline-return');
+        await selected();
+        assert.equal(page.url(), app.origin + back);
+        // Opening an exact message preserves that deeper anchor after another round trip.
+        await timeline();
+        await page.click('.timeline-original');
+        await selected();
+        await page.waitForSelector('[data-turn-id="' + messageId + '"]');
+        await timeline();
+        const pinned = back + '~' + messageId;
+        assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), pinned);
+        await page.click('#timeline-return');
+        await selected();
+        await page.waitForSelector('[data-turn-id="' + messageId + '"]');
+        await page.waitForSelector('#question:not([disabled])');
+        assert.equal(page.url(), app.origin + pinned);
+        // A stale original Workspace must clear the return target; a refresh
+        // obtains the new authorized timeline but never the old conversation.
+        const stale = '/timeline#return=' + older + '&workspace=' + a;
+        scope = b;
+        const staleUrl = app.origin + stale;
+        const readsBeforeStale = reads.length;
+        try {
+          await page.goto(staleUrl);
+        } catch (error) {
+          // The actual page can replace the stale address before Chrome settles
+          // this navigation. No other navigation or browser error is accepted.
+          if (!(error instanceof Error) || error.message !== 'net::ERR_ABORTED at ' + staleUrl)
+            throw error;
+        }
+        await page.waitForFunction(() => {
+          const status = document.querySelector('#timeline-status');
+          return (
+            location.pathname === '/timeline' &&
+            location.hash === '#workspace-changed' &&
+            !!status?.getClientRects().length &&
+            status.textContent.includes('工作台已切换')
+          );
+        });
+        assert.equal(page.url(), app.origin + '/timeline#workspace-changed');
+        assert.deepEqual(reads.slice(readsBeforeStale), [a]);
+        assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), '/');
+        assert.equal((await page.$$('#timeline-items > li')).length, 0);
+        await page.click('#timeline-reset');
+        await page.waitForSelector('#timeline-items > li');
+        assert.equal(reads.at(-1), undefined);
+        assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), '/');
+        // Do not accept arbitrary URLs, even if an attacker crafts a fragment.
+        await page.goto(app.origin + '/timeline#return=https://untrusted.example/&workspace=' + b);
+        await page.reload();
+        await page.waitForSelector('#timeline-items > li');
+        assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), '/');
+        assert.deepEqual(writes, []);
+        // A failed submission leaves an unknown original request. Browser
+        // history must not select another conversation or silently dispatch it.
+        await page.goto(app.origin + '/');
+        await page.waitForSelector('#question:not([disabled])');
+        if (
+          (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
+        )
+          await page.click('#history-toggle');
+        await page.locator('[data-conversation="' + older + '"]').click();
+        await selected();
+        await page.waitForSelector('[data-turn-id="' + messageId + '"]');
+        await page.waitForSelector('#question:not([disabled])');
+        if (
+          (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
+        )
+          await page.click('#history-toggle');
+        await page.locator('[data-conversation="' + newest + '"]').click();
+        await page.waitForFunction(
+          (id) =>
+            document
+              .querySelector('[data-conversation="' + id + '"]')
+              ?.getAttribute('aria-current') === 'true',
+          {},
+          newest
+        );
+        await page.waitForSelector('#question:not([disabled])');
+        await page.type('#question', '合成的结果未知问题');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(
+          () =>
+            document.querySelector('#send').dataset.retry === 'true' &&
+            !document.querySelector('#send').disabled
+        );
+        await page.evaluate(() => {
+          const events = [];
+          window.addEventListener('hashchange', (event) => events.push(new URL(event.newURL).hash));
+          window.fixtureNavigationEvents = events;
+        });
+        await page.goBack();
+        await page.waitForFunction(
+          (target, current) =>
+            window.fixtureNavigationEvents.includes('#' + target) &&
+            location.hash === '#' + current,
+          {},
+          older,
+          newest
+        );
+        assert.equal(
+          await page.$eval('[data-conversation="' + newest + '"]', (e) =>
+            e.getAttribute('aria-current')
+          ),
+          'true'
+        );
+        assert.equal(await page.$eval('#send', (e) => e.dataset.retry), 'true');
+        assert.equal(await page.$eval('#question', (e) => e.value), '合成的结果未知问题');
+        assert.deepEqual(writes, ['/api/conversations/' + newest + '/messages']);
+        assert.deepEqual(faults, []);
+      } finally {
+        await context.close();
+      }
     }
   }
 );

@@ -21,6 +21,13 @@ import {
 import { clarificationPanel } from './clarification.mts';
 import { answerFeedback, disposeAnswerFeedback } from './answer-feedback.mts';
 import { answerControl, answerIcon } from './answer-controls.mts';
+import { createWorkspaceActionCard } from './workspace-action-card.mts';
+import {
+  memoryActionCard,
+  scheduleActionCard,
+  type MemoryActionCard,
+  type OwnerScheduleProposal
+} from './workspace-card.mts';
 import { requestUsage } from './request-usage.mts';
 import { downloadAnswerImage } from './answer-image.mts';
 import { createFinancialChartView } from './financial-chart-view.mts';
@@ -72,24 +79,15 @@ type Workspace = {
   };
 };
 type Conversation = { id: string; messages: Turn[]; title?: string; older?: string | null };
-type MemoryReceipt = { status: string; body?: string; callId?: string };
-type OwnerScheduleProposal =
-  | {
-      kind: 'clarification';
-      missing: 'frequency' | 'time' | 'question' | 'unsupported-timing';
-      requestId: string;
-    }
-  | {
-      kind: 'draft';
-      question: string;
-      localTime: string;
-      onceOn?: string;
-      requestId: string;
-      status: 'draft' | 'saved' | 'unknown';
-      compilation: 'pending' | 'compiled' | 'unconfirmed';
-      compiledPrompt?: string;
-      enabled?: boolean;
-    };
+type MemoryReceipt = {
+  decision?: string;
+  status: string;
+  body?: string;
+  callId?: string;
+  id?: string;
+  version?: number;
+  actionCard?: unknown;
+};
 type Chart = { series?: { receiptId?: string }[] };
 type ChartBatch = { container: HTMLElement; finished: () => boolean; next: () => void };
 type Turn = {
@@ -123,6 +121,7 @@ type Turn = {
     sources?: Evidence[];
   };
   memoryCapture?: MemoryReceipt;
+  actionCards?: unknown[];
   scheduleProposal?: OwnerScheduleProposal;
   chartViews?: Chart[];
 };
@@ -2590,11 +2589,261 @@ function showAnswerCharts(response: HTMLElement, views: Chart[], blocks: HTMLEle
 // The identity includes the workspace, selection and original Run/request.
 const clarificationPanelKeys = new WeakMap<HTMLElement, string>();
 const feedbackPanelKeys = new WeakMap<HTMLElement, string>();
+type PendingMemoryCard = { key: string; actionId: string; body: string };
+const pendingMemoryPanels = new WeakMap<HTMLElement, PendingMemoryCard>();
+function memoryReceiptView(card: MemoryActionCard) {
+  switch (card.status) {
+    case 'succeeded':
+      return { status: 'saved', title: '已保存记忆', body: card.body };
+    case 'awaiting-confirmation':
+      return { status: 'confirmation-required', title: '建议记住', body: card.body };
+    case 'failed':
+      return {
+        status: card.disposition,
+        title: {
+          deleted: '这条记忆已删除',
+          disabled: '这条记忆已停用',
+          changed: '这条记忆已在管理页修改'
+        }[card.disposition]
+      };
+    case 'unknown':
+      return { status: 'not-saved', title: '未确认保存记忆' };
+  }
+}
+function renderMemoryAction(m: Turn, previous?: ReadonlyMap<string, HTMLElement>) {
+  if (!ownerMode()) return;
+  const capture = memoryActionCard(m.memoryCapture, m.actionCards);
+  const conversation = state.conversation,
+    selection = state.selection,
+    scope = state.workspace?.usageScope;
+  const key = JSON.stringify([
+    state.workspace?.projectId,
+    scope,
+    conversation,
+    selection,
+    m.id,
+    m.runId
+  ]);
+  const earlier = previous?.get(key);
+  const pending = earlier && pendingMemoryPanels.get(earlier);
+  // While an original save is unresolved, a delayed read showing the original
+  // suggestion (or missing receipt) cannot offer another POST.
+  if (
+    earlier &&
+    pending &&
+    (!capture ||
+      capture.status === 'unknown' ||
+      (capture.status === 'awaiting-confirmation' &&
+        capture.actionId === pending.actionId &&
+        capture.body === pending.body))
+  )
+    return earlier;
+  if (!capture) return;
+  const view = memoryReceiptView(capture);
+  const { panel, controls, setState } = createWorkspaceActionCard(document, capture, {
+    label: '对话记忆',
+    title: view.title,
+    body: view.body
+  });
+  panel.classList.add('workspace-memory-receipt');
+  panel.dataset.status = view.status;
+  if (capture.status !== 'awaiting-confirmation' || !conversation || !m.runId) return panel;
+  const actionId = capture.actionId,
+    runId = m.runId;
+  const current = () => {
+    if (
+      !panel.isConnected ||
+      state.selection !== selection ||
+      state.conversation !== conversation ||
+      state.workspace?.usageScope !== scope
+    )
+      return;
+    return state.detail?.messages.find((turn) => turn.id === m.id && turn.runId === runId);
+  };
+  const readback = () => {
+    setState('unknown', '未确认保存记忆');
+    panel.dataset.status = 'not-saved';
+    const button = make('button', '核对原记忆状态', 'secondary');
+    button.type = 'button';
+    const note = make('small', '只核对原记忆，不会再次保存。');
+    note.setAttribute('role', 'status');
+    const focused = controls.contains(document.activeElement);
+    controls.replaceChildren(note, button);
+    if (focused) button.focus({ preventScroll: true });
+    button.addEventListener('click', async () => {
+      if (button.disabled || !current()) return;
+      button.disabled = true;
+      try {
+        const result = await refresh({
+          scope,
+          messageId: m.id,
+          runId,
+          unknownMemory: { actionId, body: capture.body }
+        });
+        if (current() && result === 'still-waiting')
+          note.textContent = '尚未读回保存结果。只核对，不会再次保存。';
+      } catch {
+        if (current()) note.textContent = '暂时无法核对原记忆，请稍后查看。';
+      } finally {
+        button.disabled = false;
+      }
+    });
+  };
+  const confirm = make('button', '保存这条记忆', 'secondary');
+  confirm.type = 'button';
+  confirm.addEventListener('click', async () => {
+    const original = current();
+    if (confirm.disabled || !original) return;
+    const active = memoryActionCard(original.memoryCapture, original.actionCards);
+    if (
+      active?.status !== 'awaiting-confirmation' ||
+      active.actionId !== actionId ||
+      active.body !== capture.body
+    )
+      return;
+    confirm.disabled = true;
+    pendingMemoryPanels.set(panel, { key, actionId, body: capture.body });
+    try {
+      const receipt = await api<MemoryReceipt>(
+        '/api/conversations/' +
+          encodeURIComponent(conversation) +
+          '/messages/' +
+          encodeURIComponent(m.id) +
+          '/confirm-memory',
+        { callId: actionId },
+        undefined,
+        scope
+      );
+      const item = current();
+      if (!item) return;
+      const { actionCard, ...legacy } = receipt;
+      const cards = actionCard === undefined ? undefined : [actionCard];
+      const observed = memoryActionCard(legacy, cards);
+      if (
+        !observed ||
+        observed.status === 'unknown' ||
+        observed.status === 'awaiting-confirmation' ||
+        (observed.status === 'succeeded' && observed.body !== capture.body)
+      ) {
+        readback();
+        return;
+      }
+      item.memoryCapture = legacy;
+      item.actionCards = [
+        ...(item.actionCards ?? []).filter(
+          (entry) => (entry as { type?: string } | null)?.type !== 'memory-update'
+        ),
+        observed
+      ];
+      // A full read started before this verified write response must not
+      // restore its older suggestion into the same turn.
+      state.pinnedTurnReads.set(item, ++state.refreshSequence);
+      pendingMemoryPanels.delete(panel);
+      render();
+    } catch {
+      if (current()) readback();
+    }
+  });
+  controls.append(confirm);
+  return panel;
+}
+function renderScheduleAction(m: Turn) {
+  const proposal = m.scheduleProposal;
+  if (!proposal || !ownerMode()) return;
+  const action = scheduleActionCard(proposal, m.actionCards);
+  if (!action) return;
+  const labels = {
+    frequency: '请告诉我执行频率（例如每天一次）。',
+    time: '请告诉我具体执行时间（北京时间）。',
+    question: '请告诉我要定时研究或提醒的内容。',
+    'unsupported-timing': '当前支持单次或每日任务，请选择一种执行时间。'
+  };
+  const title =
+    action.status === 'succeeded'
+      ? '已保存定时任务'
+      : action.status === 'unknown'
+        ? '暂未确认任务状态'
+        : proposal.kind === 'clarification'
+          ? '需要补充定时任务信息'
+          : '定时任务草稿，尚未保存';
+  const { panel, controls } = createWorkspaceActionCard(document, action, {
+    label: '定时任务提议',
+    title,
+    body: proposal.kind === 'clarification' ? labels[proposal.missing] : proposal.question
+  });
+  if (proposal.kind === 'clarification') return panel;
+  const add = (...children: HTMLElement[]) => {
+    for (const child of children) panel.insertBefore(child, controls);
+  };
+  add(make('p', (proposal.onceOn ?? '每天') + ' ' + proposal.localTime + ' · 北京时间'));
+  if (action.status !== 'unknown') {
+    if (proposal.compilation === 'compiled' && proposal.compiledPrompt)
+      add(make('strong', '已优化的执行提示词'), make('p', proposal.compiledPrompt));
+    else if (proposal.compilation === 'pending')
+      add(make('p', '正在优化执行提示词，尚未保存。', 'muted'));
+    else if (proposal.status === 'draft')
+      add(make('p', '未确认提示词优化，可核对并明确使用原需求。', 'warning'));
+  }
+  const conversation = state.conversation,
+    selection = state.selection,
+    scope = state.workspace?.usageScope,
+    runId = m.runId;
+  const current = () => {
+    if (
+      !panel.isConnected ||
+      !conversation ||
+      !runId ||
+      state.conversation !== conversation ||
+      state.selection !== selection ||
+      state.workspace?.usageScope !== scope
+    )
+      return;
+    return state.detail?.messages.find((row) => row.id === m.id && row.runId === runId);
+  };
+  if (action.status === 'awaiting-confirmation') {
+    const review = make('button', '核对并创建定时任务', 'secondary');
+    review.type = 'button';
+    review.addEventListener('click', () => {
+      const row = current();
+      const actual = row && scheduleActionCard(row.scheduleProposal, row.actionCards);
+      if (
+        !canEditDaily() ||
+        actual?.status !== 'awaiting-confirmation' ||
+        actual.actionId !== action.actionId
+      )
+        return;
+      void openScheduleEditor({ mode: 'create', proposal });
+    });
+    controls.append(review);
+  } else if (action.status === 'succeeded') {
+    const manage = make('button', '查看定时任务', 'secondary');
+    manage.type = 'button';
+    manage.addEventListener('click', openScheduleManagement);
+    controls.append(manage);
+  } else if (action.status === 'unknown' && runId && conversation) {
+    const read = make('button', '核对定时任务状态', 'secondary');
+    read.type = 'button';
+    read.addEventListener('click', async () => {
+      if (read.disabled || !current()) return;
+      read.disabled = true;
+      try {
+        await refresh({ scope, messageId: m.id, runId });
+      } catch {
+        if (current()) message('暂时无法核对定时任务状态，请稍后查看。');
+      } finally {
+        if (read.isConnected) read.disabled = false;
+      }
+    });
+    controls.append(read);
+  }
+  return panel;
+}
 function renderTurn(
   m: Turn,
   settleCharts = false,
   previousClarifications?: ReadonlyMap<string, HTMLElement>,
-  previousFeedback?: ReadonlyMap<string, HTMLElement>
+  previousFeedback?: ReadonlyMap<string, HTMLElement>,
+  previousMemory?: ReadonlyMap<string, HTMLElement>
 ) {
   const article = make('article', undefined, 'turn');
   article.dataset.turnId = m.id;
@@ -2734,109 +2983,10 @@ function renderTurn(
   )
     detailControls.append(answerSources.details(m.id, inline));
   const finishCharts = showAnswerCharts(response, m.chartViews ?? [], imageBlocks);
-  const proposal = m.scheduleProposal;
-  if (proposal && ownerMode()) {
-    const card = make('section', undefined, 'workspace-memory-receipt');
-    card.setAttribute('aria-label', '定时任务提议');
-    if (proposal.kind === 'clarification') {
-      const labels = {
-        frequency: '请告诉我执行频率（例如每天一次）。',
-        time: '请告诉我具体执行时间（北京时间）。',
-        question: '请告诉我要定时研究或提醒的内容。',
-        'unsupported-timing': '当前支持单次或每日任务，请选择一种执行时间。'
-      };
-      card.append(make('strong', '需要补充定时任务信息'), make('p', labels[proposal.missing]));
-    } else {
-      card.append(
-        make(
-          'strong',
-          proposal.status === 'saved'
-            ? '已保存定时任务'
-            : proposal.status === 'unknown'
-              ? '暂未确认任务状态'
-              : '定时任务草稿，尚未保存'
-        ),
-        make('p', proposal.question),
-        make('p', (proposal.onceOn ?? '每天') + ' ' + proposal.localTime + ' · 北京时间')
-      );
-      if (proposal.compilation === 'compiled' && proposal.compiledPrompt)
-        card.append(make('strong', '已优化的执行提示词'), make('p', proposal.compiledPrompt));
-      else if (proposal.compilation === 'pending')
-        card.append(make('p', '正在优化执行提示词，尚未保存。', 'muted'));
-      else if (proposal.status === 'draft')
-        card.append(make('p', '未确认提示词优化，可核对并明确使用原需求。', 'warning'));
-      if (proposal.status === 'draft' && proposal.compilation !== 'pending') {
-        const review = make('button', '核对并创建定时任务', 'secondary');
-        review.type = 'button';
-        const conversation = state.conversation;
-        review.addEventListener('click', () => {
-          if (conversation !== state.conversation || !canEditDaily()) return;
-          void openScheduleEditor({ mode: 'create', proposal });
-        });
-        card.append(review);
-      } else if (proposal.status === 'saved') {
-        const manage = make('button', '查看定时任务', 'secondary');
-        manage.type = 'button';
-        manage.addEventListener('click', openScheduleManagement);
-        card.append(manage);
-      }
-    }
-    response.append(card);
-  }
-  const capture = m.memoryCapture;
-  if (capture && ownerMode()) {
-    const card = make('section', undefined, 'workspace-memory-receipt');
-    card.setAttribute('aria-label', '对话记忆');
-    const labels: Record<string, string> = {
-      saved: '已保存记忆',
-      'confirmation-required': '建议记住',
-      disabled: '这条记忆已停用',
-      deleted: '这条记忆已删除',
-      changed: '这条记忆已在管理页修改',
-      'not-saved': '未确认保存记忆'
-    };
-    if (labels[capture.status]) {
-      card.dataset.status = capture.status;
-      const heading = make('div', undefined, 'memory-receipt-heading');
-      heading.append(
-        answerIcon(document, capture.status === 'saved' ? 'success' : 'info'),
-        make('strong', labels[capture.status])
-      );
-      card.append(heading);
-      if (typeof capture.body === 'string') card.append(make('p', capture.body));
-      if (capture.status === 'confirmation-required') {
-        const confirm = make('button', '保存这条记忆', 'secondary');
-        confirm.type = 'button';
-        const conversation = state.conversation!;
-        confirm.addEventListener('click', async () => {
-          if (confirm.disabled || state.conversation !== conversation) return;
-          confirm.disabled = true;
-          try {
-            const receipt = await api<MemoryReceipt>(
-              '/api/conversations/' +
-                encodeURIComponent(conversation) +
-                '/messages/' +
-                encodeURIComponent(m.id) +
-                '/confirm-memory',
-              { callId: capture.callId }
-            );
-            if (state.conversation !== conversation) return;
-            const current = state.detail?.messages.find((row) => row.id === m.id);
-            if (current && receipt.status !== 'confirmation-required') {
-              current.memoryCapture = receipt;
-              render();
-            } else message('暂时没有读回记忆回执，请稍后查看。');
-          } catch {
-            if (state.conversation === conversation) message('未确认保存，请稍后重试。');
-          } finally {
-            confirm.disabled = false;
-          }
-        });
-        card.append(confirm);
-      }
-      response.append(card);
-    }
-  }
+  const schedule = renderScheduleAction(m);
+  if (schedule) response.append(schedule);
+  const memory = renderMemoryAction(m, previousMemory);
+  if (memory) response.append(memory);
   const scope = state.workspace?.usageScope;
   const actions = make('div', undefined, 'turn-actions');
   if (scope && m.runId && state.conversation) {
@@ -3129,6 +3279,7 @@ function render() {
   const atEnd = t.childElementCount > 0 && pane.scrollHeight - pane.clientHeight - savedTop <= 96;
   const previousClarifications = new Map<string, HTMLElement>();
   const previousFeedback = new Map<string, HTMLElement>();
+  const previousMemory = new Map<string, HTMLElement>();
   const focused = document.activeElement as HTMLElement | null;
   let restorePanelFocus = false;
   for (const panel of t.querySelectorAll<HTMLElement>('[data-clarification-panel]')) {
@@ -3143,10 +3294,16 @@ function render() {
     previousFeedback.set(key, panel);
     if (focused && panel.contains(focused)) restorePanelFocus = true;
   }
+  for (const panel of t.querySelectorAll<HTMLElement>('.workspace-memory-receipt')) {
+    const pending = pendingMemoryPanels.get(panel);
+    if (!pending) continue;
+    previousMemory.set(pending.key, panel);
+    if (focused && panel.contains(focused)) restorePanelFocus = true;
+  }
   t.replaceChildren();
   chartQueue = [];
   for (const item of state.detail?.messages ?? [])
-    t.append(renderTurn(item, false, previousClarifications, previousFeedback));
+    t.append(renderTurn(item, false, previousClarifications, previousFeedback, previousMemory));
   for (const panel of previousFeedback.values())
     if (!panel.isConnected) disposeAnswerFeedback(panel);
   byId('intro').hidden = Boolean(
@@ -3266,13 +3423,14 @@ async function retryPausedPoll() {
   }
 }
 async function refresh(original?: {
-  scope: string;
+  scope?: string;
   messageId: string;
   runId: string;
   unknownClarification?: Pick<
     NonNullable<Turn['clarification']>,
     'questionId' | 'questionHash' | 'responseId'
   >;
+  unknownMemory?: { actionId: string; body: string };
 }) {
   const scope = original?.scope;
   const selected = state.conversation,
@@ -3285,7 +3443,7 @@ async function refresh(original?: {
   const stale = () => {
     const left =
       state.selection !== selection ||
-      (scope !== undefined && state.workspace?.usageScope !== scope);
+      (original !== undefined && state.workspace?.usageScope !== scope);
     if (original && left) throw Error('GUI_ORIGINAL_RUN_CHANGED');
     return left || (!original && seq < state.appliedRefresh);
   };
@@ -3338,6 +3496,20 @@ async function refresh(original?: {
       // receipt yet, do not rerender away the owner's submitted text.
       if (clarification.state === 'waiting' && clarification.answer === undefined)
         return 'still-waiting' as const;
+    }
+    if (original.unknownMemory) {
+      const observed = memoryActionCard(item.memoryCapture, item.actionCards);
+      if (!observed || observed.status === 'unknown') return 'still-waiting' as const;
+      if (observed.status === 'awaiting-confirmation') {
+        if (
+          observed.actionId !== original.unknownMemory.actionId ||
+          observed.body !== original.unknownMemory.body
+        )
+          throw Error('GUI_ORIGINAL_RUN_CHANGED');
+        return 'still-waiting' as const;
+      }
+      if (observed.status === 'succeeded' && observed.body !== original.unknownMemory.body)
+        throw Error('GUI_ORIGINAL_RUN_CHANGED');
     }
     state.pinnedTurnReads.set(item, seq);
     current.messages = current.messages.map((turn) => (turn.id === item.id ? item : turn));
@@ -3402,6 +3574,57 @@ function conversationHash(hash = location.hash) {
   const parsed = /^#([A-Za-z0-9_-]{1,48})(?:~([A-Za-z0-9_-]{1,48}))?$/.exec(hash);
   return parsed ? { conversationId: parsed[1], messageId: parsed[2] } : {};
 }
+// Keep the actual selected conversation when the cross-conversation reader
+// opens in the same or a new tab. Only include a server-issued Workspace
+// binding and a validated local anchor; never pass question text or a redirect URL.
+function updateTimelineEntry() {
+  const workspace = state.workspace;
+  const { conversationId, messageId } = conversationHash();
+  const scope = workspace?.usageScope;
+  const returnAnchor =
+    conversationId &&
+    workspace?.conversations.some((c) => c.id === conversationId) &&
+    scope &&
+    /^[a-f0-9]{64}$/u.test(scope)
+      ? '#return=' + conversationId + (messageId ? '~' + messageId : '') + '&workspace=' + scope
+      : '';
+  byId('owner-timeline-link').setAttribute('href', '/timeline' + returnAnchor);
+}
+// A browser Back/Forward traversal does not call the sidebar click handler.
+// Read the exact selected address through the same existing selection function.
+function retainConversationAddress() {
+  const suffix = state.conversation
+    ? '#' + state.conversation + (turnHistory.anchor ? '~' + turnHistory.anchor : '')
+    : '';
+  history.replaceState(null, '', location.pathname + location.search + suffix);
+  updateTimelineEntry();
+}
+function followConversationAddress() {
+  if (!state.workspace) return;
+  const { conversationId, messageId } = conversationHash();
+  if (conversationId === (state.conversation ?? undefined) && messageId === turnHistory.anchor)
+    return; // Our own select() already changed state and initiated one read.
+  // Never navigate away from an uncertain original submission or an in-flight
+  // user action just because the browser moved to a historical address.
+  if (state.pending || state.submitting || scheduleSaving) {
+    retainConversationAddress();
+    if (state.pending) message('上一笔提交仍待确认，请先核对原会话。');
+    return;
+  }
+  if (!conversationId) {
+    // Reuse the normal default/home entry rather than invent a second reset
+    // path. A scoped original URL must retain its existing authorization.
+    if (!location.hash && !timelineOriginalScope && homeEnabled()) location.reload();
+    else retainConversationAddress();
+    return;
+  }
+  if (!activeWorkspace().conversations.some((c) => c.id === conversationId)) {
+    retainConversationAddress();
+    message('找不到该会话，仍停留在当前会话。');
+    return;
+  }
+  void select(conversationId, messageId).catch(failed);
+}
 function focusTurn(messageId: string) {
   if (messageId)
     Array.from(byId('transcript').children)
@@ -3442,6 +3665,7 @@ async function select(id: string, messageId?: string) {
   state.loadFailed = false;
   restoreDraft();
   location.hash = id + (messageId ? '~' + messageId : '');
+  updateTimelineEntry();
   refreshHistory();
   if (compactHistory()) setHistoryOpen(false);
   render();
@@ -3494,6 +3718,7 @@ async function load(initialWorkspace?: Workspace) {
     byId('saved-research-link').after(button);
   }
   byId('owner-timeline-link').hidden = !workspace.capabilities.includes('owner-timeline');
+  updateTimelineEntry();
   byId('pdf-picker').hidden = !workspace.capabilities.includes('pdf-attachment');
   byId('material-preflight').hidden = !materialsAvailable();
   configureEffortPicker();
@@ -4239,6 +4464,7 @@ function retryConversationRead(online = false) {
   void select(state.conversation, turnHistory.anchor);
 }
 window.addEventListener('online', () => retryConversationRead(true));
+window.addEventListener('hashchange', followConversationAddress);
 byId('conversation-retry').addEventListener('click', () => retryConversationRead());
 byId('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -4407,7 +4633,6 @@ async function restoreWorkbench(initialWorkspace?: Workspace) {
     const { conversationId, messageId } = conversationHash();
     const opened =
       conversationId &&
-      messageId &&
       activeWorkspace().conversations.some((c) => c.id === conversationId) &&
       (await select(conversationId, messageId));
     if (!opened && !timelineOriginalRejected) location.replace('/timeline#original-unavailable');

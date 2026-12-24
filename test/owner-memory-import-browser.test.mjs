@@ -8,7 +8,12 @@ for (const width of [390, 1280]) {
     const { chromium } = await import(driver);
     const app = await launchOwnerWorkspacePreview(0, { memoryOnly: true });
     t.after(() => app.close());
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
+    const browser = await chromium.launch({
+      ...(process.env.GUI_MEMORY_CHROMIUM
+        ? { executablePath: process.env.GUI_MEMORY_CHROMIUM }
+        : { channel: 'chrome' }),
+      headless: true
+    });
     t.after(() => browser.close());
     const page = await browser.newPage({
       viewport: { width, height: 840 },
@@ -37,7 +42,9 @@ for (const width of [390, 1280]) {
     await page.goto(app.origin + '/preview/sign-in');
     await open();
     assert.equal(await list.count(), 2);
+    assert.equal(await widget('launch').innerText(), '导入记忆');
     await widget('launch').click();
+    assert.equal(await widget('send').innerText(), '生成提取提示词');
     assert.match(await widget('intent').inputValue(), /提取提示词/);
     assert.equal(requests.length, 0);
     await widget('intent').fill('请生成迁移请求');

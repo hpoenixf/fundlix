@@ -3,21 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>对话时间线 · Open ETF Agent</title>
+    <title>按时间找消息 · Fundlix</title>
     <link rel="stylesheet" href="/gui.css" />
     <link rel="stylesheet" href="/owner-timeline.css" />
     <script type="module" src="/owner-timeline.mjs"></script>
   </head>
   <body class="owner-timeline">
     <header class="timeline-header">
-      <a href="/">← 返回工作台</a>
-      <span>Open ETF Agent</span>
+      <a id="timeline-return" href="/">← 返回工作台</a>
+      <span>Fundlix</span>
     </header>
     <main class="timeline-frame">
-      <h1>对话时间线</h1>
-      <p class="muted">从最新到最早查看普通对话。展开读取原回答，不会重新发送。</p>
+      <h1>按时间找消息</h1>
+      <p class="muted">在不同会话中按时间查找以前问过的问题。展开查看原回答；需要接着聊时，打开原会话。这里是只读历史，不会重新发送，也不包含定时任务或带附件的问答。</p>
       <p id="timeline-status" class="muted" role="status"></p>
-      <ol id="timeline-items" aria-label="普通对话"></ol>
+      <ol id="timeline-items" aria-label="各会话的普通消息"></ol>
       <nav class="timeline-actions" aria-label="时间线导航">
         <button id="timeline-more" type="button" hidden>加载更早的对话</button>
         <button id="timeline-retry" type="button" class="secondary" hidden>重试读取</button>
