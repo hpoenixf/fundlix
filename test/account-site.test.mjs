@@ -21,9 +21,16 @@ const tokenOf = (headers) => headers.get('cookie')?.split(';')[0].split('=')[1];
 function fixtureAuth() {
   const active = new Map(),
     seen = [];
-  let failure = false;
+  let failure = false,
+    throttled = false;
   return {
     seen,
+    expireSessions() {
+      active.clear();
+    },
+    setThrottled(v) {
+      throttled = v;
+    },
     setUnavailable(v) {
       failure = v;
     },
@@ -35,6 +42,7 @@ function fixtureAuth() {
       const path = new URL(req.url).pathname;
       seen.push({ path, ip: req.headers.get('x-forwarded-for') });
       if (path.endsWith('/email')) {
+        if (throttled) return new Response('', { status: 429 });
         const b = await req.json(),
           index = creds.findIndex((c) => c.email === b.email && c.password === b.password);
         if (index < 0) return new Response('', { status: 401 });
@@ -469,4 +477,85 @@ test('private operator authorization requires the enrolled, current owner sessio
   assert.equal((await mutation(app, '/api/auth/sign-out', {}, a)).status, 200);
   assert.equal((await send(app, probe, { cookie: a })).status, 401);
   assert.equal(delegated, 0);
+});
+
+test('single-password is exclusively mapped server-side to the existing account and session', async (t) => {
+  const auth = fixtureAuth();
+  const binding = {
+    handle: async (_req, res) => {
+      res.end('original-workspace');
+    },
+    close: async () => {}
+  };
+  const preparedWorkspaces = new Map([[accountProjectBasename('fixture-0'), binding]]);
+  await assert.rejects(
+    startAccountSite({
+      origin,
+      auth,
+      singleAccountEmail: creds[0].email,
+      preparedWorkspaces: new Map([
+        ...preparedWorkspaces,
+        [accountProjectBasename('fixture-1'), binding]
+      ])
+    }),
+    { code: 'ACCOUNT_SITE_CONFIG' }
+  );
+  const app = await startAccountSite({
+    origin,
+    auth,
+    preparedWorkspaces,
+    singleAccountEmail: creds[0].email
+  });
+  t.after(() => app.close());
+  const read = await send(app, '/api/account/status');
+  assert.deepEqual(read.value, { authenticated: false, loginMode: 'single-password' });
+  for (const endpoint of ['/account/login', '/account/login.mjs', '/api/account/status']) {
+    const result = await send(app, endpoint);
+    assert.equal(result.status, 200);
+    assert.ok(!result.text.includes(creds[0].email));
+    assert.ok(!result.text.includes(creds[0].password));
+  }
+  const login = (body, headers) =>
+    mutation(app, '/api/auth/sign-in/email', body, undefined, headers);
+  for (const body of [creds[0], creds[1], { password: creds[0].password, subject: 'fixture-1' }])
+    assert.equal((await login(body)).status, 400);
+  assert.equal(auth.seen.length, 0);
+  const wrong = await login({ password: creds[1].password });
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.headers['set-cookie'], undefined);
+  auth.setThrottled(true);
+  assert.equal((await login({ password: creds[0].password })).status, 429);
+  auth.setThrottled(false);
+  assert.equal(
+    (await login({ password: creds[0].password }, { Origin: 'https://other.example.test' })).status,
+    403
+  );
+  let cookie = await signIn(app, { password: creds[0].password });
+  assert.deepEqual((await send(app, '/api/account/status', { cookie })).value, {
+    authenticated: true,
+    loginMode: 'single-password'
+  });
+  assert.equal((await send(app, '/api/workspace', { cookie })).text, 'original-workspace');
+  assert.equal((await mutation(app, '/api/auth/sign-out', {}, cookie)).status, 200);
+  assert.equal((await send(app, '/api/workspace', { cookie })).status, 401);
+  cookie = await signIn(app, { password: creds[0].password });
+  auth.expireSessions();
+  assert.deepEqual((await send(app, '/api/account/status', { cookie })).value, {
+    authenticated: false,
+    loginMode: 'single-password'
+  });
+  assert.equal((await send(app, '/api/workspace', { cookie })).status, 401);
+  // A server misconfiguration cannot mint a session for a different workspace.
+  const unmounted = await startAccountSite({
+    origin,
+    auth,
+    preparedWorkspaces,
+    singleAccountEmail: creds[1].email
+  });
+  t.after(() => unmounted.close());
+  const rejected = await mutation(unmounted, '/api/auth/sign-in/email', {
+    password: creds[1].password
+  });
+  assert.equal(rejected.status, 401);
+  assert.equal(rejected.headers['set-cookie'], undefined);
 });

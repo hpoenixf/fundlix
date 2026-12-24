@@ -7,6 +7,8 @@ const form = requireElement('login', HTMLFormElement),
   scope = requireElement('session', HTMLElement),
   status = requireElement('status', HTMLElement),
   email = requireElement('email', HTMLInputElement),
+  emailLabel = requireElement('email-label', HTMLElement),
+  help = requireElement('login-help', HTMLElement),
   password = requireElement('password', HTMLInputElement),
   logout = requireElement('logout', HTMLButtonElement);
 const login = form.querySelector('button');
@@ -21,6 +23,8 @@ class LoginNotice extends Error {
 const statusUnknown = '暂时无法确认登录状态。请检查网络后刷新页面。';
 const message = (error: unknown) => (error instanceof LoginNotice ? error.message : statusUnknown);
 
+let singlePassword = false;
+
 async function refresh() {
   const response = await fetch('/api/account/status');
   if (!response.ok) throw new LoginNotice(statusUnknown);
@@ -32,6 +36,15 @@ async function refresh() {
     typeof value.authenticated !== 'boolean'
   )
     throw new LoginNotice(statusUnknown);
+  if ('loginMode' in value && value.loginMode !== 'single-password')
+    throw new LoginNotice(statusUnknown);
+  singlePassword = 'loginMode' in value;
+  email.hidden = emailLabel.hidden = email.disabled = singlePassword;
+  email.required = !singlePassword;
+  if (singlePassword) email.value = '';
+  help.textContent = singlePassword
+    ? '输入密码，继续你的研究与财富规划。'
+    : '使用已经开通的账号登录，继续你的研究与财富规划。';
   form.hidden = value.authenticated;
   scope.hidden = !value.authenticated;
   return value.authenticated;
@@ -47,7 +60,12 @@ async function submit(path: string, body: object) {
   // The same guidance covers all rejected credentials and account states.
   // Never expose the authentication provider's response or guess which field failed.
   if (path === '/api/auth/sign-in/email' && response.status === 401)
-    throw new LoginNotice('登录操作未完成。请核对账号邮箱和密码，再试一次。', true);
+    throw new LoginNotice(
+      singlePassword
+        ? '登录操作未完成。请核对密码，再试一次。'
+        : '登录操作未完成。请核对账号邮箱和密码，再试一次。',
+      true
+    );
   throw new LoginNotice(statusUnknown);
 }
 const stillAtAction = (...controls: HTMLElement[]) =>
@@ -61,7 +79,12 @@ form.addEventListener('submit', async (event) => {
   login.disabled = true;
   status.textContent = '';
   try {
-    await submit('/api/auth/sign-in/email', { email: email.value, password: password.value });
+    await submit(
+      '/api/auth/sign-in/email',
+      singlePassword
+        ? { password: password.value }
+        : { email: email.value, password: password.value }
+    );
     if (!(await refresh())) throw new LoginNotice(statusUnknown);
     // Only this explicit sign-in enters the workspace. Opening the account page
     // with a current session still lets the owner manage it or sign out.
@@ -82,7 +105,7 @@ logout.addEventListener('click', async () => {
   try {
     await submit('/api/auth/sign-out', {});
     await refresh();
-    if (!form.hidden && stillAtAction(logout)) email.focus();
+    if (!form.hidden && stillAtAction(logout)) (singlePassword ? password : email).focus();
   } catch (error) {
     status.textContent = message(error);
   } finally {

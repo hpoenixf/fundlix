@@ -51,6 +51,25 @@ test('Account config opts in only with a matching owner environment, Project and
     return readPostgresAccountSiteConfig(path);
   }
   assert.equal((await read(accountConfig())).ownerData.environment, 'stage');
+  assert.equal((await read(accountConfig())).loginMode, undefined);
+  assert.equal(
+    (await read(accountConfig({ loginMode: 'single-password' }))).loginMode,
+    'single-password'
+  );
+  await assert.rejects(read(accountConfig({ loginMode: 'unknown' })), {
+    code: 'ACCOUNT_PG_SITE_CONFIG'
+  });
+  const multiOwner = accountConfig({
+    loginMode: 'single-password',
+    owners: [
+      { subject: 'owner', projectId },
+      { subject: 'other', projectId: '22222222-2222-4222-8222-222222222222' }
+    ]
+  });
+  delete multiOwner.ownerOpenAI;
+  delete multiOwner.ownerData;
+  await assert.rejects(read(multiOwner), { code: 'ACCOUNT_PG_SITE_CONFIG' });
+
   assert.equal(
     (
       await read(

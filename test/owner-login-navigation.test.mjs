@@ -24,7 +24,16 @@ test('only a newly submitted and confirmed owner login enters the fixed workspac
     }
     const action = new Control();
     const nodes = Object.fromEntries(
-      ['login', 'session', 'email', 'password', 'logout', 'status'].map((id) => [id, new Control()])
+      [
+        'login',
+        'session',
+        'email',
+        'email-label',
+        'login-help',
+        'password',
+        'logout',
+        'status'
+      ].map((id) => [id, new Control()])
     );
     const response = (authenticated) => Response.json({ authenticated });
     runInNewContext(script, {
