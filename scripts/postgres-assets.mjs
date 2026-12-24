@@ -8,6 +8,7 @@ const rows = [
   [base, [], [preview, qualify, memory]],
   ['research-delivery', [base], []],
   ['daily-watch', [base], [qualify, memory]],
+  ['daily-watch-archive', ['daily-watch'], [qualify, memory]],
   ['daily-scheduled-grant', ['daily-watch'], [qualify]],
   ['jaeger-receipts', [base], []],
   ['research-follow-ups', [base], [qualify, memory]],

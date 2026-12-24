@@ -51,6 +51,7 @@ export type WatchRow = WatchDefinition & {
   config_version: string | null;
   after_ms: number;
   email_confirmed_at_ms: number | null;
+  archived_at_ms?: number | null;
 };
 export type OccurrenceRow = {
   watch_id: string;
@@ -135,6 +136,7 @@ export function watchInput(value: unknown): WatchInput {
 export function show(row: WatchRow) {
   return {
     ...(onceDay(row) ? { onceOn: onceDay(row) } : {}),
+    ...(row.archived_at_ms != null ? { archived: true as const } : {}),
     id: row.id,
     question: row.question,
     localTime: row.local_time,
@@ -163,6 +165,9 @@ export function watchView(
 ) {
   return {
     ...show(row),
+    ...(Object.hasOwn(row, 'archived_at_ms') && row.archived_at_ms == null && !onceDay(row)
+      ? { canArchive: true as const }
+      : {}),
     digestEnabled: row.digest_version != null,
     digestConfirmed: digestVersion !== null && row.digest_version === digestVersion,
     emailConfirmed: emailVersion !== null && row.email_version === emailVersion,

@@ -42,6 +42,18 @@ A freeform Owner Workspace marked `postgres@1` uses PostgreSQL for its watch def
      -f scripts/deploy/postgres-daily-watch.sql
    ```
 
+   For a deployment supporting deletion of recurring Watch tasks, apply the
+   separately inventoried `postgres-daily-watch-archive.sql` after the Daily
+   Watch migration, as the same migration owner, using the existing migration
+   receipt process. Use its exact built asset and verify the new column and
+   constraint before cutover. Without it, existing watches remain usable but
+   archive requests return `GUI_DAILY_ARCHIVE_SCHEMA_REQUIRED`.
+   Deletion atomically archives the definition, stops future claims, and
+   withdraws its mail/digest consent without removing previous occurrences or
+   conversations. A previously claimed occurrence may complete; deletion does
+   not revoke a provider request already sent. A paused watch remains editable.
+   A deleted watch cannot be enabled by replaying an old edit.
+
 3. **Legacy SQLite is not supported by this release.** The old `import` and `verify`
    modes return `GUI_DAILY_LEGACY_IMPORT_RETIRED` without opening the old database.
    Do not move, delete, recover, or convert archived data to get startup to pass.

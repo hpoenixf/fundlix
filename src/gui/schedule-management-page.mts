@@ -27,7 +27,7 @@ type ScheduleItem = {
   scheduledAt?: string;
   timeZone?: string;
   latest?: { date: string; state: string } | null;
-  capabilities?: { edit?: boolean; cancel?: boolean };
+  capabilities?: { edit?: boolean; cancel?: boolean; delete?: boolean };
 };
 type ScheduleView = {
   schemaVersion: 'schedule-management-view@1';
@@ -48,6 +48,7 @@ type ManagementOptions = {
   read: () => Promise<ScheduleView | null>;
   openEditor: (action: { mode: 'create' } | { mode: 'edit'; item: ScheduleItem }) => void;
   cancelOnce?: (id: string) => Promise<void>;
+  archiveWatch?: (id: string) => Promise<void>;
   mayCreate?: () => boolean;
   back: () => void;
 };
@@ -146,6 +147,7 @@ export function mountScheduleManagementPage({
   openEditor,
   back,
   cancelOnce,
+  archiveWatch,
   mayCreate = () => true
 }: ManagementOptions) {
   const doc = root.ownerDocument;
@@ -252,6 +254,32 @@ export function mountScheduleManagementPage({
         actions.append(badge);
         if (item.capabilities?.edit === true) {
           actions.append(button('编辑', () => openEditor({ mode: 'edit', item })));
+        }
+        if (
+          item.kind === 'daily-watch' &&
+          item.capabilities?.delete === true &&
+          archiveWatch &&
+          /^w[0-9a-f]{24}$/.test(item.id)
+        ) {
+          const remove = button('删除', async () => {
+            if (
+              !window.confirm(
+                '删除此定时任务？以后不再启动新的执行，已领取或正在执行的本轮可能继续完成，历史记录保留。'
+              )
+            )
+              return;
+            remove.disabled = true;
+            try {
+              await archiveWatch(item.id);
+              if (latest === revision) await refresh();
+            } catch {
+              if (latest === revision) {
+                status.textContent = '未确认删除，请重新加载任务。';
+                retry.hidden = false;
+              }
+            }
+          });
+          actions.append(remove);
         }
         if (
           item.kind === 'once' &&

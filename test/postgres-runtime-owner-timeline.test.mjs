@@ -2989,3 +2989,44 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       assert.equal((await list(subjects[0])).status, 401);
     }
   );
+
+test(
+  'signed-in Owner archives a recurring Watch through the actual scoped HTTP route',
+  {
+    skip: !postgres && 'requires disposable PostgreSQL',
+    timeout: 75000
+  },
+  async (t) => {
+    const f = await fixture(t);
+    const owner = subjects[0];
+    const workspace = (await f.read('/api/workspace', owner)).body;
+    const headers = { [scopeHeader]: workspace.usageScope };
+    const call = (path, body, subject = owner, scope = headers) =>
+      f.request(path, { subject, method: 'POST', body, headers: scope });
+    const input = { question: 'Synthetic archive fixture', localTime: '09:00', enabled: true };
+    const first = await call('/api/daily-watch', input);
+    assert.equal(first.status, 201);
+    const path = '/api/daily-watch/' + first.body.id + '/archive';
+    assert.equal((await f.request(path, { method: 'POST', body: {}, headers })).status, 401);
+    assert.equal((await call(path, {}, subjects[1])).status, 412);
+    assert.equal((await call(path, {}, owner, {})).status, 412);
+    assert.equal((await call(path, { enabled: false })).status, 400);
+    assert.equal(
+      (await f.read('/api/schedule-management', owner)).body.items[0].capabilities.delete,
+      true
+    );
+    const result = await call(path, {});
+    assert.equal(result.status, 200);
+    assert.equal(result.body.id, first.body.id);
+    assert.equal(result.body.archived, true);
+    assert.equal(result.body.enabled, false);
+    assert.deepEqual((await call(path, {})).body, result.body);
+    assert.equal((await call('/api/daily-watch/' + first.body.id, input)).status, 409);
+    assert.deepEqual((await f.read('/api/schedule-management', owner)).body.items, []);
+    const history = (await f.read('/api/daily-watch', owner)).body.items;
+    assert.equal(history[0].archived, true);
+    assert.deepEqual(history[0].history, []);
+    assert.deepEqual((await f.read('/api/daily-watch', subjects[1])).body.items, []);
+    assert.equal(f.modelCalls(), 0);
+  }
+);

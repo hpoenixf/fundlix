@@ -352,3 +352,102 @@ async function rememberedConsent(t, postgres = false) {
 }
 const preference = 'pause/edit without configured mail preserves prior explicit preference';
 dailyHttpCase(preference, rememberedConsent);
+
+async function archiveRecurringWatch(t, postgres = false) {
+  const { dailyWatchConfigVersion, inspectResearchProject } =
+    await import('../src/research-project/project.mts');
+  let now = at('22T08:50:00'),
+    model = 0;
+  const setup = await workspace(t, postgres);
+  const fetchImpl = async () => {
+    model++;
+    return result('synthetic original report');
+  };
+  const launch = () => setup.launch({ dailyClock: () => now, fetchImpl });
+  const web = await launch();
+  const input = {
+    question: 'Synthetic daily research fixture',
+    localTime: '09:00',
+    enabled: true,
+    requestId: 'w' + '3'.repeat(24)
+  };
+  const saved = await web.post(collection, input);
+  assert.equal(saved.status, 201);
+  const first = await saved.json();
+  assert.equal((await (await web.post(collection, input)).json()).id, first.id);
+  const queued = await (
+    await web.post(collection, {
+      question: 'not yet claimed',
+      localTime: '10:00',
+      enabled: true
+    })
+  ).json();
+  const inFlight = await (
+    await web.post(collection, {
+      question: 'claim already held',
+      localTime: '11:00',
+      enabled: true
+    })
+  ).json();
+  assert.equal((await web.daily()).items.length, 3);
+  now = at('22T09:00:00');
+  await web.sweepDaily();
+  await web.sweepDaily();
+  assert.equal(model, 1);
+  const original = (await web.daily()).items.find((x) => x.id === first.id).history[0];
+  assert.equal(original.status, 'completed');
+  const originalTurn = (
+    await web.get('/api/conversations/' + original.conversationId).then((r) => r.json())
+  ).messages[0];
+  assert.equal(originalTurn.id, original.messageId);
+  assert.equal(originalTurn.runId, original.runId);
+  assert.match(originalTurn.output.answer, /synthetic original report/);
+  await web.close();
+  const ledger = await setup.openNativeLedger(() => now);
+  t.after(() => ledger.close());
+  assert.equal((await ledger.archive(queued.id)).archived, true);
+  const archived = await ledger.archive(first.id);
+  assert.equal(archived.enabled, false);
+  assert.deepEqual(await ledger.archive(first.id), archived);
+  assert.equal(
+    (await ledger.scheduleSnapshot()).schedules.some((w) => w.id === first.id),
+    false
+  );
+  await assert.rejects(ledger.save(input), { code: 'GUI_DAILY_WATCH_ARCHIVED' });
+  const version = dailyWatchConfigVersion(
+    await inspectResearchProject({ projectDir: setup.projectDir })
+  );
+  now = at('22T10:00:00');
+  assert.equal(
+    await ledger.claim(version),
+    null,
+    'deleted but previously queued watch cannot claim'
+  );
+  now = at('22T11:00:00');
+  const occurrence = await ledger.claim(version);
+  assert.equal(occurrence.watchId, inFlight.id);
+  await ledger.archive(inFlight.id);
+  const pending = await ledger.pending();
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].watchId, inFlight.id);
+  assert.equal(pending[0].status, 'unknown', 'original claimed outcome is not fabricated');
+  now = at('23T11:00:00');
+  assert.equal(await ledger.claim(version), null);
+  const cold = await launch();
+  const reread = (await cold.daily()).items;
+  assert.ok(reread.every((x) => x.archived && !x.enabled));
+  assert.deepEqual(reread.find((x) => x.id === first.id).history, [original]);
+  assert.deepEqual(reread.find((x) => x.id === queued.id).history, []);
+  assert.equal(reread.find((x) => x.id === inFlight.id).history[0].status, 'unknown');
+  const coldTurn = (
+    await cold.get('/api/conversations/' + original.conversationId).then((r) => r.json())
+  ).messages[0];
+  assert.equal(coldTurn.runId, original.runId);
+  assert.deepEqual(coldTurn.output, originalTurn.output);
+  await cold.sweepDaily();
+  assert.equal(model, 1);
+}
+dailyHttpCase(
+  'recurring Watch has one original Run; archive prevents future claims and preserves completed or ambiguous originals',
+  archiveRecurringWatch
+);

@@ -3221,6 +3221,18 @@ const scheduleManagement = mountScheduleManagementPage({
   async cancelOnce(id) {
     await api('/api/daily-watch/' + encodeURIComponent(id) + '/cancel-once', {});
   },
+  async archiveWatch(id) {
+    const scope = activeWorkspace().usageScope;
+    if (!scope) throw Error('OWNER_TIMELINE_WORKSPACE_CHANGED');
+    const receipt = await api<{ id: string; enabled: boolean; archived?: boolean }>(
+      '/api/daily-watch/' + encodeURIComponent(id) + '/archive',
+      {},
+      15000,
+      scope
+    );
+    if (receipt?.id !== id || receipt.enabled !== false || receipt.archived !== true)
+      throw Error('UNKNOWN_DAILY_RECEIPT');
+  },
   async read() {
     const revision = ++scheduleRead;
     const current = () => revision === scheduleRead && scheduleMode() === 'manage';

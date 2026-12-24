@@ -2525,6 +2525,15 @@ async function openWorkspace(
         );
         return send(200, { activeGrantId, delivery: 'research-only' });
       }
+      const archiveWatch = /^\/api\/daily-watch\/(w[0-9a-f]{24})\/archive$/.exec(target);
+      if (archiveWatch && accountDaily) {
+        // The signed-in mount chooses the Project. Reject a stale page from
+        // another workspace, even if it happens to carry the same Watch ID.
+        if (!timelineScope || requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+        if (!exact(await inputFor(req), [])) reject(400, 'GUI_DAILY_WATCH_INVALID');
+        return send(200, await accountDaily.archive(archiveWatch[1]));
+      }
       const cancelOnce = /^\/api\/daily-watch\/(w[0-9a-f]{24})\/cancel-once$/.exec(target);
       if (cancelOnce && accountDaily) {
         if (!exact(await inputFor(req), [])) reject(400, 'GUI_DAILY_WATCH_INVALID');

@@ -155,3 +155,27 @@ test('account one-time schedule only reports its actual last occurrence, without
   assert.equal(undated.state, 'completed');
   assert.equal(Object.hasOwn(undated, 'latest'), false);
 });
+
+test('a recurring archive is absent from management while an ordinary pause stays editable', () => {
+  const out = view([], {
+    autorun: true,
+    items: [
+      watch('deleted', {
+        enabled: false,
+        archived: true,
+        history: [{ date: '2026-11-30', status: 'completed' }]
+      }),
+      watch('paused', { enabled: false, canArchive: true }),
+      watch('active', { canArchive: true }),
+      watch('older-schema')
+    ]
+  });
+  assert.deepEqual(
+    out.items.map(({ id, state, capabilities }) => ({ id, state, capabilities })),
+    [
+      { id: 'paused', state: 'paused', capabilities: { edit: true, delete: true } },
+      { id: 'active', state: 'enabled', capabilities: { edit: true, delete: true } },
+      { id: 'older-schema', state: 'enabled', capabilities: { edit: true } }
+    ]
+  );
+});

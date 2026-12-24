@@ -79,6 +79,7 @@ export async function launchOwnerWorkspacePreview(
             question: '每个工作日关注黄金与纳指的增量信息',
             localTime: '09:00',
             enabled: true,
+            canArchive: true,
             timeZone,
             history: []
           },
@@ -87,6 +88,7 @@ export async function launchOwnerWorkspacePreview(
             question: '整理当日值得跟进的基金公告',
             localTime: '20:00',
             enabled: false,
+            canArchive: true,
             timeZone,
             history: [{ date: '2026-12-09', status: 'completed' }]
           }
@@ -194,6 +196,16 @@ export async function launchOwnerWorkspacePreview(
               }
             : {})
         });
+      const archive = /^\/api\/daily-watch\/(w[0-9a-f]{24})\/archive$/.exec(req.url ?? '');
+      if (archive && !memoryOnly && req.method === 'POST') {
+        if (req.headers.origin !== origin || req.headers['x-owner-timeline-workspace'] !== scope)
+          return sendJson(res, 412, { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' });
+        const current = schedules.find((item) => item.id === archive[1]);
+        if (!current) return sendJson(res, 404, { error: 'NOT_FOUND' });
+        if (Object.keys(await readInput(req)).length) return sendJson(res, 400, {});
+        Object.assign(current, { enabled: false, archived: true, canArchive: false });
+        return sendJson(res, 200, { id: current.id, enabled: false, archived: true });
+      }
       if (req.url === '/api/daily-watch' && !memoryOnly) {
         if (req.method === 'GET') return sendJson(res, 200, watch());
         if (req.method !== 'POST') return sendJson(res, 405, {});
@@ -213,6 +225,7 @@ export async function launchOwnerWorkspacePreview(
           question: row.question,
           localTime: row.localTime,
           enabled: row.enabled,
+          canArchive: true,
           timeZone,
           history: []
         };

@@ -507,6 +507,49 @@ test(
       await page.click('#daily-save');
       await waitText('#schedule-action-notice', '定时任务已保存');
       await waitText('#schedule-management-pane', '合成新任务');
+      const deletes = [];
+      const recordDelete = (request) => {
+        const path = new URL(request.url()).pathname;
+        if (request.method() === 'POST' && path.endsWith('/archive')) deletes.push(path);
+      };
+      page.on('request', recordDelete);
+      try {
+        const handle = await page.evaluateHandle(
+          (title) =>
+            [...document.querySelectorAll('.schedule-management-row')]
+              .find((row) => row.querySelector('h2')?.textContent === title)
+              ?.querySelector('button:last-child'),
+          question
+        );
+        const remove = handle.asElement();
+        assert.ok(remove);
+        assert.equal(await remove.evaluate((node) => node.textContent), '删除');
+        page.once('dialog', (dialog) => dialog.dismiss());
+        await remove.click();
+        assert.deepEqual(deletes, []);
+        page.once('dialog', (dialog) => dialog.accept());
+        await remove.click();
+        await page.waitForFunction(
+          (title) =>
+            ![...document.querySelectorAll('.schedule-management-row h2')].some(
+              (node) => node.textContent === title
+            ),
+          {},
+          question
+        );
+        assert.equal(deletes.length, 1);
+        assert.match(deletes[0], /^\/api\/daily-watch\/w[0-9a-f]{24}\/archive$/u);
+        await page.click('#schedule-management-pane > button');
+        await pick('#schedule-management-link');
+        await waitText('#schedule-management-pane', '每个工作日关注黄金与纳指');
+        assert.doesNotMatch(
+          await page.$eval('#schedule-management-pane', (node) => node.textContent),
+          /合成新任务/
+        );
+        assert.equal(deletes.length, 1);
+      } finally {
+        page.off('request', recordDelete);
+      }
       await pick('#owner-memory-link');
       await page.waitForFunction(() => !document.querySelector('[data-memory="add"]').disabled);
       await page.click('[data-memory="add"]');

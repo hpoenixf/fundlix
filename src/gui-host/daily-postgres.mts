@@ -121,10 +121,10 @@ export async function openPostgresDailyWatch(
   const definitions = async (tx: Tx) =>
     watchSnapshot(
       (
-        await tx.query<WatchDefinition>(
-          'SELECT id,question,local_time,enabled,question_revision FROM daily_watch'
+        await tx.query<WatchDefinition & { archived_at_ms?: string | null }>(
+          "SELECT id,question,local_time,enabled,question_revision,to_jsonb(w)->>'archived_at_ms' AS archived_at_ms FROM daily_watch w"
         )
-      ).rows
+      ).rows.filter((row) => row.archived_at_ms == null)
     );
   type GrantRoute = Pick<ScheduledGrantAuthority, 'route' | 'model'>;
   const authority = (route: GrantRoute, configRevision: string): ScheduledGrantAuthority => ({
@@ -169,6 +169,27 @@ export async function openPostgresDailyWatch(
         if (!rows[0]) reject(409, 'GUI_ONCE_ALREADY_CLAIMED');
         return show(rows[0]);
       }),
+    // Archive is deliberately different from a reversible pause. The scoped
+    // transaction serializes it against claim, never deletes the occurrence or
+    // rewrites an accepted/unknown external receipt. Old writers cannot turn
+    // archived rows back on because the additive SQL constraint also fences them.
+    archive: (id: string) =>
+      perform(false, async (tx) => {
+        const [old] = (await tx.query<WatchRow>('SELECT * FROM daily_watch WHERE id=$1', [id]))
+          .rows;
+        if (!old) reject(404, 'NOT_FOUND');
+        if (!Object.hasOwn(old, 'archived_at_ms')) reject(503, 'GUI_DAILY_ARCHIVE_SCHEMA_REQUIRED');
+        if (onceDay(old)) reject(409, 'GUI_ONCE_IMMUTABLE');
+        if (old.archived_at_ms != null) return show(old);
+        const { rows } = await tx.query<WatchRow>(
+          `UPDATE daily_watch SET archived_at_ms=$2,enabled=0,email_enabled=0,
+           email_version=NULL,email_confirmed_at_ms=NULL,digest_version=NULL
+           WHERE id=$1 AND archived_at_ms IS NULL RETURNING *`,
+          [id, Number(now())]
+        );
+        if (!rows[0]) reject(409, 'GUI_DAILY_WATCH_CHANGED');
+        return show(rows[0]);
+      }),
     close() {
       /* Each operation closes its connection. */
     },
@@ -207,6 +228,7 @@ export async function openPostgresDailyWatch(
         if (id !== undefined && data.requestId !== undefined)
           reject(400, 'GUI_DAILY_WATCH_INVALID');
         if (id !== undefined && !old) reject(404, 'NOT_FOUND');
+        if (old?.archived_at_ms != null) reject(409, 'GUI_DAILY_WATCH_ARCHIVED');
         if (id && old && onceDay(old)) reject(409, 'GUI_ONCE_IMMUTABLE');
         if (data.onceOn && (id || !configVersion || guard || !data.enabled))
           reject(400, 'GUI_ONCE_INVALID');
