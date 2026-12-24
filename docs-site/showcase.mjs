@@ -1,3 +1,4 @@
+import { householdRoute } from './household-trial.mjs';
 // The report uses the same four observations as the full browser exercise.
 // Its two views differ only in the metric plotted on the vertical axis.
 import { cases, examples, samplePathMetrics, feeRoute, trialRoute } from './trial-cases.mjs';
@@ -69,16 +70,17 @@ function contours() {
 export function welcome(lang, c, inner, prefix, starLink, link) {
   const t = translate(lang);
   const [headline, description] = c.headings[0];
-  const split = headline.indexOf(lang === 'zh' ? ' AI ' : ' family ');
+  const split = headline.indexOf(lang === 'zh' ? '，' : '. ') + 1;
   return `<div class="hero">${contours()}<div class="shell hero-layout">
     <div class="pitch"><div class="eyebrow">${c.about}</div>
     <h1>${headline.slice(0,split).trimEnd()} <em>${headline.slice(split).trimStart()}</em></h1>
     <p>${description}</p>
-    <div class="actions">${link('#investing-questions', t('立即体验','Try a scenario') + ' →','button primary')}
+    <div class="actions">${link(inner(2) + '#' + householdRoute, t('试算我的备用金','Calculate my cash buffer') + ' →','button primary')}
       ${starLink}</div>
     <a class="proof-link" href="${inner(2)}#${trialRoute}">${t('我的基金涨了，为什么还跑输指数？','My fund gained. Why did it lag the index?')} →</a>
+    <a class="proof-link" href="#investing-questions">${t('看看更多家庭问题','Explore more household questions')} →</a>
     <a class="proof-link" href="#builder-path">${t('想自己做研究工具？从开发者路线开始','Building a research tool? Start with the developer path')} →</a>
-    <small>${t('直接在浏览器核对合成示例，不用安装、登录或 Key。','Try a synthetic example in your browser. No install, account, or API key.')}</small></div>
+    <small>${t('在浏览器直接试算，不用安装、登录或 Key。输入不上传。','Calculate in your browser. No install, account or API key. Your inputs are not uploaded.')}</small></div>
     ${report(lang, {src:prefix + 'assets/xiaoling.png', alt:c.mascot}, inner(2))}
     </div></div>`;
 }
@@ -102,7 +104,7 @@ export function scenarios(lang, trial) {
        <div><b>Alpha</b><p>A 60% · B 40%</p><b>Beta</b><p>A 40% · B 60%</p></div>`],
     [t('财富规划','Savings'), 'retirement', t('停存一年，会留下多大缺口？','What does a year off saving cost?'),
       t('从 50 岁起每月存 3,000 元。第一年暂停，之后恢复，到 60 岁会少存 ' + cash(difference) + '。只计算少存的本金。','Save ¥3,000 a month from age 50. Skipping the first year leaves you ' + cash(difference) + ' behind at 60, before returns.'),
-      t('逐月核对差额','Compare each month'),
+      t('试算自己的储蓄','Calculate my savings'),
       bars([[t('持续储蓄 · 养老缺口','Shortfall · steady'),gap(a),+a.gapCents],[t('停存一年 · 养老缺口','Shortfall · pause'),gap(b),+b.gapCents]],+b.gapCents)],
     [t('退休规划','Retirement'), 3, t('多工作两年，能补上养老缺口吗？','Could two more years of work close the gap?'),
       t('在这组假设下，晚两年停工，多存 7.2 万元，少支取 19.2 万元。缺口只算到 70 岁前。','Two more years add ¥72,000 in savings and avoid ¥192,000 in withdrawals. The example covers spending up to age 70.'),
@@ -110,7 +112,7 @@ export function scenarios(lang, trial) {
       bars([[t('60 岁停工 · 缺口','Shortfall · stop at 60'),gap(a),+a.gapCents],[t('62 岁停工 · 缺口','Shortfall · stop at 62'),'¥0',0]],+a.gapCents)],
     [t('家庭保障','Cash buffer'), 4, t('半年没有工资，家里还剩多少钱？','Six months without pay. What’s left?'),
       t('家里有 6 万元，每月还需动用 9,000 元存款。半年后剩下 6,000 元，离预留的应急金还差 14,000 元。','Start with ¥60,000 and spend ¥9,000 of savings each month. In six months, the family is ¥14,000 below its reserve target.'),
-      t('查看家庭现金流','Review cash flow'),
+      t('试算自己的现金','Calculate my cash buffer'),
       bars([[t('应急金目标','Reserve target'),'¥20,000',20000],[t('六个月后余额','After six months'),'¥6,000',6000]],20000)]
   ];
   const title = t('从你关心的问题开始','Start with a question that matters to you');
@@ -118,11 +120,12 @@ export function scenarios(lang, trial) {
   const panels = entries.map(([,index,question,answer,action,visual], i) => {
     const route = typeof index === 'number' ? cases[lang][index][0] : index;
     return `<article class="scene" id="scene-${i}"><div><small>${t('合成示例','Synthetic example')} / 0${i+1}</small>
-      <h3>${question}</h3><p>${answer}</p><a href="${trial}#${route}">${action} →</a></div>
+      <h3>${question}</h3><p>${answer}</p><a href="${trial}#${[1,3].includes(i) ? householdRoute : route}">${action} →</a>${[1,3].includes(i) ? ` · <a href="${trial}#${route}">${t('核对样例','Check the example')}</a>` : ''}</div>
       <div class="visual">${visual}</div></article>`;
   });
   return `<section class="scenarios" id="investing-questions">
     <div class="eyebrow" id="try">Fundlix Agent</div><h2>${title}</h2>
+    <p><a class="button primary" href="${trial}#${householdRoute}">${t('试算自己的现金与储蓄','Calculate my cash and savings')} →</a></p>
     <fieldset class="topics"><legend class="sr">${title}</legend>${labels.join('')}${panels.join('')}</fieldset>
     <div class="extras" id="verify">${t('更多示例','More examples')}
       <a href="${trial}#${cases[lang][0][0]}">${t('基金为何跑输基准？','Why lag the benchmark?')}</a>

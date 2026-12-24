@@ -1,3 +1,4 @@
+import { householdRoute, householdTrial } from './household-trial.mjs';
 import { readingPilot } from './reading-pilot.mjs';
 import { reportReceipt } from './report-example.mjs';
 import { proof } from './proof.mjs';
@@ -101,6 +102,7 @@ function overview(lang) {
     '',
     c.demoLine,
     c.limits,
+    (lang === 'zh' ? '家庭现金试算 · 输入不上传' : 'Household cash calculator · inputs stay in the browser') + ' ' + url(lang, 2) + '#' + householdRoute,
     c.scenario[0] + ' ' + url(lang, 2) + '#retirement',
     ...cases[lang].map(([id, title]) => title + ' ' + url(lang, 2) + '#' + id),
     '',
@@ -573,14 +575,21 @@ function pageContent(lang, i) {
         isZh ? '试本地回滚' : 'Try the local rollback', 'button primary') +
       link(devopsRepository + '#connect-an-authorized-host', isZh ? '查看服务器接入方式' : 'Connect a server') + '</p>', 'devops');
     const community = '<section class="community" id="operate"><div><div class="eyebrow">Fundlix</div>' +
-      heading(isZh ? '一起建设 Fundlix' : 'Build with us') + '</div><div class="actions">' +
+      heading(isZh ? '一起建设 Fundlix' : 'Build with us') +
+      para(isZh ? '欢迎提出真实家庭问题或帮忙复现示例。新人可认领一项任务：留言 claim，等分配后再开始。' : 'Share a real household question or help reproduce an example. New contributors may claim one starter task: comment claim and wait for assignment.') + '</div><div class="actions">' +
       link(repository + '/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22',
-        isZh ? '参与贡献 ↗' : 'Contribute ↗', 'button primary') +
+        isZh ? '查看新人任务 ↗' : 'Good first issues ↗', 'button primary') +
       link('https://www.npmjs.com/org/fundlix', 'npm ↗') + link(latest, isZh ? '版本发布 ↗' : 'Releases ↗') +
       link(tech(lang), c.techSite + ' ↗') + '</div></section>';
     return [
       welcome(lang, c, inner, parentPrefix(lang, i), starLink, link),
-      scenarios(lang, inner(2)) + ecosystem(lang, inner, link) + developers(lang, inner, link, devops) + community +
+      scenarios(lang, inner(2)) + '<section class="section" id="availability">' +
+        heading(isZh ? '现在能做什么，下一步做什么？' : 'What works now, and what comes next?') +
+        cols([
+          card(isZh ? '现在就能用' : 'Available now', isZh ? '在浏览器试算现金、核对基金与养老样例。无需安装、账号或模型 Key。' : 'Calculate your cash buffer and inspect fund and retirement examples. No install, account or model key.', link(inner(2) + '#' + householdRoute, isZh ? '试算自己的数字 →' : 'Calculate your own numbers →')),
+          card(isZh ? '自行部署后使用' : 'Available with local setup', isZh ? '离线 CLI 可直接跑示例；Docker 工作台需启动本机服务；真实研究需有权使用的数据、模型和配置。提醒或邮件需实际配置，不默认保证持续服务。' : 'Run an offline CLI example, or start the Docker workspace locally. Live research needs authorized data and model settings. Reminders and mail need setup; continuous service is not automatic.', link(inner(2) + '#try', isZh ? '查看本机运行方式 →' : 'See local setup →')),
+          card(isZh ? '后续规划' : 'Roadmap · not yet delivered', isZh ? '愿景是 24 小时 AI 私人家办。自动联动家庭目标、核对变动原因、下次回看同一份计划的完整闭环，仍属规划。' : 'Our vision is a 24/7 AI family office. A complete workflow that links household goals, explains changes and revisits the same plan next time is still on the roadmap.', link(inner(3), isZh ? '查看路线图 →' : 'See the roadmap →'))
+        ], true) + '</section>' + ecosystem(lang, inner, link) + developers(lang, inner, link, devops) + community +
         '<div class="fine" id="limits">' + text(c.limits) + ' ' + link(overviewName, overviewLabel(lang)) +
         ' · ' + link(parentPrefix(lang, 0) + indexName, isZh ? '双语试用与文档索引' : 'Bilingual guide to examples and docs') + '</div>'
     ];
@@ -645,6 +654,7 @@ function pageContent(lang, i) {
       esc(isZh ? '本页目录' : 'On this page') +
       '">' +
       [
+        [householdRoute, isZh ? '试算家庭现金' : 'Calculate my cash buffer'],
         [trialRoute, isZh ? '基金为什么跑输指数？' : 'Why did my fund lag the index?'],
         [feeRoute, isZh ? '查沪深300基金的管理费' : 'Check a CSI 300 fund’s fees'],
         ['retirement', isZh ? '停存一年' : 'Pause saving'],
@@ -676,6 +686,7 @@ function pageContent(lang, i) {
     return [
       intro(c, i),
       links +
+        householdTrial(lang) +
         browserTrials(lang) +
         '<p class="actions">' + starLink +
         text(isZh ? '在仓库页点 Star，以后就能在 GitHub 的 Stars 列表里找到 Fundlix。'
@@ -1034,6 +1045,7 @@ function productIndex() {
   for (const [lang, c] of Object.entries(copy)) {
     const zh = lang === 'zh';
     lines.push('', zh ? '## 简体中文：从问题开始' : '## English: start with a question', '',
+      item(zh ? '试算家庭现金' : 'Calculate your cash buffer', url(lang, 2) + '#' + householdRoute, zh ? '在当前浏览器计算，不上传输入。' : 'Calculated in the browser without uploading inputs.'),
       ...cases[lang].map(([id, title]) => item(title, url(lang, 2) + '#' + id, id === feeRoute
         ? (zh ? '带日期的上交所公开文件，见原文。' : 'Dated Shanghai Stock Exchange filing; see the source document.')
         : (zh ? '免安装、免 Key 的模拟试算。' : 'Synthetic browser exercise; no installation or key.'))),
@@ -1080,7 +1092,18 @@ function sitemap() {
   ].join('\n');
 }
 
-const generated = [['sitemap.xml', sitemap()], [indexName, productIndex()]];
+// Preserve the existing public asset allowlist. Assemble the independent ESM
+// ledger and the Try-page entry in one asset; no third-party bundling or runtime import.
+function tryPageScript() {
+  const ledger = readFileSync(new URL('../src/finance/cashfloor-core.mjs', import.meta.url), 'utf8');
+  const entry = readFileSync(new URL('try-page.mjs', import.meta.url), 'utf8');
+  const binding = "import { CASH_FLOOR_MONTHS, cents, money, projectMonthlyBalances } from '../src/finance/cashfloor-core.mjs';";
+  assert.ok(entry.startsWith(binding + '\n'), 'Try-page entry must import the shared ledger');
+  const body = ledger + '\n' + entry.slice(binding.length).trimStart();
+  assert.doesNotMatch(body, /^import\s/m, 'The generated Try asset must be standalone');
+  return '// Generated by docs-site/build.mjs; edit the source modules.\n' + body;
+}
+const generated = [['sitemap.xml', sitemap()], [indexName, productIndex()], ['local-address.js', tryPageScript()]];
 for (const lang of Object.keys(copy)) {
   generated.push([path(lang, 0) + overviewName, overview(lang)]);
   for (let i = 0; i < slugs.length; i++)

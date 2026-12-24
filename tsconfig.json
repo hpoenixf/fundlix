@@ -15,6 +15,7 @@
   },
   "files": [
     "src/agent/cli.mjs",
+    "src/finance/cashfloor-core.mjs",
     "src/portfolio-ledger/verify-export-cli.mjs",
     "src/research-suite/template-cli.mjs",
     "src/research-suite/workbench-cli.mjs",

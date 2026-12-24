@@ -7,6 +7,7 @@ The browser exercises use synthetic inputs unless marked as dated public disclos
 
 ## English: start with a question
 
+- [Calculate your cash buffer](https://hpoenixf.com/fundlix/try/#household-trial): Calculated in the browser without uploading inputs.
 - [My fund went up. Why did it lag the index?](https://hpoenixf.com/fundlix/try/#fund-vs-benchmark): Synthetic browser exercise; no installation or key.
 - [How do you compare the CSI 300 and STAR 50 fairly?](https://hpoenixf.com/fundlix/try/#csi300-vs-star50): Synthetic browser exercise; no installation or key.
 - [Do my Nasdaq-100 and global equity funds overlap?](https://hpoenixf.com/fundlix/try/#fund-holdings-overlap): Synthetic browser exercise; no installation or key.
@@ -16,12 +17,12 @@ The browser exercises use synthetic inputs unless marked as dated public disclos
 
 ## English: product pages and selected reading
 
-- [Home](https://hpoenixf.com/fundlix/): See where your funds overlap, compare retirement plans and trace each finding back to its source. Run Fundlix on your own machine.
+- [Home](https://hpoenixf.com/fundlix/): How long can your cash last if you stop saving? Try your own numbers, compare funds and explore retirement plans with checkable results.
 - [Fundlix Agent](https://hpoenixf.com/fundlix/product/): Read a dated CSI 300 fund fee disclosure, then trace a separate synthetic report calculation back to both source PDFs. No account or API key needed.
 - [Fundlix Data](https://hpoenixf.com/fundlix/data/): From fund NAV to reference rates, keep the date, unit and source together. Compare feeds and check what was disclosed by a given date.
 - [Fundlix Eval](https://hpoenixf.com/fundlix/eval/): Compare agents and models on the same financial questions. Keep failures visible and rescore original answers with new rubrics.
 - [Fundlix Suite](https://hpoenixf.com/fundlix/suite/): Open-source tools for developers working with coding agents. Coordinate edits, check what shipped and investigate failures from saved records. No Fundlix installation required.
-- [Try & docs](https://hpoenixf.com/fundlix/try/): Explore examples here or try the local workspace and CLI. Synthetic demos need no model key.
+- [Try & docs](https://hpoenixf.com/fundlix/try/): Calculate your own cash buffer in this browser, inspect examples or try the self-hosted workspace and CLI. Browser trials need no account or model key.
 - [Articles](https://hpoenixf.com/fundlix/reading/): Selected engineering notes that explain the product behind the report. Full technical lessons stay on the separate engineering site.
 - [Roadmap](https://hpoenixf.com/fundlix/roadmap/): Our direction: help people explain how their money, time and life choices fit together. Here is what exists, what is in pilot and what is planned.
 - [Plain-text overview](https://hpoenixf.com/fundlix/overview.txt)
@@ -32,6 +33,7 @@ The browser exercises use synthetic inputs unless marked as dated public disclos
 
 ## 简体中文：从问题开始
 
+- [试算家庭现金](https://hpoenixf.com/fundlix/zh-CN/try/#household-trial): 在当前浏览器计算，不上传输入。
 - [基金涨了，为什么还跑输指数？](https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark): 免安装、免 Key 的模拟试算。
 - [沪深300和科创50，怎么比才公平？](https://hpoenixf.com/fundlix/zh-CN/try/#csi300-vs-star50): 免安装、免 Key 的模拟试算。
 - [纳指100和全球股票基金，买重了吗？](https://hpoenixf.com/fundlix/zh-CN/try/#fund-holdings-overlap): 免安装、免 Key 的模拟试算。
@@ -41,12 +43,12 @@ The browser exercises use synthetic inputs unless marked as dated public disclos
 
 ## 简体中文：产品与精选文章
 
-- [首页](https://hpoenixf.com/fundlix/zh-CN/): 基金买重了多少？晚两年退休，资金缺口能少多少？用 Fundlix 比较方案，沿着报告里的引用核对原始资料。
+- [首页](https://hpoenixf.com/fundlix/zh-CN/): 暂停储蓄几个月，备用金还够吗？用自己的数字试算，也能核对基金重叠与退休方案。每个结果都有可核对的依据。
 - [Fundlix Agent](https://hpoenixf.com/fundlix/zh-CN/product/): 在上交所披露里找一笔沪深300基金管理费，再从另一份合成报告的营收增幅追到两份原始 PDF。无需登录或配置密钥。
 - [Fundlix Data](https://hpoenixf.com/fundlix/zh-CN/data/): 从基金净值到海外利率，按来源、日期和单位核对每条记录。支持双源比较，历史复盘只使用当时已披露的数据。
 - [Fundlix Eval](https://hpoenixf.com/fundlix/zh-CN/eval/): 用同一组金融问题比较不同 Agent 和模型。保留原答、评分依据和失败记录，换一套规则也能复评。
 - [Fundlix Suite](https://hpoenixf.com/fundlix/zh-CN/suite/): 给和 AI 一起写代码的开发者。动手前看谁在改同一文件，发版时核对实际运行的版本，出故障后判断能否接着做。可以独立使用，无需安装 Fundlix。
-- [试用与文档](https://hpoenixf.com/fundlix/zh-CN/try/): 先在浏览器里看案例，或在本机启动工作台与命令行。合成演示无需模型密钥。
+- [试用与文档](https://hpoenixf.com/fundlix/zh-CN/try/): 先在浏览器试算自己的备用金，再看基金与养老示例；也可在本机启动工作台与命令行。浏览器试算无需账号或模型密钥。
 - [技术文章](https://hpoenixf.com/fundlix/zh-CN/reading/): 精选与产品最相关的工程文章，解释报告背后的实现。完整教程仍放在独立技术站。
 - [路线图](https://hpoenixf.com/fundlix/zh-CN/roadmap/): 我们想帮助用户说清钱、时间和人生选择怎样彼此影响。这里区分当前可用、试点和后续规划。
 - [纯文本概览](https://hpoenixf.com/fundlix/zh-CN/overview.txt)
