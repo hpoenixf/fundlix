@@ -7,7 +7,7 @@
 ## Before you start
 
 - Search for the existing issue first. Read its latest comments and check the assignee, the Development panel and any draft PR. If someone is already working on it, ask whether a separate slice would help, rather than duplicating the patch.
-- For a starter issue, read its **Claiming** block, then post `/claim` on its own if you are eligible. Wait for an assignment and confirmation. Some easy or intermediate issues reserve the first 48 hours for first-time contributors; Build issues open to everyone from publication. An eligible opt-in Build issue may get a bot reply. If there is no reply, leave the original request in place for a maintainer to pick up; please don't repost it.
+- Start with the [unassigned starter candidates](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee). No assignee does not mean no active work: read the issue's **Claiming** block, comments and linked PRs first. Post `claim` on its own (`/claim` and `/assign` also work) if you are eligible. The bot can assign an eligible, conflict-free request without a second opt-in label. Some easy or intermediate issues reserve the first 48 hours for first-time contributors; Build issues open to everyone from publication. Begin only when your name appears under Assignees; keep one active claim. If your request needs maintainer review, leave the original comment in place instead of reposting it.
 - For a non-starter issue, you can open a PR directly. For larger changes, share the intended scope on the issue first. Existing unclaimed PRs are reviewed by a maintainer, not automatically rejected.
 
 ## Before you open a PR
@@ -21,7 +21,7 @@
 ## 动手前
 
 - 先搜已有 Issue，再看最新留言、负责人、Development 区和草稿 PR。发现有人在做，可以问有无能独立接手的部分，不必再写一份相同改动。
-- 新人任务先看 **Claiming / 认领**。符合条件就单独留言 `/claim`，等分配和确认。标记的简单、中等题前 48 小时优先首次贡献者；实际功能题发布即对所有人开放。符合条件且维护者开启自动认领的功能题可能由 Bot 回复。没收到回复时保留原留言，维护者会补看，不用刷第二次。
+- 从[未分配的新人任务候选](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)开始。未分配不代表没人做，先看 **Claiming / 认领**、留言和关联 PR。符合条件就单独留言 `claim`（也兼容 `/claim` 和 `/assign`）。符合条件且没有冲突的请求可由 Bot 自动分配，不需要第二个启用标签。标记的简单、中等题前 48 小时优先首次贡献者；实际功能题发布即对所有人开放。看到 Assignees 里有自己的名字后再开发，同时只认领一项；需要维护者核对的，保留原留言，不必重复申请。
 - 普通任务可直接提 PR；改动较大时，先在 Issue 留言说明范围。已经提交但未先认领的 PR 不会被自动拒绝，维护者会人工看。
 
 ## 提 PR 前
