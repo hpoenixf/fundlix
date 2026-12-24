@@ -3037,6 +3037,17 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       const receipt = await turn(subjects[0], write);
       assert.equal(receipt.memoryCapture?.status, 'saved');
       assert.equal(receipt.memoryCapture.body, fact);
+      assert.deepEqual(receipt.actionCards, [
+        {
+          schemaVersion: 'workspace-action-card@1',
+          type: 'memory-update',
+          status: 'succeeded',
+          object: { type: 'owner-memory', id: receipt.memoryCapture.id },
+          decision: receipt.memoryCapture.decision,
+          body: fact,
+          receipt: { id: receipt.memoryCapture.id, version: receipt.memoryCapture.version }
+        }
+      ]);
       const first = (await list(subjects[0])).body.memories;
       assert.equal(first.length, 1);
       assert.equal(first[0].body, fact);

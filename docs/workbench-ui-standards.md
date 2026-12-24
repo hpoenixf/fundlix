@@ -1,6 +1,6 @@
 # Fundlix 工作台 UI 设计规范 / Workspace UI standards
 
-Version: workbench-ui-standards@1 · 2026-12-23
+Version: workbench-ui-standards@1 · 2026-12-24
 
 This is a practical design and review contract for Fundlix, independent of
 deployment versions. It applies to the authenticated owner workspace and
@@ -29,6 +29,17 @@ history and asset navigation support it, and sources are opened when needed.
 - Tools and evidence: progressively reveal actual sources, privacy/permission
   scope, optional attachments and advanced options. An attractive UI must not
   imply that unavailable tools have been enabled.
+- Answers: put the answer first; do not show empty research chrome on ordinary
+  completed answers. Use one compact line-icon toolbar with accessible names,
+  hover/focus hints, visible selected states and comfortable touch targets.
+  Put technical steps, model usage and the source inventory in on-demand details;
+  keep actual citations, uncertainty and risk visible in the answer.
+- Important actions: use compact status cards with a consistent icon, title,
+  optional body and only necessary controls. The versioned
+  `workspace-action-card@1` presentation carries action type, object, verified
+  status and existing action/receipt identity when available. It is not execution
+  authority. A lost write response offers only readback of the original action;
+  confirmed success must come from the server receipt, not the model's prose.
 - Memory: show totals for enabled and disabled records, a helpful verified-empty
   state and an explicitly stale state after refresh failure. Preserve editing,
   source and version-conflict safeguards. Never imply that an unread list is empty.
