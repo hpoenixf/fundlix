@@ -2254,7 +2254,14 @@ function showAnswerCharts(response: HTMLElement, views: Chart[], blocks: HTMLEle
   }
   return finish;
 }
-function renderTurn(m: Turn, settleCharts = false) {
+// Only mounted waiting-clarification panels may survive a transcript redraw.
+// The identity includes the workspace, selection and original Run/request.
+const clarificationPanelKeys = new WeakMap<HTMLElement, string>();
+function renderTurn(
+  m: Turn,
+  settleCharts = false,
+  previousClarifications?: ReadonlyMap<string, HTMLElement>
+) {
   const article = make('article', undefined, 'turn');
   article.dataset.turnId = m.id;
   const prompt = make('section', undefined, 'turn-prompt');
@@ -2437,8 +2444,27 @@ function renderTurn(m: Turn, settleCharts = false) {
       const { questionId, questionHash, responseId } = m.clarification;
       const selection = state.selection,
         runId = m.runId;
-      response.append(
-        clarificationPanel(
+      const key =
+        m.clarification.canAnswer && m.clarification.state === 'waiting'
+          ? JSON.stringify([
+              scope,
+              state.conversation,
+              selection,
+              m.id,
+              runId,
+              questionId,
+              questionHash,
+              responseId,
+              m.clarification.question,
+              m.clarification.deadlineAt,
+              m.clarification.answer,
+              m.clarification.receivedAt
+            ])
+          : null;
+      const previous = key === null ? undefined : previousClarifications?.get(key);
+      if (previous) response.append(previous);
+      else {
+        const panel = clarificationPanel(
           m.clarification,
           (text) => {
             if (selection !== state.selection) throw Error('GUI_ORIGINAL_RUN_CHANGED');
@@ -2471,8 +2497,13 @@ function renderTurn(m: Turn, settleCharts = false) {
               ...(unknown ? { unknownClarification: { questionId, questionHash, responseId } } : {})
             });
           }
-        )
-      );
+        );
+        if (key !== null) {
+          clarificationPanelKeys.set(panel, key);
+          panel.dataset.clarificationPanel = 'true';
+        }
+        response.append(panel);
+      }
     }
     if (m.output?.feedbackTarget)
       response.append(
@@ -2648,15 +2679,26 @@ function render() {
     pane = byId('reading-pane');
   const savedTop = pane.scrollTop;
   const atEnd = t.childElementCount > 0 && pane.scrollHeight - pane.clientHeight - savedTop <= 96;
+  const previousClarifications = new Map<string, HTMLElement>();
+  const focused = document.activeElement as HTMLElement | null;
+  let restoreClarificationFocus = false;
+  for (const panel of t.querySelectorAll<HTMLElement>('[data-clarification-panel]')) {
+    const key = clarificationPanelKeys.get(panel);
+    if (key === undefined) continue;
+    previousClarifications.set(key, panel);
+    if (focused && panel.contains(focused)) restoreClarificationFocus = true;
+  }
   t.replaceChildren();
   chartQueue = [];
-  for (const item of state.detail?.messages ?? []) t.append(renderTurn(item));
+  for (const item of state.detail?.messages ?? [])
+    t.append(renderTurn(item, false, previousClarifications));
   byId('intro').hidden = Boolean(
     state.loading || state.loadFailed || (state.detail?.messages.length ?? 0) > 0
   );
   pane.scrollTop = atEnd ? pane.scrollHeight : savedTop;
   syncTurnHistory();
   controls();
+  if (restoreClarificationFocus && focused?.isConnected) focused.focus({ preventScroll: true });
 }
 function syncTurnHistory() {
   const { anchor, before, opened, loading, retry } = turnHistory;
