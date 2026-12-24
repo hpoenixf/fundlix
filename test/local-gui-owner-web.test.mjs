@@ -57,6 +57,35 @@ async function scratch(t) {
   t.after(() => rm(projectDir, { recursive: true, force: true }));
   return projectDir;
 }
+test('legacy workspace reports only the explicitly available original-read outcome', async (t) => {
+  for (const enabled of [false, true]) {
+    const projectDir = await scratch(t);
+    const connectivity = {
+      web: true,
+      linkedPdf: true,
+      ...(enabled ? { evidenceReadOutcomes: true } : {})
+    };
+    const gui = await startLocalGui({
+      projectDir,
+      liveConfig: { ...config, connectivity },
+      env,
+      fetchImpl: async () => assert.fail('workspace observation must not dispatch a model')
+    });
+    try {
+      const response = await fetch(gui.origin + '/api/workspace');
+      assert.equal(response.status, 200);
+      const workspace = await response.json();
+      const observed = workspace.liveNotice.connectivity;
+      assert.equal(observed.web, true);
+      assert.equal(observed.linkedPdf, true);
+      assert.equal(Object.hasOwn(observed, 'evidenceReadOutcomes'), enabled);
+      assert.equal(observed.evidenceReadOutcomes, enabled ? true : undefined);
+    } finally {
+      await gui.close();
+    }
+  }
+});
+
 async function verifyOwnerPublicSearch(t, question) {
   const projectDir = await scratch(t),
     instances = [],

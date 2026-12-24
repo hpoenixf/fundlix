@@ -2291,6 +2291,9 @@ async function openWorkspace(
                           connectivity: {
                             web: connectivity.web === true,
                             ...(connectivity.linkedPdf === true ? { linkedPdf: true } : {}),
+                            ...(connectivity.evidenceReadOutcomes === true
+                              ? { evidenceReadOutcomes: true }
+                              : {}),
                             search: !!connectivity.search,
                             ...(connectivity.search ? { searchProvider: connectivity.search } : {}),
                             ...(connectivity.searchAlternates
