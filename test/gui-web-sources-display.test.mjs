@@ -7,8 +7,18 @@ function setup() {
     requests = [];
   const make = (tag, text, cls) => ({
     tag,
+    tagName: tag.toUpperCase(),
     text,
     cls,
+    dataset: {},
+    attrs: {},
+    classList: { add() {} },
+    setAttribute(name, value) {
+      this.attrs[name] = value;
+    },
+    get ownerDocument() {
+      return { createElement: make, createElementNS: (_ns, name) => make(name) };
+    },
     children: [],
     isConnected: true,
     listeners: {},
@@ -71,12 +81,20 @@ const result = (readSources, projectId = 'owner-a') => ({
   readSources
 });
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+// The newly visible disclaimer is not an evidence record. Keep the existing
+// exact counts, URLs and workspace isolation assertions over actual sources.
+const records = (view) =>
+  view.children[1].children.filter((item) => item.cls !== 'muted source-disclaimer');
 
 test('collapsed per-turn evidence does not fetch; opening shows exact saved excerpt and safe original link', async () => {
   const { details, calls, requests } = setup();
   const view = details('turn');
   assert.equal(view.open, false);
-  assert.match(view.children[0].text, /不等于已引用/);
+  assert.equal(view.children[0].text, '已读来源');
+  assert.equal(view.children[0].attrs['aria-label'], '已读来源');
+  assert.match(view.children[0].title, /不等于已引用/);
+  assert.equal(view.children[0].children[0].tag, 'svg');
+  assert.equal(view.children[0].children[0].attrs['aria-hidden'], 'true');
   assert.deepEqual(calls, []);
   view.toggle(true);
   assert.deepEqual(calls, ['/api/conversations/conv/messages/turn/sources']);
@@ -91,8 +109,9 @@ test('collapsed per-turn evidence does not fetch; opening shows exact saved exce
     ])
   );
   await flush();
-  const [excerpt] = view.children[1].children;
-  assert.equal(view.children[1].children.length, 1);
+  assert.match(view.children[1].children[0].text, /不等于已引用或独立核验/);
+  const [excerpt] = records(view);
+  assert.equal(records(view).length, 1);
   assert.equal(excerpt.open, false);
   assert.equal(excerpt.children[0].text, 'example.org · 原文摘录 2/3');
   const [, link, text] = excerpt.children;
@@ -121,14 +140,14 @@ test('a stale response from reused turn IDs cannot reach another workspace or co
   requests[1]({ ...result([], 'owner-b'), availability: 'none' });
   await flush();
   assert.equal(calls.length, 2);
-  assert.match(newer.children[1].children[0].text, /没有查到/);
-  assert.doesNotMatch(old.children[1].children[0].text, /old-owner/);
+  assert.match(records(newer)[0].text, /没有查到/);
+  assert.doesNotMatch(records(old)[0].text, /old-owner/);
   newer.toggle(false);
   newer.toggle(true);
   assert.equal(calls.length, 3);
   requests[2]({ ...result([web()], 'owner-b'), messageId: 'alien' });
   await flush();
-  assert.match(newer.children[1].children[0].text, /无法核对/);
+  assert.match(records(newer)[0].text, /无法核对/);
 });
 
 test('credential can rotate before workspace refresh: same conversation and turn IDs never display wrong-project text or cache it', async () => {
@@ -143,27 +162,27 @@ test('credential can rotate before workspace refresh: same conversation and turn
   requests[0](result([other], 'owner-b'));
   await flush();
   assert.doesNotMatch(JSON.stringify(view.children[1]), /FOREIGN EXCERPT|wrong-owner/);
-  assert.match(view.children[1].children[0].text, /无法核对/);
+  assert.match(records(view)[0].text, /无法核对/);
   // Remounting must not resurrect a foreign response from this message's cache.
   view = details('turn');
   assert.doesNotMatch(JSON.stringify(view.children[1]), /FOREIGN EXCERPT|wrong-owner/);
-  assert.match(view.children[1].children[0].text, /无法核对/);
+  assert.match(records(view)[0].text, /无法核对/);
   view.toggle(false);
   view.toggle(true);
   const { projectId, ...noProject } = result([other]);
   requests[1](noProject);
   await flush();
-  assert.match(view.children[1].children[0].text, /无法核对/);
+  assert.match(records(view)[0].text, /无法核对/);
   // Remounting must not resurrect a foreign response from this message's cache.
   view = details('turn');
   assert.doesNotMatch(JSON.stringify(view.children[1]), /FOREIGN EXCERPT|wrong-owner/);
-  assert.match(view.children[1].children[0].text, /无法核对/);
+  assert.match(records(view)[0].text, /无法核对/);
   view.toggle(false);
   view.toggle(true);
   requests[2](result([web()]));
   await flush();
   assert.equal(calls.length, 3);
-  assert.equal(view.children[1].children[0].children[1].href, 'https://example.org/a');
+  assert.equal(records(view)[0].children[1].href, 'https://example.org/a');
 });
 
 test('PDF pages are grouped and link to the cited physical page without changing web labels', async () => {
@@ -177,7 +196,7 @@ test('PDF pages are grouped and link to the cited physical page without changing
   };
   requests[0](result([web(), pdf, { ...pdf, page: 3, cited: false }]));
   await flush();
-  const [webExcerpt, pdfGroup] = view.children[1].children;
+  const [webExcerpt, pdfGroup] = records(view);
   assert.equal(webExcerpt.children[0].text, 'example.org · 原文摘录 2/3');
   assert.equal(pdfGroup.cls, 'linked-pdf-records');
   const [heading, cited, uncited] = pdfGroup.children;
@@ -205,8 +224,8 @@ test('queried public PDF preserves exact menu selector, and signed or general UR
     ])
   );
   await flush();
-  const [group] = view.children[1].children;
-  assert.equal(view.children[1].children.length, 1);
+  const [group] = records(view);
+  assert.equal(records(view).length, 1);
   assert.equal(group.children.length, 2);
   assert.equal(group.children[1].children[1].href, url + '#page=1');
 });
@@ -274,8 +293,5 @@ test('inline PDF cell includes its original physical page plus row, column and u
   await flush();
   assert.equal(span.link.href, 'https://issuer.example/report.pdf#page=2');
   assert.equal(span.link.title, '原 PDF 第 2 页 · NAV · 2026 · %');
-  assert.equal(
-    view.children[1].children[0].children[1].children[2].text,
-    'Performance (%) · NAV · 2026 · %'
-  );
+  assert.equal(records(view)[0].children[1].children[2].text, 'Performance (%) · NAV · 2026 · %');
 });
