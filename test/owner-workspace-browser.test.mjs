@@ -1777,9 +1777,9 @@ test(
           (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
         )
           await page.click('#history-toggle');
-        await page.click('[data-conversation="' + older + '"]');
-        const selected = () =>
-          page.waitForFunction(
+        await page.locator('[data-conversation="' + older + '"]').click();
+        const selected = async () => {
+          await page.waitForFunction(
             (id) =>
               document
                 .querySelector('[data-conversation="' + id + '"]')
@@ -1787,6 +1787,9 @@ test(
             {},
             older
           );
+          await page.waitForSelector('[data-turn-id="' + messageId + '"]');
+          await page.waitForSelector('#question:not([disabled])');
+        };
         const timeline = async () => {
           if (
             (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
@@ -1802,7 +1805,7 @@ test(
           (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
         )
           await page.click('#history-toggle');
-        await page.click('[data-conversation="' + newest + '"]');
+        await page.locator('[data-conversation="' + newest + '"]').click();
         await page.waitForFunction(
           (id) =>
             document
@@ -1811,6 +1814,7 @@ test(
           {},
           newest
         );
+        await page.waitForSelector('#question:not([disabled])');
         await page.goBack();
         await selected();
         await page.waitForFunction(
@@ -1859,10 +1863,27 @@ test(
         // obtains the new authorized timeline but never the old conversation.
         const stale = '/timeline#return=' + older + '&workspace=' + a;
         scope = b;
-        await page.goto(app.origin + stale);
-        await page.waitForFunction(() =>
-          document.querySelector('#timeline-status').textContent.includes('工作台已切换')
-        );
+        const staleUrl = app.origin + stale;
+        const readsBeforeStale = reads.length;
+        try {
+          await page.goto(staleUrl);
+        } catch (error) {
+          // The actual page can replace the stale address before Chrome settles
+          // this navigation. No other navigation or browser error is accepted.
+          if (!(error instanceof Error) || error.message !== 'net::ERR_ABORTED at ' + staleUrl)
+            throw error;
+        }
+        await page.waitForFunction(() => {
+          const status = document.querySelector('#timeline-status');
+          return (
+            location.pathname === '/timeline' &&
+            location.hash === '#workspace-changed' &&
+            !!status?.getClientRects().length &&
+            status.textContent.includes('工作台已切换')
+          );
+        });
+        assert.equal(page.url(), app.origin + '/timeline#workspace-changed');
+        assert.deepEqual(reads.slice(readsBeforeStale), [a]);
         assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), '/');
         assert.equal((await page.$$('#timeline-items > li')).length, 0);
         await page.click('#timeline-reset');
@@ -1883,7 +1904,7 @@ test(
           (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
         )
           await page.click('#history-toggle');
-        await page.click('[data-conversation="' + older + '"]');
+        await page.locator('[data-conversation="' + older + '"]').click();
         await selected();
         await page.waitForSelector('[data-turn-id="' + messageId + '"]');
         await page.waitForSelector('#question:not([disabled])');
@@ -1891,7 +1912,7 @@ test(
           (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
         )
           await page.click('#history-toggle');
-        await page.click('[data-conversation="' + newest + '"]');
+        await page.locator('[data-conversation="' + newest + '"]').click();
         await page.waitForFunction(
           (id) =>
             document
