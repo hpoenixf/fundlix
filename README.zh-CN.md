@@ -94,7 +94,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v2.1.2** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
+**审阅版本: v2.2.0** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/open-etf-agent#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -105,9 +105,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v2.2.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.2.0) · 复算家庭现金流与退休变化，恢复原研究操作，追溯已授权的数据和报告证据。** [范围与验证](docs/handoffs/v2.2.0-release-preflight.md)
 - **[v2.1.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.2) · 按风险冻结 10/20/30 题测评计划，保持正式发布的同包证据。** [范围与验证](docs/handoffs/v2.1.2-release-preflight.md)
 - **[v2.1.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.1) · 对比账户与投资者收益，复算现金分红，按披露日期核对跨境基金估值。** [范围与验证](docs/handoffs/v2.1.1-release-preflight.md)
-- **[v2.1.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.0) · 从合成报告追溯到原始 PDF，区分离线复算与模型评测，CLI 包内指南固定使用同包版本。** [范围与验证](docs/handoffs/v2.1.0-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
