@@ -28,9 +28,11 @@ complete table coverage.
 A URL or matching number alone does not prove the selected row/column or
 justify rendering a chart as verified.
 
-## Interactive chain (opt-in)
-When the owner enables `ETF_GUI_PDF_CHART_CHAIN=1` alongside authorized
-linked public PDF and controlled chart compute, a new interactive Run
+## Interactive chain
+For the managed, authenticated Owner account Web, authorized linked public
+PDF plus available controlled chart compute is sufficient. Legacy local
+preview routes retain their explicit `ETF_GUI_PDF_CHART_CHAIN=1` policy.
+In either case, a new interactive Run
 pins linked-PDF adapter 4 and chart compute profile 4. Older Runs keep
 their pinned tool contracts. A model can discover a grid using
 `{linkId,page,tables:true}`, which gives explicit table/row/column indices, then select one cell with

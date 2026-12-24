@@ -51,9 +51,11 @@ calculated value it does not report.
 中文：仅解释受限数值表达式，不执行任意 Python。只收授权数值，不接受文件、命令
 或网址；图表仍须走统一数据校验，计算结果不自动升级为已核验数据。
 
-In the owner runtime, enable `ETF_GUI_CHART_COMPUTE=1` alongside
-`ETF_GUI_AGENT_FINANCIAL_CHART=1` only where the fixed trusted interpreter
-is installed and readable. No separate user-facing tool appears. The Skill
+The managed, authenticated Owner account Web includes controlled formula
+computation when its fixed interpreter is executable and the trusted script
+is readable; no extra feature flag is required. Legacy local preview routes
+retain their explicit `ETF_GUI_CHART_COMPUTE=1` alongside
+`ETF_GUI_AGENT_FINANCIAL_CHART=1` policy. No separate user-facing tool appears. The Skill
 may call its optional calculation step, then pass the numeric output to the
 same renderer contract. The Node wrapper uses a fixed executable and script
 path, isolated Python flags, a clean environment, at most two subprocesses,
