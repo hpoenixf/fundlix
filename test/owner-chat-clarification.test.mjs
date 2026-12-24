@@ -149,6 +149,9 @@ for (const mode of ['no-question', 'committed-deadline', 'terra-authorized']) {
       const projectDir = await mkdtemp(resolve('test-output/owner-clarification-'));
       t.after(() => rm(projectDir, { recursive: true, force: true }));
       const terra = mode === 'terra-authorized';
+      // Exercise a deadline after durable publication, not incidental runner or disk latency.
+      if (mode === 'committed-deadline')
+        t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
       await createResearchProject({
         directory: projectDir,
         config: {
@@ -198,6 +201,7 @@ for (const mode of ['no-question', 'committed-deadline', 'terra-authorized']) {
         onCheckpoint(event) {
           if (mode !== 'committed-deadline' || event.phase !== 'publication-committed') return;
           checkpoints++;
+          queueMicrotask(() => t.mock.timers.tick(1000));
           return new Promise(() => {});
         }
       });

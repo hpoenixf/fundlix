@@ -59,6 +59,21 @@ const cleanHeaders = {
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
   'cross-origin-resource-policy': 'same-origin'
 };
+// Only the account router writes this map after real session selection. A
+// request header, loopback caller or other mounted principal cannot mint it.
+const selectedAccountRequests = new WeakMap<
+  IncomingMessage,
+  {
+    subject: string;
+    current: () => Promise<boolean>;
+  }
+>();
+export function accountRequestSession(req: IncomingMessage, expectedSubject: string) {
+  const selected = selectedAccountRequests.get(req);
+  return selected?.subject === accountProjectBasename(expectedSubject)
+    ? selected.current
+    : undefined;
+}
 const SESSION_COOKIE = '__Secure-open-etf-account.session_token';
 const allowedAuth = new Map<string, AuthAction>([
   ['/api/auth/sign-in/email', 'sign-in'],
@@ -441,7 +456,29 @@ export async function startAccountSite(options: AccountSiteOptions) {
           throw err(403, 'FAMILY_REVIEW_UNAVAILABLE');
         }
       }
-      return await selected.handle(req, res);
+      if (!subject) throw err(401, 'ACCOUNT_REQUIRED');
+      selectedAccountRequests.set(req, {
+        subject,
+        current: async () => {
+          try {
+            if (closing || !chosen.has('cookie')) return false;
+            const latest = await auth.getSession(chosen);
+            return (
+              !closing &&
+              !!latest?.user?.id &&
+              accountProjectBasename(latest.user.id) === subject &&
+              bySubject.get(subject) === selected
+            );
+          } catch {
+            return false;
+          }
+        }
+      });
+      try {
+        return await selected.handle(req, res);
+      } finally {
+        selectedAccountRequests.delete(req);
+      }
     } catch (e) {
       if (!res.headersSent && !res.destroyed) {
         const known = hasHttpError(e);

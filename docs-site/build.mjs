@@ -576,9 +576,9 @@ function pageContent(lang, i) {
       link(devopsRepository + '#connect-an-authorized-host', isZh ? '查看服务器接入方式' : 'Connect a server') + '</p>', 'devops');
     const community = '<section class="community" id="operate"><div><div class="eyebrow">Fundlix</div>' +
       heading(isZh ? '一起建设 Fundlix' : 'Build with us') +
-      para(isZh ? '欢迎提出真实家庭问题或帮忙复现示例。新人可认领一项任务：留言 claim，等分配后再开始。' : 'Share a real household question or help reproduce an example. New contributors may claim one starter task: comment claim and wait for assignment.') + '</div><div class="actions">' +
-      link(repository + '/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22',
-        isZh ? '查看新人任务 ↗' : 'Good first issues ↗', 'button primary') +
+      para(isZh ? '欢迎提出真实家庭问题或帮忙复现示例。新人先查看留言与关联 PR，再单独回复 claim；等指派后开始，每人同时一项。' : 'Share a real household question or help reproduce an example. Check comments and linked PRs, then post claim on its own. Start after assignment; one active starter per person.') + '</div><div class="actions">' +
+      link(repository + '/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee',
+        isZh ? '未分配的新人任务 ↗' : 'Unassigned starter tasks ↗', 'button primary') +
       link('https://www.npmjs.com/org/fundlix', 'npm ↗') + link(latest, isZh ? '版本发布 ↗' : 'Releases ↗') +
       link(tech(lang), c.techSite + ' ↗') + '</div></section>';
     return [
@@ -1013,7 +1013,7 @@ function render(lang, i) {
       text(c.switch) +
       '</a>' +
       link(repository, c.github) +
-      link(i === 0 ? '#investing-questions' : local(lang, i, lang, 2) + '#' + trialRoute, zh ? '开始体验 →' : 'Try Fundlix →', 'button primary') +
+      link(i === 2 ? '#' + householdRoute : local(lang, i, lang, 2) + '#' + householdRoute, zh ? '开始体验 →' : 'Try Fundlix →', 'button primary') +
       '</div></div></header>',
     '<main id="content">' + hero + '<div class="shell sections">' + main + '</div></main>',
     '<footer class="foot"><div class="shell"><span>' +

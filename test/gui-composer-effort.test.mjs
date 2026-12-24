@@ -149,6 +149,74 @@ function boot({ realSelect = false } = {}) {
   get('pdf-file').files = [];
   return { get, run, calls, media };
 }
+function assertSendReadyForDraft(get) {
+  assert.equal(get('question').disabled, false);
+  assert.equal(get('question').value, '');
+  assert.equal(get('send').disabled, true);
+  get('question').value = '合成问题';
+  get('question').listeners.input();
+  assert.equal(get('send').disabled, false);
+  get('question').value = '';
+  get('question').listeners.input();
+  assert.equal(get('send').disabled, true);
+}
+
+test('plain Enter submits only a new nonempty editable draft; IME and recovery keep their meaning', () => {
+  const { get, run } = boot();
+  const question = get('question');
+  const submissions = [];
+  get('composer').requestSubmit = (button) => submissions.push(button);
+  const enter = (extra = {}) => {
+    let prevented = false;
+    question.listeners.keydown({
+      key: 'Enter',
+      preventDefault() {
+        prevented = true;
+      },
+      ...extra
+    });
+    return prevented;
+  };
+  assert.match(html, /id="question"[^>]*enterkeyhint="send"/);
+  run('controls()');
+  assert.equal(enter(), true);
+  assert.deepEqual(submissions, []);
+  question.value = '合成问题';
+  question.listeners.input();
+  for (const extra of [
+    { shiftKey: true },
+    { ctrlKey: true },
+    { metaKey: true },
+    { altKey: true },
+    { isComposing: true },
+    { keyCode: 229 },
+    { defaultPrevented: true }
+  ])
+    assert.equal(enter(extra), false);
+  question.listeners.compositionstart();
+  assert.equal(enter(), false);
+  question.listeners.compositionend();
+  assert.equal(enter({ repeat: true }), true);
+  assert.deepEqual(submissions, []);
+  run('state.submitting=true; controls()');
+  assert.equal(enter(), true);
+  run('state.submitting=false; state.pending={}; controls()');
+  assert.match(get('composer-key-hint').textContent, /请使用重试按钮/);
+  assert.equal(enter(), true);
+  run('state.pending=null; controls()');
+  assert.deepEqual(submissions, []);
+  assert.equal(enter(), true);
+  assert.deepEqual(submissions, [get('send')]);
+  let dataFormPrevented = false;
+  get('owner-direct-data-form').listeners.submit({
+    preventDefault() {
+      dataFormPrevented = true;
+    }
+  });
+  assert.equal(dataFormPrevented, true);
+  assert.deepEqual(submissions, [get('send')]);
+});
+
 test('first-question examples are draft-only alternatives, never a substitute for an enabled feed or user input', () => {
   for (const setup of [
     'state.workspace.liveNotice.freeform = false',
@@ -156,7 +224,6 @@ test('first-question examples are draft-only alternatives, never a substitute fo
     "byId('question').value = ' '",
     "byId('question').value = '已有问题'",
     "byId('pdf-file').files = [{}]",
-    "byId('chart-skill').value = 'financial-chart@1'",
     "chosenMaterials = 'frozen-materials'",
     'state.pending = {}',
     'state.detail = { messages: [{}] }',
@@ -220,26 +287,23 @@ test('effort and research depth persist in drafts, and immutable retry does not 
   await submit({ preventDefault() {} });
   assert.equal(Object.hasOwn(calls[2].body, 'reasoningEffort'), false);
 });
-test('one explicit Skill menu, a visible clear affordance and native Escape handling', () => {
+test('no manual tool or Skill selection, and native Escape still closes read-only panels', () => {
   const { get, run } = boot();
-  assert.equal((html.match(/id="chart-skill"/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /id="chart-skill(?:-picker|-clear)?"/);
+  assert.match(html, /<details id="owner-tool-catalog"[^>]*>/);
   assert.match(html, /<details id="research-settings"[^>]*>/);
   assert.match(html, /<details id="pdf-picker"[^>]*>/);
-  assert.doesNotMatch(html, /<details id="(?:pdf-picker|research-settings)"[^>]*\bopen\b/);
+  assert.doesNotMatch(
+    html,
+    /<details id="(?:pdf-picker|research-settings|owner-tool-catalog)"[^>]*\bopen\b/
+  );
   assert.match(
     html,
     /<option value="auto">自动<\/option><option value="standard">标准研究<\/option><option value="deep">深度研究<\/option>/
   );
-  get('chart-skill-picker').open = true;
-  get('chart-skill').value = 'financial-chart@1';
-  get('chart-skill').listeners.change();
-  assert.equal(get('chart-skill-toggle').textContent, '金融图表');
-  assert.equal(get('chart-skill-clear').hidden, false);
-  assert.equal(run('formDraft().chartSkill'), 'financial-chart@1');
-  assert.equal(get('chart-skill-picker').open, false);
-  get('chart-skill-clear').listeners.click();
-  assert.equal(get('chart-skill-toggle').textContent, '选工具');
-  assert.equal(get('chart-skill-clear').hidden, true);
+  get('owner-tool-catalog').open = true;
+  assert.deepEqual(JSON.parse(run('JSON.stringify(formDraft())')).chartSkill, undefined);
+  assert.equal(run('canFillQuestionExample()'), true);
   get('research-settings').open = true;
   let handled = false;
   get('research-settings').listeners.keydown({
@@ -643,12 +707,17 @@ test('the short-viewport toolbar bounds its own scrollable popup without scrolli
     /\.composer-panel \{[^}]+var\(--composer-panel-room,42dvh\)[^}]+overflow: auto; overscroll-behavior: contain/
   );
   const toolbar = get('composer-actions');
-  toolbar.getBoundingClientRect = () => ({ top: 119 });
+  const composer = get('composer');
+  composer.getBoundingClientRect = () => ({ top: 119 });
+  toolbar.getBoundingClientRect = () => ({ top: 147 });
   run('window.visualViewport={offsetTop:5}; fitComposerPanels()');
   assert.equal(toolbar.style['--composer-panel-room'], '100px');
-  toolbar.getBoundingClientRect = () => ({ top: 40 });
+  assert.equal(toolbar.style['--composer-panel-offset'], '28px');
+  composer.getBoundingClientRect = () => ({ top: 40 });
+  toolbar.getBoundingClientRect = () => ({ top: 65 });
   run('fitComposerPanels()');
   assert.equal(toolbar.style['--composer-panel-room'], '44px');
+  assert.equal(toolbar.style['--composer-panel-offset'], '25px');
 });
 
 test('one icon action slot contains the Send, Stop, and toolbar info popover with readable control names', () => {
@@ -781,26 +850,43 @@ test('the masthead keeps workspace tools visible, with model mode inside the per
   assert.match(html, /<details id="mode-disclosure"[\s\S]*?<p id="mode-badge"/);
 });
 
-test('tool picker renders only server catalog entries and carries a selected method through retry', async () => {
+test('server catalog is informational; natural questions use automatic methods and retry exactly', async () => {
   const { get, run, calls } = boot();
   run(`state.workspace.toolCatalog={skills:[{id:'auto',label:'自动'},{id:'market-hotspot-analysis',label:'热点解读'},{id:'long-horizon-analysis',label:'长期视角分析'},{id:'financial-chart@1',label:'金融图表（用户数据）'}],
    tools:[{label:'PDF 附件阅读',note:'上传后可用'},{label:'Exa',note:'公开搜索'}]};configureToolCatalog();`);
-  assert.deepEqual(
-    get('chart-skill').children.map((o) => o.value),
-    ['', 'market-hotspot-analysis', 'long-horizon-analysis', 'financial-chart@1']
-  );
+  assert.equal(get('owner-tool-catalog').hidden, false);
   assert.deepEqual(
     get('owner-tool-list').children.map((li) => li.children[0].textContent),
-    ['PDF 附件阅读', 'Exa']
+    ['热点解读', '长期视角分析', '金融图表（用户数据）', 'PDF 附件阅读', 'Exa']
   );
-  get('chart-skill').value = 'market-hotspot-analysis';
-  get('question').value = 'Interpret a public event.';
+  get('question').value = '画出收入变化，并说明是不是短期事件。';
   const submit = get('composer').listeners.submit;
   await submit({ preventDefault() {} });
   await submit({ preventDefault() {} });
-  assert.equal(calls[0].body.skillId, 'market-hotspot-analysis');
+  assert.equal(calls[0].body.skillId, 'auto');
+  assert.equal(Object.hasOwn(calls[0].body, 'chartSkill'), false);
   assert.deepEqual(calls[0].body, calls[1].body);
-  assert.equal(get('chart-skill').value, '');
+});
+
+test('previously pending explicit method or chart is retried byte-for-byte without a selector', async () => {
+  for (const choice of [
+    { chartSkill: 'financial-chart@1', skillId: 'auto' },
+    { skillId: 'market-hotspot-analysis' }
+  ]) {
+    const { get, run, calls } = boot();
+    const input = {
+      messageId: 'original-id',
+      question: '原问题',
+      researchDepth: 'auto',
+      ...choice
+    };
+    run(`state.pending={conversationId:'test-conv',input:${JSON.stringify(input)}};restoreDraft()`);
+    assert.equal(get('question').value, input.question);
+    const submit = get('composer').listeners.submit;
+    await submit({ preventDefault() {} });
+    await submit({ preventDefault() {} });
+    assert.equal(JSON.stringify(calls.map(({ body }) => body)), JSON.stringify([input, input]));
+  }
 });
 
 test('opening a slow conversation hides the welcome and blocks sending; rapid selection ignores stale errors', async () => {
@@ -820,7 +906,7 @@ test('opening a slow conversation hides the welcome and blocks sending; rapid se
   assert.equal(await older, false);
   assert.equal(run('state.detail.id'), 'next');
   assert.equal(get('conversation-state').hidden, true);
-  assert.equal(get('send').disabled, false);
+  assertSendReadyForDraft(get);
   const failed = run("select('missing')");
   run("waiting.get('missing').reject(Error('read timeout'))");
   assert.equal(await failed, false);
@@ -830,7 +916,7 @@ test('opening a slow conversation hides the welcome and blocks sending; rapid se
   run("waiting.get('missing').resolve({id:'missing',title:null,messages:[]})");
   await new Promise(setImmediate);
   assert.equal(get('conversation-state').hidden, true);
-  assert.equal(get('send').disabled, false);
+  assertSendReadyForDraft(get);
 });
 
 test('restoring connectivity reopens a failed conversation read once at its original anchor', async () => {
@@ -855,7 +941,7 @@ test('restoring connectivity reopens a failed conversation read once at its orig
   assert.equal(run('state.detail.id'), 'original');
   assert.equal(run('turnHistory.anchor'), 'old-turn');
   assert.equal(get('conversation-state').hidden, true);
-  assert.equal(get('send').disabled, false);
+  assertSendReadyForDraft(get);
 });
 
 test('online recovery leaves other workspace pages and a newer conversation untouched', async () => {
@@ -924,7 +1010,7 @@ test('send shows in-flight state, prevents double submit, reuses original ID aft
   await retry;
   run("requests[3].reject(Error('stalled history refresh'))");
   assert.equal(get('conversation-state').hidden, true);
-  assert.equal(get('send').disabled, false);
+  assertSendReadyForDraft(get);
   assert.equal(run('state.pending'), null);
 });
 
@@ -937,7 +1023,7 @@ test('a newer detail refresh for the same active conversation clears a supersede
   run("reads[1].resolve({id:'test-conv',title:'Latest',messages:[]})");
   await newer;
   assert.equal(get('conversation-state').hidden, true);
-  assert.equal(get('send').disabled, false);
+  assertSendReadyForDraft(get);
   run("reads[0].resolve({id:'test-conv',title:'Stale',messages:[]})");
   await opening;
   assert.equal(run('state.detail.title'), 'Latest');
@@ -1037,21 +1123,19 @@ test('legacy answer missing chart anchors puts a labeled overview before the fir
 test('owner-authorized data-only workspaces still expose a direct lookup without chat methods', () => {
   const { get, run, calls } = boot();
   run('state.workspace.capabilities=[];delete state.workspace.toolCatalog;configureToolCatalog()');
-  assert.equal(get('chart-skill-picker').hidden, true);
+  assert.equal(get('owner-tool-catalog').hidden, true);
   assert.equal(get('owner-direct-data-disclosure').hidden, true);
   run(
     `state.workspace.dataSources=[{title:'SOFR',handle:'sofr',unit:'percent',basis:'day'}];configureToolCatalog()`
   );
   assert.equal(get('owner-direct-data-disclosure').hidden, true);
   run("state.workspace.usageScope='workspace-bound';configureToolCatalog()");
-  assert.equal(get('chart-skill-picker').hidden, false);
-  assert.equal(get('chart-skill-slot').hidden, false);
-  assert.equal(get('chat-tool-choice').hidden, true);
+  assert.equal(get('owner-tool-catalog').hidden, true);
   assert.equal(get('owner-direct-data-disclosure').hidden, false);
-  assert.match(get('owner-direct-data-toggle').textContent, /不调用模型.*1 项/);
+  assert.match(get('owner-direct-data-toggle').attrs['aria-label'], /不调用模型.*1 项/);
   assert.equal(calls.length, 0);
   run('delete state.workspace.usageScope;configureToolCatalog()');
-  assert.equal(get('chart-skill-picker').hidden, true);
+  assert.equal(get('owner-tool-catalog').hidden, true);
   assert.equal(get('owner-direct-data').children.length, 0);
 });
 
@@ -1065,12 +1149,9 @@ test('direct data is scoped to the signed-in catalog and never submits a chat', 
  api=async(path,body,timeout,scope)=>{calls.push(JSON.parse(JSON.stringify({path,body,scope})));return {status:'available',unit:'CNY',value:'1.234'}};`);
   assert.equal(panel.hidden, false);
   const [, picker, , fields, query, clear, result] = panel.children;
-  const popup = get('chart-skill-picker');
   const disclosure = get('owner-direct-data-disclosure');
-  const scrollable = get('direct-data-scrollable');
-  popup.open = true;
+  const scrollable = panel;
   disclosure.open = true;
-  popup.querySelector = () => scrollable;
   result.isConnected = true;
   scrollable.clientTop = 1;
   scrollable.clientHeight = 300;
@@ -1078,8 +1159,11 @@ test('direct data is scoped to the signed-in catalog and never submits a chat', 
   result.getBoundingClientRect = () => ({ top: 450, bottom: 550 });
   assert.equal(picker.children.length, 1);
   assert.equal(query.type, 'button');
+  assert.equal(picker.attrs.form, 'owner-direct-data-form');
+  assert.equal(query.attrs.form, 'owner-direct-data-form');
   fields.querySelectorAll = () => fields.children.map((label) => label.children[0]);
   fields.querySelectorAll().forEach((input, i) => {
+    assert.equal(input.attrs.form, 'owner-direct-data-form');
     input.value = ['110020.of', 'a', '2025-01-03'][i];
   });
   await query.onclick();
@@ -1118,12 +1202,12 @@ test('direct data is scoped to the signed-in catalog and never submits a chat', 
   assert.equal(scrollable.scrollTop, 341);
   assert.equal(result.dataset.state, 'error');
   // A popup closed while waiting for an answer must not be reopened/scrolled.
-  popup.open = false;
+  disclosure.open = false;
   scrollable.scrollTop = 0;
   await query.onclick();
   assert.equal(scrollable.scrollTop, 0);
-  assert.equal(popup.open, false);
-  popup.open = true;
+  assert.equal(disclosure.open, false);
+  disclosure.open = true;
   result.getBoundingClientRect = () => ({ top: 120, bottom: 200 });
   await query.onclick();
   assert.equal(scrollable.scrollTop, 0);

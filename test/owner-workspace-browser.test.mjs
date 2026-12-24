@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { launchOwnerWorkspacePreview } from '../scripts/acceptance/preview-owner-workspace.mjs';
+import { ownerToolCatalog } from '../src/gui-host/tool-catalog.mts';
 
 test('loopback preview fixture can start without PostgreSQL or external credentials', async (t) => {
   const app = await launchOwnerWorkspacePreview();
@@ -384,10 +385,10 @@ test(
       // A data-only catalog must stay visible without a chat skill, and a
       // fixture response must never trigger a model or write into a conversation.
       await page.click('#schedule-management-pane > button');
-      await page.click('#chart-skill-picker > summary');
+      assert.equal(await page.$eval('#owner-tool-catalog', (node) => node.hidden), true);
       await page.click('#owner-direct-data-toggle');
       await page.waitForSelector('#owner-direct-data select', { visible: true });
-      assert.equal(await page.$eval('#chat-tool-choice', (node) => node.hidden), true);
+      assert.equal(await page.$('#chart-skill'), null);
       const requestCount = app.dataRequests.length;
       await page.$eval('#owner-direct-data input[data-field=on]', (node) => {
         node.value = '2026-12-09';
@@ -395,7 +396,7 @@ test(
       });
       const resultVisible = async (selector) =>
         page.$eval(selector, (node) => {
-          const panel = node.closest('.tool-catalog');
+          const panel = node.closest('.direct-data-panel');
           const box = node.getBoundingClientRect();
           const visible = panel.getBoundingClientRect();
           const top = visible.top + panel.clientTop;
@@ -440,7 +441,8 @@ test(
       app.setDataAvailable(false);
       await page.reload();
       await page.waitForFunction(() => !document.getElementById('owner-memory-link').hidden);
-      assert.equal(await page.$eval('#chart-skill-picker', (node) => node.hidden), true);
+      assert.equal(await page.$eval('#owner-tool-catalog', (node) => node.hidden), true);
+      assert.equal(await page.$eval('#owner-direct-data-disclosure', (node) => node.hidden), true);
       assert.equal(app.dataRequests.length, requestCount + 2);
       app.setDataAvailable(true);
       await page.reload();
@@ -465,7 +467,7 @@ test(
       // or force a user to discard the schedule they just drafted in chat.
       await page.click('#schedule-management-pane > button');
       const question = '合成新任务：用原文核查公告';
-      const draft = '设置定时任务：每天13:30 ' + question;
+      const draft = '每天13:30告诉我' + question;
       let settingsReads = 0;
       const writes = [];
       const intercept = (request) => {
@@ -724,12 +726,19 @@ test(
       })),
       {
         retryHidden: true,
-        sendDisabled: false,
+        sendDisabled: true,
         questionDisabled: false,
         title: '今天想了解什么？',
         introHidden: false
       }
     );
+    await page.type('#question', '合成恢复后的问题');
+    assert.equal(await page.$eval('#send', (node) => node.disabled), false);
+    await page.$eval('#question', (node) => {
+      node.value = '';
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal(await page.$eval('#send', (node) => node.disabled), true);
     assert.equal(reads, 2);
     assert.equal(navigations, 0);
     deny = true;
@@ -939,6 +948,348 @@ test(
       assert.deepEqual(scopedReads, [scope]);
       assert.deepEqual(faults, []);
       await page.close();
+    }
+  }
+);
+
+test(
+  'composer sends Enter once, respects IME and draft retries, and separates research tools from direct data',
+  { skip: !process.env.GUI_OWNER_PREVIEW_PUPPETEER, timeout: 60000 },
+  async (t) => {
+    const { launch } = await import(process.env.GUI_OWNER_PREVIEW_PUPPETEER);
+    const app = await launchOwnerWorkspacePreview();
+    t.after(() => app.close());
+    const browser = await launch({
+      executablePath: process.env.GUI_OWNER_PREVIEW_CHROMIUM,
+      headless: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage']
+    });
+    t.after(() => browser.close());
+    const id = 'synthetic-composer';
+    const route = '/api/conversations/' + id;
+    const toolCatalog = ownerToolCatalog({
+      acceptsPdf: true,
+      connectivity: { web: true, linkedPdf: true, search: 'exa-public-preview', wind: true },
+      chartAvailable: true,
+      chartAuto: true,
+      dailyBrief: true,
+      dataAvailable: true
+    });
+    // Only the synthetic workspace/demo response is intercepted. The actual signed-in
+    // browser renderer and independently scoped preview Data route run unchanged.
+    for (const width of [390, 1280, 320]) {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.setViewport({
+        width,
+        height: width <= 390 ? 844 : 900,
+        isMobile: width <= 390,
+        hasTouch: width <= 390
+      });
+      const writes = [],
+        messages = [],
+        faults = [],
+        unexpected = [],
+        portfolio = [];
+      let release,
+        holdNext = false,
+        held = false,
+        failNext = false;
+      page.on('pageerror', (error) => faults.push(error.message));
+      await page.setRequestInterception(true);
+      page.on('request', async (request) => {
+        const path = new URL(request.url()).pathname,
+          method = request.method();
+        const send = (body, status = 200) =>
+          request.respond({ status, contentType: 'application/json', body: JSON.stringify(body) });
+        if (!request.url().startsWith(app.origin + '/')) return request.abort();
+        if (method === 'GET' && path === '/api/workspace')
+          return send({
+            projectId: 'synthetic-composer-project',
+            mode: 'live-research',
+            liveNotice: { freeform: true, connectivity: { web: true, linkedPdf: true } },
+            capabilities: [
+              'owner-memory',
+              'owner-memory-capture',
+              'schedule-management',
+              'daily-watch',
+              'deep-research',
+              'financial-chart-skill',
+              'pdf-attachment'
+            ],
+            reasoningEffort: { status: 'available', options: ['low', 'high', 'max'] },
+            toolCatalog,
+            usageScope: 'synthetic-preview-scope',
+            dataSources: [{ title: '合成 SOFR', handle: 'sofr', unit: '%', basis: '合成数据' }],
+            conversations: [{ id, title: '合成会话' }],
+            sources: [],
+            turnPagination: true
+          });
+        if (method === 'GET' && path === route) return send({ id, older: null, messages });
+        if (method === 'POST' && path === '/api/owner/portfolio/query') {
+          portfolio.push(JSON.parse(request.postData() || '{}'));
+          return send({ status: 'unavailable', message: '合成实际持仓未提供' });
+        }
+        if (method === 'POST' && path === route + '/messages') {
+          const body = JSON.parse(request.postData() || '{}');
+          writes.push(body);
+          if (holdNext) {
+            holdNext = false;
+            held = true;
+            await new Promise((resolve) => {
+              release = resolve;
+            });
+            held = false;
+          }
+          if (failNext) {
+            failNext = false;
+            return send({ error: 'FIXTURE_LOST_RECEIPT' }, 503);
+          }
+          const runId = 'synthetic-run-' + writes.length;
+          messages.push({
+            id: body.messageId,
+            runId,
+            status: 'completed',
+            working: false,
+            question: body.question,
+            output: { answer: '合成回答（非真实模型）' }
+          });
+          return send({ id: body.messageId, runId, status: 'completed' }, 201);
+        }
+        if (
+          method !== 'GET' &&
+          !['/api/auth/sign-in/email', '/api/auth/sign-out', '/api/owner/data/query'].includes(path)
+        ) {
+          unexpected.push([method, path]);
+          return send({ error: 'UNEXPECTED_WRITE' }, 400);
+        }
+        return request.continue();
+      });
+      await page.goto(app.origin + '/preview/sign-in');
+      await page.waitForSelector('#question:not([disabled])');
+      await page.waitForFunction(() => !document.querySelector('#intro').hidden);
+      const panelFits = async (id) =>
+        page.$eval(id + ' .composer-panel', (panel) => {
+          const rect = panel.getBoundingClientRect(),
+            question = document.querySelector('#question').getBoundingClientRect();
+          return (
+            panel.checkVisibility() &&
+            rect.left >= 0 &&
+            rect.right <= innerWidth + 1 &&
+            rect.top >= -1 &&
+            rect.bottom <= question.top + 1 &&
+            document.documentElement.scrollWidth <= innerWidth + 1
+          );
+        });
+      assert.equal(await page.$eval('#question', (node) => node.enterKeyHint), 'send');
+      assert.equal(await page.$eval('#send', (node) => node.disabled), true);
+      await page.click('#owner-tool-catalog-toggle');
+      assert.ok(
+        await panelFits('#owner-tool-catalog'),
+        'analysis panel fits above draft at ' + width
+      );
+      assert.equal(await page.$('#owner-tool-catalog select'), null);
+      assert.equal(await page.$('#chart-skill-clear'), null);
+      assert.ok((await page.$eval('#owner-tool-list', (node) => node.innerText)).includes('PDF'));
+      await page.keyboard.press('Escape');
+      assert.equal(await page.$eval('#owner-tool-catalog', (node) => node.open), false);
+      assert.equal(
+        await page.evaluate(() => document.activeElement.id),
+        'owner-tool-catalog-toggle'
+      );
+      await page.click('#owner-tool-catalog-toggle');
+      await page.click('#question');
+      assert.equal(await page.$eval('#owner-tool-catalog', (node) => node.open), false);
+      await page.type('#question', '未发送草稿');
+      await page.click('#owner-direct-data-toggle');
+      await page.waitForSelector('#owner-direct-data select', { visible: true });
+      assert.ok(
+        await panelFits('#owner-direct-data-disclosure'),
+        'data panel fits above draft at ' + width
+      );
+      if (width === 390) {
+        await page.setViewport({ width, height: 340, isMobile: true, hasTouch: true });
+        await page.waitForFunction(() => {
+          const panel = document.querySelector('#owner-direct-data');
+          return (
+            document.documentElement.dataset.veryShortViewport === 'true' &&
+            panel.scrollHeight > panel.clientHeight
+          );
+        });
+        assert.ok(
+          await panelFits('#owner-direct-data-disclosure'),
+          'data remains scrollable above draft at keyboard height'
+        );
+        assert.ok(
+          await page.$eval('#send', (node) => {
+            const rect = node.getBoundingClientRect();
+            return rect.height >= 44 && rect.bottom <= innerHeight + 1;
+          }),
+          'send remains visible at keyboard height'
+        );
+        await page.setViewport({ width, height: 844, isMobile: true, hasTouch: true });
+        await page.waitForFunction(
+          () => document.documentElement.dataset.veryShortViewport === 'false'
+        );
+      }
+      const dataCount = app.dataRequests.length;
+      await page.$eval('#owner-direct-data input[data-field=on]', (node) => {
+        node.value = '2026-12-09';
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+        node.focus();
+      });
+      await page.$eval('#owner-direct-data input[data-field=on]', (node) => {
+        node.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+        node.dispatchEvent(
+          new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' })
+        );
+        node.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+      });
+      assert.equal(app.dataRequests.length, dataCount);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() =>
+        document.querySelector('.direct-data-value')?.textContent.includes('1.234')
+      );
+      assert.deepEqual(app.dataRequests.slice(dataCount), [{ handle: 'sofr', on: '2026-12-09' }]);
+      assert.equal(writes.length, 0);
+      assert.equal(await page.$eval('#question', (node) => node.value), '未发送草稿');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.$eval('#owner-direct-data-disclosure', (node) => node.open), false);
+      assert.equal(
+        await page.evaluate(() => document.activeElement.id),
+        'owner-direct-data-toggle'
+      );
+      await page.click('#research-settings-toggle');
+      assert.ok(
+        await panelFits('#research-settings'),
+        'research panel fits above draft at ' + width
+      );
+      await page.select('#research-depth', 'deep');
+      await page.keyboard.press('Escape');
+      await page.$eval('#question', (node) => {
+        node.value = '';
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+        node.focus();
+      });
+      await page.keyboard.press('Enter');
+      assert.equal(writes.length, 0);
+      await page.type('#question', '根据季度数据画个收入图并解释');
+      await page.keyboard.down('Shift');
+      await page.keyboard.press('Enter');
+      await page.keyboard.up('Shift');
+      await page.type('#question', '第二行');
+      assert.equal(
+        await page.$eval('#question', (node) => node.value),
+        '根据季度数据画个收入图并解释\n第二行'
+      );
+      await page.$eval('#question', (node) => {
+        node.dispatchEvent(
+          new CompositionEvent('compositionstart', { bubbles: true, data: '合成' })
+        );
+        node.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            bubbles: true,
+            cancelable: true,
+            key: 'Enter',
+            isComposing: true
+          })
+        );
+        node.dispatchEvent(
+          new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' })
+        );
+        node.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '合成' }));
+        node.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            bubbles: true,
+            cancelable: true,
+            key: 'Enter',
+            keyCode: 229,
+            which: 229
+          })
+        );
+        node.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            bubbles: true,
+            cancelable: true,
+            key: 'Enter',
+            repeat: true
+          })
+        );
+      });
+      assert.equal(writes.length, 0);
+      holdNext = true;
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.querySelector('#send').dataset.sending === 'true');
+      for (let attempt = 0; !held && attempt < 100; attempt++)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.ok(held);
+      assert.equal(writes.length, 1);
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      assert.equal(writes.length, 1);
+      release();
+      await page.waitForFunction(() =>
+        document.querySelector('#transcript').textContent.includes('合成回答')
+      );
+      assert.equal(writes[0].question, '根据季度数据画个收入图并解释\n第二行');
+      assert.equal(writes[0].researchDepth, 'deep');
+      assert.equal(Object.hasOwn(writes[0], 'chartSkill'), false);
+      assert.equal(writes[0].skillId, 'auto');
+      assert.equal(await page.$eval('#question', (node) => node.value), '');
+      failNext = true;
+      await page.focus('#question');
+      const priorQuestion = '今天9点告诉我的消息是什么？';
+      await page.type('#question', priorQuestion);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(
+        () =>
+          document.querySelector('#send').dataset.retry === 'true' &&
+          !document.querySelector('#send').disabled
+      );
+      assert.equal(writes.length, 2);
+      await page.keyboard.press('Enter');
+      assert.equal(writes.length, 2);
+      assert.equal(await page.$eval('#question', (node) => node.readOnly), true);
+      await page.click('#send');
+      await page.waitForFunction(
+        () =>
+          !document.querySelector('#question').readOnly &&
+          document.querySelectorAll('#transcript .turn').length === 2
+      );
+      assert.equal(writes[1].question, priorQuestion);
+      assert.deepEqual(writes[1], writes[2]);
+      if (width === 390) {
+        for (const question of [
+          '我买了什么',
+          '我买了什么基金？',
+          '我之前告诉过你我买了哪只基金？',
+          '我买过哪只基金'
+        ]) {
+          const before = writes.length;
+          await page.focus('#question');
+          await page.type('#question', question);
+          await page.click('#send');
+          await page.waitForFunction(
+            () =>
+              !document.querySelector('#question').value &&
+              !document.querySelector('#question').readOnly
+          );
+          assert.equal(writes.length, before + 1);
+          assert.equal(writes.at(-1).question, question);
+        }
+        assert.deepEqual(portfolio, []);
+        const before = writes.length;
+        await page.focus('#question');
+        await page.type('#question', '查一下我当前实际持仓');
+        await page.click('#send');
+        await page.waitForFunction(() => !document.querySelector('#question').value);
+        assert.equal(writes.length, before);
+        assert.deepEqual(portfolio, [{ question: '查一下我当前实际持仓' }]);
+      }
+      assert.deepEqual(unexpected, []);
+      assert.deepEqual(faults, []);
+      await context.close();
     }
   }
 );

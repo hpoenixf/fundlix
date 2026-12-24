@@ -410,7 +410,7 @@ test(
 );
 
 dailyHttpCase(
-  'each Daily Brief consumes due IDs only after explicit owner and workspace opt-in',
+  'each Daily Brief consumes only due Owner-consented items by default',
   async (t, postgres) => {
     let now = Date.parse('2030-01-03T00:59:00Z'),
       mail = 0;
@@ -505,30 +505,34 @@ dailyHttpCase(
     now += 60000;
     await first.sweepDaily();
     assert.equal(seen.length, 1);
-    assert.doesNotMatch(seen[0], /due follow-up metadata/);
+    const assertConsentedAgenda = (messages) => {
+      assert.match(messages, new RegExp(active.id));
+      assert.match(messages, /agenda only/);
+      for (const forbidden of [
+        notConsented.id,
+        revoked.id,
+        future.id,
+        OLD_BODY,
+        OLD_SOURCE,
+        OLD_QUESTION,
+        ownerLabel,
+        active.link.reportRevision
+      ])
+        assert.ok(!messages.includes(forbidden));
+    };
+    assertConsentedAgenda(seen[0]);
     const firstEntry = (await first.daily()).items[0].history[0];
     assert.equal(firstEntry.status, 'completed');
     await first.close();
 
-    env.ETF_GUI_DAILY_FOLLOW_UPS = '1';
+    // A stale operator flag must not override the explicit, per-item consent.
+    env.ETF_GUI_DAILY_FOLLOW_UPS = '0';
     const second = await fixture.launch(controls);
     // The sweep runs late. Use the scheduled instant, not the later worker wake.
     now += 86400000 + 5 * 60000;
     await second.sweepDaily();
     assert.equal(seen.length, 2);
-    assert.match(seen[1], new RegExp(active.id));
-    assert.match(seen[1], /agenda only/);
-    for (const forbidden of [
-      notConsented.id,
-      revoked.id,
-      future.id,
-      OLD_BODY,
-      OLD_SOURCE,
-      OLD_QUESTION,
-      ownerLabel,
-      active.link.reportRevision
-    ])
-      assert.ok(!seen[1].includes(forbidden));
+    assertConsentedAgenda(seen[1]);
     const secondEntry = (await second.daily()).items[0].history[0];
     assert.notEqual(secondEntry.runId, firstEntry.runId);
     assert.equal(secondEntry.status, 'completed');

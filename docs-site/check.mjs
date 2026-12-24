@@ -56,6 +56,10 @@ for (const [page, html] of docs) {
   const locale = chinese ? copy.zh.language : copy.en.language;
   const peer = chinese ? route : zh + route;
   const label = base + page;
+  const headerTrial = html.match(/<header class="top">[\s\S]*?<a href="([^"]+)" class="button primary">/)?.[1];
+  assert.ok(headerTrial, 'Header trial link: ' + label);
+  assert.equal(new URL(headerTrial, label).href, base + (chinese ? zh : '') + 'try/#' + householdRoute,
+    'Every header opens the localized personal calculator: ' + label);
   if (route === 'product/') {
     const headings = [...html.matchAll(/<h[1-4]>([^<]+)<\/h[1-4]>/g)].map(([, value]) => value);
     const setupTitle = (chinese ? copy.zh : copy.en).optionalTitle;
@@ -88,6 +92,12 @@ for (const [page, html] of docs) {
     assert.doesNotMatch(trial, /<(?:form|script|iframe)\b|<input[^>]*\bname=/, label + ' household numbers cannot submit or be named form fields');
     assert.equal((trial.match(/<input[^>]*autocomplete="off"/g) ?? []).length, 4);
     assert.ok(trial.includes('id="household-controls" hidden') && trial.includes('id="household-fallback"'));
+    const next = trial.split('id="household-next"')[1];
+    assert.ok(next, label + ' readers can continue directly from the calculator');
+    for (const target of ['#retirement', '#' + trialRoute, '#try', 'https://github.com/hpoenixf/fundlix/issues/new/choose'])
+      assert.ok(next.includes('href="' + target + '"'), label + ' next step: ' + target);
+    assert.ok(next.includes('href="https://github.com/hpoenixf/fundlix/blob/main/docs/guest-mode.md"'));
+    assert.match(next, chinese ? /公开[\s\S]*?GitHub 账号[\s\S]*?不要分享/ : /public[\s\S]*?GitHub account[\s\S]*?Do not share/);
     assert.ok(firstCase > 0 && command > firstCase && address > command, label + ' local setup follows the no-install demo');
     assert.match(html, /id="workspace-url"[^>]*value="http:\/\/127\.0\.0\.1:19876"/);
     assert.match(html, /<label for="workspace-url">/);
@@ -418,7 +428,12 @@ for (const [home, trial, readme] of [
   assert.equal(new URL(firstAction, base + home).href, base + trial + '#' + householdRoute, 'hero directly links to the localized interactive trial');
   assert.ok(homeHtml.includes('href="#investing-questions"'));
   assert.ok(homeHtml.includes('id="availability"'));
-  assert.match(homeHtml, /good%20first%20issue[\s\S]*?\/section>/);
+  const contributorEntry = homeHtml.match(/<section class="community" id="operate">([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(contributorEntry, home + ' community entry');
+  const unassigned = 'https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee';
+  assert.ok(contributorEntry.includes('href="' + unassigned + '"'), home + ' contributor entry opens unassigned starter candidates');
+  for (const guide of ['CONTRIBUTING.md', 'docs/contributor-checklist.md'])
+    assert.ok(readFileSync(new URL('../' + guide, import.meta.url), 'utf8').includes(unassigned), guide + ' points to the same candidates');
   assert.ok(homeHtml.includes(trial + '#' + trialRoute));
   for (const label of ['+20%', '−10%', '−20%', '¥240,000', '¥276,000', '¥14,000'])
     assert.ok(homeHtml.includes(label) || (label === '¥14,000' && homeHtml.includes('14,000 元')), home + label);
@@ -463,7 +478,9 @@ for (const [home, trial, readme] of [
   assert.doesNotMatch(fundFees, /0\.20%/);
   assert.ok(trialHtml.includes('href="#' + ivvRoute + '"'), trial + ' keeps the advanced IVV entry');
   const readmeIntro = readFileSync(new URL('../' + readme, import.meta.url), 'utf8').split(/^## /m)[0];
-  assert.ok(readmeIntro.includes('](' + base + trial + '#' + trialRoute + ')'), readme + ' opens the localized beginner fund comparison');
+  const firstWebTrial = readmeIntro.match(/\]\((https:\/\/hpoenixf\.com\/fundlix\/[^)]+)\)/)?.[1];
+  assert.equal(firstWebTrial, base + trial + '#' + householdRoute, readme + ' opens the interactive personal calculator first');
+  assert.ok(readmeIntro.includes('](' + base + trial + '#' + trialRoute + ')'), readme + ' preserves the localized beginner fund comparison');
   assert.doesNotMatch(readmeIntro, /\bIVV\b|#ivv-disclosure/i, readme + ' keeps the archived fee example out of the introduction');
   assert.ok(trialHtml.includes('href="#' + ivvEvidenceId + '"'), trial + ' fee links to exact row');
   const exactRow = trialHtml.match(

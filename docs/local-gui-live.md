@@ -169,6 +169,9 @@ leave steps unavailable. Opening progress or History does not invoke a model.
 
 In the trusted launch file, add a top-level `"connectivity": {"web": true, "search": "exa-public-preview"}` to enable the existing public HTTPS reader and Exa’s documented no-key preview. The preview is rate-limited and does not fall back to a paid account. Exa receives public search terms. Search snippets are discovery only; the page reader must retrieve an original for a sourced claim. It checks robots and public addresses and reads static text, not logins, JavaScript, or PDFs. Page provenance is saved; the free-form answer may give source links but is not a formal cited Report.
 
+For the managed native Owner profile, existing `connectivity.web: true` also enables the bounded linked-public-PDF reader and original-evidence outcomes for newly admitted Runs. A PDF is opened only from an eligible link proven by previously consumed public HTML in that same Run; no arbitrary PDF URL or authenticated content is admitted. The legacy `linkedPdf` and `evidenceReadOutcomes` fields may remain in a pinned Project unchanged, and legacy non-native callers still require their original explicit opt-ins. The managed default does not rewrite stored Project/config hashes or frozen Runs. Search-provider selection, paid search credentials, Data profile and Wind permissions remain separate; an absent `web` grant never enables public acquisition.
+
+
 Optional paid search profiles are `deepseek-search` and `yuanbao-search`. An approved account
 and matching server-side environment reference are required (`WEB_RESEARCH_DEEPSEEK_API_KEY`
 or `WEB_RESEARCH_YUANBAO_API_KEY`). You can opt into these as `searchAlternates` with Exa as the

@@ -1,9 +1,10 @@
+import { selfReportPurchaseQuestion } from '../gui/portfolio-intent.mts';
 import { createHash } from 'node:crypto';
 import { withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
 import { createOwnerMemoryHandler } from './http.mts';
 import { createOwnerMemoryStore } from './pg.mts';
 
-// A local lexical index for manually entered text. Never mix these features
+// A local lexical index for owner-entered and conversational text. Never mix these features
 // with a semantic encoder, or send the user's memory to a model on save.
 const dimensions = 1024;
 async function encode(text: string) {
@@ -15,6 +16,23 @@ async function encode(text: string) {
     vector[bin]++;
   }
   return vector;
+}
+
+// A short question about an owner's earlier self-report can have low cosine
+// similarity with the longer answer. Match only explicit autobiographical
+// question forms and literal first-person anchors in the same account store.
+function selfReportAnchors(question: string): readonly string[] {
+  const text = question
+    .normalize('NFKC')
+    .trim()
+    .replace(/[?？。]+$/, '');
+  if (selfReportPurchaseQuestion(text))
+    return /^what did i/i.test(text)
+      ? ['I bought', 'I purchased']
+      : ['我买了', '我买过', '我购买了', '我投资了'];
+  if (/^我(?:更)?(?:喜欢|偏好)(?:什么|哪些)$/u.test(text)) return ['我喜欢', '我更喜欢', '我偏好'];
+  if (/^what do i (?:like|prefer)$/i.test(text)) return ['I like', 'I prefer'];
+  return [];
 }
 
 // The account router has already selected one authenticated, pinned Project.
@@ -30,11 +48,14 @@ export function accountMemory(connectionString: string, trustedOrigin: string, p
     },
     dimensions,
     embeddingSpace: 'account-char-bigram@1',
-    embed: encode
+    embed: encode,
+    captureEmbedLocal: encode,
+    conversationAnchors: selfReportAnchors
   });
-  return createOwnerMemoryHandler({
+  const handle = createOwnerMemoryHandler({
     trustedOrigin,
     store,
     resolveSession: () => ({ role: 'owner', workspaceId: scope })
   });
+  return { handle, store, scope };
 }

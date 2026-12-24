@@ -1,6 +1,6 @@
 # Conversation-memory capture: narrow host seam
 
-This is an opt-in public carrier integration. It has no production resolver and remains off by default. It supersedes the hard-coded composer shortcut proposed in #138; do not ship that shortcut. It does not enable any automatic memory recall, and does not issue a second model request. Existing management/CRUD remains the only enabled memory UI on an unconfigured host.
+The native authenticated Account Web mount enables capture and recall with the existing qualified PostgreSQL memory tables and private primary owner route. It uses the same partition as memory management (no new flag or second model request). Other hosts must explicitly supply an authenticated resolver. Guest, Worker, unbound and temporary flows do not acquire this route. A save is confirmed only by a committed memory readback. The native workspace advertises conversational capture as a read-only capability, not a deployment switch. An explicitly requested, low-sensitivity investment-name self-report can use this route only when the server actually acquires the capture grant; ordinary portfolio queries, account details and combined requests remain on the local-only portfolio guard.
 
 ## Host contract before activation
 
@@ -8,13 +8,13 @@ This is an opt-in public carrier integration. It has no production resolver and 
 2. In `submitResearchTask` and `workResearchTask` build the same trusted adapter binding. Only retain `propose_owner_memory` in the first allowed normal conversation model request. At dispatch/retry verify the immutable owner/workspace/message binding again and attest that the current call is the first unaccompanied model tool proposal, before any tool output or retrieved evidence; disable upon unknown, fallback to a public route, closure or revoked consent. Never install the tool in the guest, schedule, attachment, provider fallback or temporary chains. Keep the existing database user boundary and qualify local encoding in the same vector space without external fallback.
 3. The model classifies durable memory intent, and can point only to a bounded exact span from the newest user message. The host refetches that text from the same turn. No caller-provided body, permission or destination is accepted. Selection restrictions block structured quotations and identifiable secrets conservatively; text conventions are not a complete sensitive-data classifier. Real provider judgment, negative samples and mixed case coverage require an isolated evaluation before enablement.
 4. Explicit requests may write on that approved turn using `captureConversation`; use only the scoped PG row receipt to render “saved”. One content key arbitrates atomic concurrent inserts. A disabled, edited or deleted fact is not revived by replay; edits still go through the revisioned management API. Model-suggested items return `confirmation-required` with no write. The future owner confirmation endpoint must reread the exact retained proposal, reauthorize, and visibly distinguish it from explicit persistence. Display from committed tool receipt/readback, not from answer wording.
-5. The hosted authority port remains unconnected in this patch. The host must keep authorization valid through its store effect (including any local-encoder wait) and verify exact receipts after competing updates/revokes; do not substitute the management availability bit, insecure client retry, or externally hosted encoder. The browser integration must not advertise the feature until both submit and worker support it.
+5. The AccountSite assigns the original authenticated request a process-private session verifier tied to the selected subject and mounted Project. The host must keep authorization valid through its store effect (including any local-encoder wait) and verify exact receipts after competing updates/revokes; do not substitute the management availability bit, insecure client retry, or externally hosted encoder. The browser integration must not advertise the feature until both submit and worker support it.
 
 ## Isolated host acceptance
 
 The public carrier receives an optional trusted `resolveOwnerMemoryCapture` resolver. A same-process synthetic host with a verified owner fixture mounts the actual conversation page and model endpoint adapter. The native Runtime and browser use the normal conversation path. The 390px test sends a paraphrased explicit request, reopens its receipt after refresh, saves one suggested fact through a same-origin click, and denies unconfirmed or revoked submissions. No manual capability flag in the browser can create a grant. Recovery of an in-flight bound capture needs fresh authorization for the same frozen identity; old unbound conversations keep their original prompts.
 
-The production edge authenticates on a separate gate process. Do not activate with loopback identity or forwarded arbitrary headers. A private local encoder adapter can be reused only after the existing owner proof is safely carried across that deployment boundary. No such bridge is configured here.
+The native Account Web reuses the verified AccountSite session and checks that the same subject still resolves to the same mounted Project just before each write/read dispatch. Neither loopback location nor forwarded identity headers convey this authority. The long-term memory store retains the existing local character-bigram embedding space for manual and conversational entries; no external encoder is introduced.
 
 ## Evidence boundary
 
@@ -48,13 +48,16 @@ ownerMemoryRecall: {
 ```
 
 The example's authorization and status callbacks belong to the trusted host. `stillAuthorized`
-must be synchronous and reject revoked sessions, mismatched projects and unapproved routes.
+may revalidate asynchronously and must reject revoked sessions, mismatched projects and unapproved routes.
 Never infer an Owner from browser-supplied flags. Unconfigured mounts do not read memories.
 
 The new-turn lookup keeps up to three enabled, relevant items (cosine similarity ≥ 0.75,
-≤ 1,024 UTF-8 bytes each). Only their IDs, revisions and content digests travel to the
+≤ 1,024 UTF-8 bytes each; short explicit first-person account recall questions can additionally match literal self-report anchors in the same store). Only their IDs, revisions and content digests travel to the
 one-use dispatch check. The provider sees a size-limited, untrusted reference, not record
-metadata, active commands, tool grants or a replacement question. A changed record is dropped,
+metadata, active commands, tool grants or a replacement question.
+For a question about what the owner previously shared, a relevant entry can be described
+as a saved, self-reported memory. It does not establish an actual or current holding,
+trade, balance or other independently verified fact. A changed record is dropped,
 never silently replaced. Recovery and repeated submission do not acquire fresh read authority.
 `selected` is a candidate, **not** a delivery receipt; `none`, `revoked` and `unavailable`
 distinguish no match, invalidated selection and read failure. Ordinary chat continues without

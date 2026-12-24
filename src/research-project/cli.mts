@@ -1,3 +1,4 @@
+import { ownerWebCapabilities } from './config.mts';
 import type {
   ConfigInput,
   FrozenTask,
@@ -1048,11 +1049,11 @@ export async function runResearchCli(
         };
       if (o['approve-public-fetch']) {
         const { config, configSha256 } = await inspectResearchProject({ projectDir });
-        if (config.ownerConnectivity?.evidenceReadOutcomes !== true)
+        if (!ownerWebCapabilities(config).evidenceReadOutcomes)
           fail('CLI_PUBLIC_EVIDENCE_NOT_ENABLED');
         o.manifest = undefined;
         extra.expectedConfigSha256 = configSha256;
-        if (config.ownerConnectivity.linkedPdf === true)
+        if (ownerWebCapabilities(config).linkedPdf)
           extra.ownerLinkedPdfRevision = OWNER_LINKED_PDF_REVISION;
       }
       if (o['memory-mode'] === 'temporary' && o['memory-intents'])

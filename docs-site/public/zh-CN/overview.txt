@@ -24,9 +24,9 @@ Fundlix Data · 用 @fundlix/data 查数值、日期、单位和出处。离线 
 Fundlix · 在工作台沿报告引用核对原文，也可在终端使用 @fundlix/cli。CLI 演示不用 Key，真实模型研究用自己的凭据。
 Fundlix Eval · 把保存的回答和评分规则交给 @fundlix/eval。样例会区分通过、失败和未评分，不会重新调用模型。
 Fundlix Suite · 用 @fundlix/suite 核对开发记录，例如网页和后台任务是否都已升级。它不负责给投研回答打分。
-@fundlix/data · 1.6.4 已在 npm 发布
-npm install --save-exact @fundlix/data@1.6.4
-npm install --save-exact @fundlix/eval@0.7.7
+@fundlix/data · 1.7.0 已在 npm 发布
+npm install --save-exact @fundlix/data@1.7.0
+npm install --save-exact @fundlix/eval@0.8.0
 npx @fundlix/suite@0.5.1 demo
 
 给开发者的 Fundlix Suite 研发套件

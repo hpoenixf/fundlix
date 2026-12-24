@@ -220,12 +220,69 @@ test('chat scheduling resolves Beijing time without turning a one-time request i
     question: '复盘'
   });
   assert.equal(scheduleFromChat('创建定时任务 9:30 看新闻', now).onceOn, '2027-01-01');
+  assert.deepEqual(scheduleFromChat('每天上午9点提醒我复盘持仓', now), {
+    localTime: '09:00',
+    question: '复盘持仓'
+  });
+  assert.deepEqual(scheduleFromChat('明天下午6点告诉我市场表现', now), {
+    localTime: '18:00',
+    onceOn: '2027-01-01',
+    question: '市场表现'
+  });
+  assert.deepEqual(scheduleFromChat('请每天20:00给我晚报：追踪黄金和纳指', now), {
+    localTime: '20:00',
+    question: '晚报：追踪黄金和纳指'
+  });
+  assert.deepEqual(scheduleFromChat('每天 09:00 整理黄金与纳指要闻', now), {
+    localTime: '09:00',
+    question: '整理黄金与纳指要闻'
+  });
+  assert.deepEqual(scheduleFromChat('每天 18:00 追踪基金重要公告', now), {
+    localTime: '18:00',
+    question: '追踪基金重要公告'
+  });
+  assert.deepEqual(scheduleFromChat('每天9点告诉我是否有新公告', now), {
+    localTime: '09:00',
+    question: '是否有新公告'
+  });
+  assert.deepEqual(scheduleFromChat('明天9点给我过去一周的总结', now), {
+    localTime: '09:00',
+    onceOn: '2027-01-01',
+    question: '过去一周的总结'
+  });
+  assert.deepEqual(scheduleFromChat('今天19点提醒我复盘', now), {
+    localTime: '19:00',
+    onceOn: '2026-12-31',
+    question: '复盘'
+  });
+  assert.equal(scheduleFromChat('今天9点告诉我市场表现', now), undefined);
+  assert.equal(scheduleFromChat('创建定时任务今天9点提醒我复盘', now).onceOn, '2026-12-31');
+  const before = Date.parse('2026-12-31T08:30:00+08:00');
+  for (const text of [
+    '今天9点告诉我的消息是什么？',
+    '今天9点给我的报告在哪里？',
+    '今天9点告诉我了什么？',
+    '每天9点给我发的报告在哪里？',
+    '每天9点提醒我了吗？',
+    '每天9点给我们的报告是什么？'
+  ])
+    assert.equal(scheduleFromChat(text, before), undefined, text);
   for (const text of [
     '怎么创建定时任务',
     '创建定时任务25:00回答问题',
     '创建定时任务下午6点提醒我',
     '创建定时任务 18:70 告诉我新闻',
-    '今天发生了什么事情'
+    '今天发生了什么事情',
+    '每天9点发生了什么？',
+    '每天9点前提醒我复盘持仓',
+    '每天9点追踪基金公告需要什么权限？',
+    '每天9点追踪基金公告需要什么权限',
+    '每天9点整理数据好吗',
+    '每天9点追踪的公告有哪些？',
+    '如果每天9点提醒我复盘持仓',
+    '取消每天9点提醒我复盘持仓',
+    '每天25点告诉我新闻',
+    '明天9点给我'
   ])
     assert.equal(scheduleFromChat(text, now), undefined);
 });
