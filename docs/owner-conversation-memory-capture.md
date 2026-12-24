@@ -54,7 +54,10 @@ Never infer an Owner from browser-supplied flags. Unconfigured mounts do not rea
 The new-turn lookup keeps up to three enabled, relevant items (cosine similarity ≥ 0.75,
 ≤ 1,024 UTF-8 bytes each). Only their IDs, revisions and content digests travel to the
 one-use dispatch check. The provider sees a size-limited, untrusted reference, not record
-metadata, active commands, tool grants or a replacement question. A changed record is dropped,
+metadata, active commands, tool grants or a replacement question.
+For a question about what the owner previously shared, a relevant entry can be described
+as a saved, self-reported memory. It does not establish an actual or current holding,
+trade, balance or other independently verified fact. A changed record is dropped,
 never silently replaced. Recovery and repeated submission do not acquire fresh read authority.
 `selected` is a candidate, **not** a delivery receipt; `none`, `revoked` and `unavailable`
 distinguish no match, invalidated selection and read failure. Ordinary chat continues without
