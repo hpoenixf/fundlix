@@ -636,8 +636,22 @@ async function openWorkspace(
   const reasoningEffort = offerReasoningEffort(expectedConfig);
   const connectivity = expectedConfig.ownerConnectivity ?? {};
   const chartAvailable = freeform;
-  const agentChart = chartAvailable && Boolean(live) && env.ETF_GUI_AGENT_FINANCIAL_CHART === '1';
-  const chartCompute = agentChart && env.ETF_GUI_CHART_COMPUTE === '1' && chartComputeAvailable();
+  // The managed Owner Web already has one authenticated, Project-bound live
+  // route. Its local chart capabilities need no second feature opt-in or
+  // ambient process environment. Keep legacy local preview policy separate.
+  const managedOwnerCharts = primaryOwner && processRole === 'web';
+  const agentChart =
+    chartAvailable &&
+    Boolean(live) &&
+    (managedOwnerCharts || env.ETF_GUI_AGENT_FINANCIAL_CHART === '1');
+  const chartCompute =
+    agentChart &&
+    (managedOwnerCharts || env.ETF_GUI_CHART_COMPUTE === '1') &&
+    chartComputeAvailable();
+  const chartLinkedPdf =
+    chartCompute &&
+    connectivity.linkedPdf === true &&
+    (managedOwnerCharts || env.ETF_GUI_PDF_CHART_CHAIN === '1');
   const chartAuto =
     chartAvailable && connectivity.wind === true && env.ETF_GUI_FINANCIAL_CHART_AUTO === '1';
   const ownerSearchSettings = Object.fromEntries(
@@ -2734,7 +2748,7 @@ async function openWorkspace(
                   : INPUT_CHART_AUTO
                 : freeform && !attachment && agentChart
                   ? chartCompute
-                    ? env.ETF_GUI_PDF_CHART_CHAIN === '1' && connectivity.linkedPdf === true
+                    ? chartLinkedPdf
                       ? CHART_PDF_COMPUTE_CANONICAL
                       : CHART_COMPUTE_DATE_MODE
                     : AGENT_CHART_SKILL

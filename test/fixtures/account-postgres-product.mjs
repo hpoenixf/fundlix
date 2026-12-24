@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startLocalGui } from '../../src/gui-host/server.mts';
 import { parseGuiLiveProjectConfig } from '../../src/gui-host/live-config.mts';
 import { initializeEmptyDaily } from '../../src/gui-host/migrate-daily.mts';
+import { chartComputeAvailable } from '../../src/finance/chart/compute.mts';
 import { accountProjectBasename } from '../../src/account/site.mts';
 import { startPostgresAccountSite } from '../../src/account/postgres-workspace.mts';
 import { createResearchProject } from '../../src/research-project/project.mts';
@@ -316,6 +317,8 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
       assert.equal(workspace.data.mode, 'live-research');
       assert.equal(workspace.data.projectId, project.projectId);
       assert.doesNotMatch(workspace.text, /synthetic-no-paid/);
+      assert.ok(workspace.data.capabilities.includes('financial-chart-skill'));
+      assert.ok(workspace.data.capabilities.includes('financial-chart-auto'));
       const { tools } = workspace.data.toolCatalog;
       assert.equal(
         tools.some((tool) => tool.label === 'Fundlix Data' && tool.note.includes('SOFR')),
@@ -367,6 +370,13 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
       .split('\n')
       .map((line) => JSON.parse(line));
     assert.equal(trace.filter((entry) => entry.kind === 'sofr').length, 1);
+    const modelRequests = trace.filter((entry) => entry.kind === 'model');
+    assert.equal(modelRequests.length, 4);
+    assert.ok(modelRequests[0].tools.includes('render_financial_chart'));
+    assert.equal(modelRequests[0].tools.includes('compute_chart_formula'), chartComputeAvailable());
+    // The default local chart does not grant a public web, PDF, or Wind adapter.
+    for (const tool of ['public_web_read', 'public_web_linked_pdf_page', 'wind_fund_daily_close'])
+      assert.ok(!modelRequests[0].tools.includes(tool), tool);
     assert.deepEqual(
       trace
         .filter((entry) => entry.kind === 'model')
@@ -446,6 +456,9 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
   let owner, saved;
   try {
     owner = await signIn(app, users[0]);
+    const productionWorkspace = await call(app, '/api/workspace', { cookie: owner });
+    assert.equal(productionWorkspace.status, 200);
+    assert.ok(productionWorkspace.data.capabilities.includes('financial-chart-auto'));
     const legacy = await call(app, api, { cookie: owner });
     assert.equal(legacy.status, 200);
     assert.equal(legacy.data.emailAvailable, false);
