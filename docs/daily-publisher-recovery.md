@@ -8,7 +8,7 @@ The pass checks up to twelve supplied records once. One qualifying summary can a
 
 ## Retention review
 
-The existing general search tool in `src/gui-host/owner-web.mts` writes a query digest and a result receipt and returns the tool result to the Run. A search tool therefore cannot provide a no-retention path for this feature. This pass makes no search or fetch, accepts no search credential, and enables no search adapter. Do not supply Yuanbao, Gemini grounding, Brave or other provider results as publisher records. The optional Tavily adapter is also disconnected.
+The existing general search tool in `src/web/owner.mts` writes a query digest and a result receipt and returns the tool result to the Run. A search tool therefore cannot provide a no-retention path for this feature. This pass makes no search or fetch, accepts no search credential, and enables no search adapter. Do not supply Yuanbao, Gemini grounding, Brave or other provider results as publisher records. The optional Tavily adapter is also disconnected.
 
 The only new material eligible for the normal model input and its working checkpoint is the selected publisher, URL, publication date, short summary and usage guidance. Rejected records, selection metadata and discovery payloads have no new diagnostic or receipt. Existing tool receipts, dispatch counts, retry rules, budgets, Watch authorization and delivery stay with their existing owners. This does not certify other search configurations or verify provider rights on behalf of an operator.
 

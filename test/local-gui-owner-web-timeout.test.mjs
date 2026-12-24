@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startLocalGui } from '../src/gui-host/server.mts';
-import { openOwnerWeb } from '../src/gui-host/owner-web.mts';
+import { openOwnerWeb } from '../src/web/owner.mts';
 import { inspectWebAcquisition } from '../src/web/acquisition.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 

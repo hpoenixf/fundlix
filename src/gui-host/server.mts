@@ -121,7 +121,7 @@ import {
   OWNER_LINKED_PDF_LOCAL_MISS,
   OWNER_LINKED_PDF_INDEXED_CELLS,
   prepareOwnerSearch
-} from './owner-web.mts';
+} from '../web/owner.mts';
 import { prepareOwnerDailyDigest } from './daily-digest-delivery.mts';
 import { prepareBriefCopy, prepareScheduledSmtp } from '../schedule/smtp.mts';
 import {

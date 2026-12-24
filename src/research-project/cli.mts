@@ -69,7 +69,7 @@ import {
   acquireProjectWebSources as acquireProjectWebSourcesImpl,
   inspectWebAcquisition
 } from '../web/acquisition.mts';
-import { OWNER_LINKED_PDF_REVISION } from '../gui-host/owner-web.mts';
+import { OWNER_LINKED_PDF_REVISION } from '../web/owner.mts';
 // These JS adapters infer optional destructured settings as absent or null-only.
 const openResearchMaterials = openResearchMaterialsImpl as (input: {
   projectDir: string;

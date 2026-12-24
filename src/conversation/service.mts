@@ -216,7 +216,7 @@ import {
   OWNER_LINKED_PDF_LOCAL_MISS,
   OWNER_LINKED_PDF_CELLS,
   OWNER_LINKED_PDF_INDEXED_CELLS
-} from '../gui-host/owner-web.mts';
+} from '../web/owner.mts';
 import { readOwnerWebSources } from './owner-read-sources.mts';
 function fail(code: string): never {
   throw Object.assign(new Error(code), { code });

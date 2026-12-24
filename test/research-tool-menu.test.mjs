@@ -16,7 +16,7 @@ import {
   OPENCODE_GO_CURRENT_ENDPOINT,
   OPENCODE_GO_OWNER_PROVIDER
 } from '../src/providers/chat.mts';
-import { OWNER_LINKED_PDF_REVISION } from '../src/gui-host/owner-web.mts';
+import { OWNER_LINKED_PDF_REVISION } from '../src/web/owner.mts';
 import {
   isResearchToolMenu,
   planResearchToolMenu,

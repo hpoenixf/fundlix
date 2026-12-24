@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { acquireWebPage } from '../src/web/transport.mts';
-import { openOwnerWeb } from '../src/gui-host/owner-web.mts';
+import { openOwnerWeb } from '../src/web/owner.mts';
 import * as policy from '../src/web/policy.mts';
 
 const url = 'https://example.com/a';

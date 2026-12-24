@@ -22,7 +22,7 @@ import {
   OWNER_WEB_EXCERPTS,
   OWNER_WEB_EXCERPTS_LOCAL_MISS,
   OWNER_WEB_EXCERPTS_REDIRECT_MISS
-} from '../src/gui-host/owner-web.mts';
+} from '../src/web/owner.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 import {
   paginateWebText,

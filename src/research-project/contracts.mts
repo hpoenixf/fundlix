@@ -218,7 +218,7 @@ export type Controls = {
   dailyPublisherPass?: import('../conversation/daily-publisher-recovery.mts').DailyPublisherPass;
   ownerWindSettings?: unknown;
   ownerSearchSettings?: Parameters<
-    typeof import('../gui-host/owner-web.mts').openOwnerWeb
+    typeof import('../web/owner.mts').openOwnerWeb
   >[0]['searchSettings'];
   ownerWindFetch?: typeof fetch;
   publicSofrHost?: object;

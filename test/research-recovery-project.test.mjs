@@ -20,7 +20,7 @@ import {
   resumeResearchDelivery
 } from '../src/research-project/recovery.mts';
 import { RESEARCH_DELIVERY, deliveryCanonical } from '../src/research-project/delivery-parts.mts';
-import { OWNER_LINKED_PDF_LOCAL_MISS } from '../src/gui-host/owner-web.mts';
+import { OWNER_LINKED_PDF_LOCAL_MISS } from '../src/web/owner.mts';
 import { AGENT_CHART_SKILL } from '../src/finance/chart/agent.mts';
 import { mockWebNetwork } from './fixtures/web-network.mjs';
 import { multiPagePdf } from './fixtures/native-table-pdf.mjs';

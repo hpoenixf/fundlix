@@ -182,7 +182,7 @@ import {
   OWNER_WEB_EXCERPTS_LOCAL_MISS,
   OWNER_WEB_EXCERPTS_URL_MISS,
   OWNER_WEB_EXCERPTS_REDIRECT_MISS
-} from '../gui-host/owner-web.mts';
+} from '../web/owner.mts';
 import { ORIGINAL_READ_OUTCOME } from '../web/original-read-outcome.mts';
 import { readOriginalEvidence } from '../conversation/owner-read-sources.mts';
 import {
