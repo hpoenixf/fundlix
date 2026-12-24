@@ -36,20 +36,45 @@ const release = {
   published_at: '2026-12-15T00:00:00Z'
 };
 
-test('only main and release branch intent pushes, all four successful same-commit workflows, isolated writer', () => {
+test('only authorized intent pushes, full CI or exact candidate CI reuse with required merge checks, isolated writer', () => {
   assert.match(
     yaml,
     /on:\n  push:\n    branches: \[main, 'release\/\*'\]\n    paths: \['\.github\/release\.json'\]/
   );
   assert.doesNotMatch(yaml, /^  (pull_request.*|workflow_.*|release|create):/m);
-  assert.match(yaml, /needs: \[verify, quickstart, postgres, memory\]/);
+  assert.match(yaml, /needs: \[qualify, verify, quickstart, postgres, memory, metadata\]/);
+  assert.ok(yaml.includes("needs.qualify.result == 'success'"));
+  assert.ok(yaml.includes("needs.qualify.outputs.mode == 'full-ci'"));
+  assert.ok(yaml.includes("needs.qualify.outputs.mode == 'reuse-candidate-ci'"));
+  assert.ok(
+    yaml.includes("needs.verify.result == 'skipped' && needs.quickstart.result == 'skipped'")
+  );
+  assert.ok(yaml.includes("needs.metadata.result == 'success'"));
+  const qualifier = yaml.split('  qualify:\n')[1].split('  verify:\n')[0];
+  assert.match(qualifier, /contents: read/);
+  assert.match(qualifier, /actions: read/);
+  assert.doesNotMatch(qualifier, /contents: write|secrets\./);
+  assert.ok(qualifier.includes('FUNDLIX_PUBLICATION_QUALIFY_ONLY=true timeout 75s'));
+  assert.ok(qualifier.includes('publish-approved.mjs?ref=$BEFORE'));
+  assert.ok(qualifier.includes('verdict=\'{"mode":"full-ci","candidateCI":null}\''));
+  const metadata = yaml.split('  metadata:\n')[1].split('  publish:\n')[0];
+  assert.ok(metadata.includes('ref: ${{ github.sha }}'));
+  assert.ok(metadata.includes('npm run docs:check'));
+  assert.ok(
+    metadata.includes('test/readme-navigation.test.mjs test/readme-release-check.test.mjs')
+  );
   for (const [job, file] of Object.entries({
     verify: 'verify',
     quickstart: 'quickstart',
     postgres: 'postgres-runtime',
     memory: 'owner-memory-postgres'
   })) {
-    assert.ok(yaml.includes('  ' + job + ':\n    uses: ./.github/workflows/' + file + '.yml'));
+    const lane = yaml.split('  ' + job + ':\n')[1].split(/\n  [\w-]+:\n/)[0];
+    assert.ok(lane.includes('uses: ./.github/workflows/' + file + '.yml'));
+    assert.ok(lane.includes('needs: qualify'));
+    assert.match(lane, /needs\.qualify\.outputs\.mode == 'full-ci'/);
+    if (job === 'postgres' || job === 'memory') assert.match(lane, /reuse-candidate-ci/);
+    else assert.doesNotMatch(lane, /reuse-candidate-ci/);
     assert.ok(yaml.includes('needs.' + job + ".result == 'success'"));
     const called = workflow(file);
     assert.match(called, /^  workflow_call:/m);
@@ -88,6 +113,10 @@ test('only main and release branch intent pushes, all four successful same-commi
   assert.match(writer, /github\.sha == github\.event\.after && !github\.event\.forced/);
   assert.match(writer, /!github\.event\.created && !github\.event\.deleted/);
   assert.match(writer, /contents: write/);
+  assert.match(
+    writer,
+    /FUNDLIX_PUBLICATION_REUSE: \$\{\{ needs\.qualify\.outputs\.candidate_ci \}\}/
+  );
   assert.doesNotMatch(writer, /uses:|npm |secrets\./);
   assert.doesNotMatch(writer.split('run: |')[1], /\$\{\{/);
 });
@@ -250,6 +279,7 @@ function fixture(options = {}) {
   const posts = [];
   const waits = [];
   const requests = [];
+  const logs = [];
   const repo = options.repo ?? originalRepo;
   const branch = options.branch ?? 'main';
   const event = {
@@ -382,6 +412,40 @@ function fixture(options = {}) {
         { name: 'workflows', sha: rev === before && options.workflowChange ? before : head },
         { name: 'release.json', sha: rev === candidate && options.tagDrift ? before : digest }
       ]);
+    }
+    // Existing GitHub workflow/run receipt API, only for the synthetic exact candidate.
+    for (const [workflow, id, workflowId] of [
+      ['verify.yml', 75, 77],
+      ['compose-tryout.yml', 76, 78]
+    ]) {
+      const candidateRun = {
+        id,
+        workflow_id: workflowId,
+        path: '.github/workflows/' + workflow,
+        event: 'push',
+        status: 'completed',
+        conclusion: 'success',
+        repository: { id: repositoryId },
+        head_repository: { id: repositoryId },
+        head_branch: branch,
+        head_sha: before,
+        ...options.candidateCI?.[workflow]
+      };
+      if (path === 'actions/workflows/' + workflow)
+        return ok({ id: workflowId, path: '.github/workflows/' + workflow });
+      if (
+        path ===
+        'actions/workflows/' +
+          workflow +
+          '/runs?branch=' +
+          encodeURIComponent(branch) +
+          '&head_sha=' +
+          before +
+          '&status=success&per_page=50'
+      ) {
+        return ok({ workflow_runs: options.noCandidateCI === workflow ? [] : [candidateRun] });
+      }
+      if (path === 'actions/runs/' + id) return ok(candidateRun);
     }
     switch (path) {
       case 'actions/artifacts/72':
@@ -520,7 +584,11 @@ function fixture(options = {}) {
         fetch,
         createHash,
         isDeepStrictEqual,
-        console: { log() {} },
+        console: {
+          log(line) {
+            logs.push(line);
+          }
+        },
         setTimeout(resolve, ms) {
           waits.push(ms);
           resolve();
@@ -539,7 +607,7 @@ function fixture(options = {}) {
       if (error !== stop) throw error;
     }
   };
-  return { posts, waits, requests, run, assets, currentRelease: () => releases[0] };
+  return { posts, waits, requests, logs, run, assets, currentRelease: () => releases[0] };
 }
 
 test('fixed repository can publish under either approved canonical slug', async () => {
@@ -914,6 +982,90 @@ function deploymentFixture(options = {}) {
     deployment: { ...options, files, zip, artifact, run }
   };
 }
+
+test('classify only the exact immutable deployment candidate, without a public write or ZIP download', async () => {
+  const opts = deploymentFixture();
+  const qualify = { FUNDLIX_PUBLICATION_QUALIFY_ONLY: 'true' };
+  const expected = { candidate: before, verify: 75, quickstart: 74, compose: 76 };
+  const f = fixture({ ...opts, context: qualify });
+  await f.run();
+  assert.deepEqual(JSON.parse(f.logs.at(-1)), {
+    mode: 'reuse-candidate-ci',
+    candidateCI: expected
+  });
+  assert.deepEqual(f.posts, []);
+  assert.ok(f.requests.every((url) => !url.endsWith('/zip')));
+  for (const patch of [
+    { noCandidateCI: 'verify.yml' },
+    { candidateCI: { 'verify.yml': { conclusion: 'failure' } } },
+    { candidateCI: { 'verify.yml': { head_sha: head } } },
+    { candidateCI: { 'verify.yml': { path: '.github/workflows/other.yml' } } },
+    { candidateCI: { 'compose-tryout.yml': { head_repository: { id: 9 } } } },
+    { candidateCI: { 'compose-tryout.yml': { status: 'in_progress' } } }
+  ]) {
+    const fallback = fixture({ ...opts, ...patch, context: qualify });
+    await fallback.run();
+    assert.deepEqual(JSON.parse(fallback.logs.at(-1)), { mode: 'full-ci', candidateCI: null });
+    assert.deepEqual(fallback.posts, []);
+  }
+  const changed = fixture({ ...opts, branchDrift: true, context: qualify });
+  await assert.rejects(changed.run(), /Publication merge changed a tested file/);
+  assert.deepEqual(changed.posts, []);
+  const oldWriter = fixture({ context: qualify });
+  await oldWriter.run();
+  assert.deepEqual(JSON.parse(oldWriter.logs.at(-1)), { mode: 'full-ci', candidateCI: null });
+  assert.deepEqual(oldWriter.posts, []);
+});
+
+test('the protected writer authenticates the exact reused CI again before any real promotion', async () => {
+  const opts = deploymentFixture();
+  const proof = { candidate: before, verify: 75, quickstart: 74, compose: 76 };
+  const valid = fixture({ ...opts, context: { FUNDLIX_PUBLICATION_REUSE: JSON.stringify(proof) } });
+  await valid.run();
+  assert.ok(valid.requests.some((url) => url.endsWith('/actions/runs/75')));
+  assert.ok(valid.requests.some((url) => url.endsWith('/actions/runs/76')));
+  assert.ok(valid.posts.includes('publish-draft'));
+  for (const changed of [
+    { context: { FUNDLIX_PUBLICATION_REUSE: JSON.stringify({ ...proof, candidate: head }) } },
+    { context: { FUNDLIX_PUBLICATION_REUSE: JSON.stringify({ ...proof, quickstart: 75 }) } },
+    { context: { FUNDLIX_PUBLICATION_REUSE: JSON.stringify({ ...proof, compose: 75 }) } },
+    {
+      context: { FUNDLIX_PUBLICATION_REUSE: JSON.stringify(proof) },
+      candidateCI: { 'verify.yml': { conclusion: 'failure' } }
+    },
+    {
+      context: { FUNDLIX_PUBLICATION_REUSE: JSON.stringify(proof) },
+      deployment: { ...opts.deployment, zip: Buffer.from('tampered archive') }
+    }
+  ]) {
+    const invalid = fixture({ ...opts, ...changed });
+    await assert.rejects(invalid.run());
+    assert.deepEqual(invalid.posts, []);
+  }
+});
+
+test('already published branch carry needs only the original readback, not release CI', async () => {
+  const opts = deploymentFixture();
+  const assets = [...opts.deployment.files].map(([name, bytes]) => mockAsset(name, bytes));
+  const prior = {
+    ...opts,
+    branch: 'release/1.1.19',
+    currentVersion: '1.1.19',
+    firstParent: head,
+    previous: before,
+    releases: [{ ...release, id: 71 }],
+    deployment: { ...opts.deployment, assets, denyRead: true },
+    context: { FUNDLIX_PUBLICATION_QUALIFY_ONLY: 'true' }
+  };
+  const f = fixture(prior);
+  await f.run();
+  assert.deepEqual(JSON.parse(f.logs.at(-1)), { mode: 'no-new-release', candidateCI: null });
+  assert.deepEqual(f.posts, []);
+  assert.ok(f.requests.every((url) => !url.includes('/actions/')));
+  const mismatch = fixture({ ...prior, backMergeMissingTag: true });
+  await assert.rejects(mismatch.run());
+  assert.deepEqual(mismatch.posts, []);
+});
 
 test('a branch advance carrying a published ancestor only reads the prior release', async () => {
   const opts = deploymentFixture();

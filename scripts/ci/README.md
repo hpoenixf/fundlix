@@ -31,6 +31,18 @@ files as the complete suite with no duplicates. Compare actual GitHub job
 durations and test totals to the previous serial run; predicted shard loads
 and one-machine pilot timings do not measure hosted CI wall time.
 
+## Release qualification
+
+For an isolated, owner-approved deployment publication whose complete tree is
+unchanged except for the release intent and the bilingual release-list rows,
+the protected pre-push writer may reuse the original exact candidate Verify,
+Quickstart (the artifact's actual run), and Compose receipts. The merge itself
+still runs the documentation checks, full PostgreSQL and memory qualification.
+Before writing, the publisher independently validates those same run IDs and
+the original immutable Stage ZIP. If exact reuse cannot be proved, the release
+runs its original full CI. A confirmed already-published back-merge only reads
+the prior tag, ancestry and assets; ordinary main CI is unchanged.
+
 ## Contributor replies
 
 The starter-issue bot handles an explicit `/claim` without changing who qualifies

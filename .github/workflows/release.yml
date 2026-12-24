@@ -8,25 +8,101 @@ on:
 permissions:
   contents: read
 
-# Local workflow calls run the exact push SHA, not an earlier PR run or the
-# current tip of a moving branch. No workflow_run or shared secrets.
+# Only the protected pre-push writer can classify a no-op or a safe reuse.
+# A missing or unsupported classification falls back to the original full CI.
 jobs:
+  qualify:
+    if: >-
+      github.repository_id == '1434437757' && github.repository_owner == 'hpoenixf' &&
+      (github.repository == 'hpoenixf/open-etf-agent' || github.repository == 'hpoenixf/fundlix') &&
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) &&
+      github.sha == github.event.after && !github.event.forced &&
+      !github.event.created && !github.event.deleted
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      mode: ${{ steps.admission.outputs.mode }}
+      candidate_ci: ${{ steps.admission.outputs.candidate_ci }}
+    steps:
+      - name: Classify the owner-approved publication without any write authority
+        id: admission
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          verdict='{"mode":"full-ci","candidateCI":null}'
+          writer="$RUNNER_TEMP/publish-approved.mjs"
+          # Older protected writers cannot classify. Keep the full CI fallback.
+          if GH_TOKEN="$GITHUB_TOKEN" timeout 20s gh api -H 'Accept: application/vnd.github.raw+json' \
+                 "repos/$GITHUB_REPOSITORY/contents/scripts/ci/publish-approved.mjs?ref=$BEFORE" > "$writer" &&
+             grep -Fq 'FUNDLIX_PUBLICATION_QUALIFY_ONLY' "$writer" &&
+             result=$(FUNDLIX_PUBLICATION_QUALIFY_ONLY=true timeout 75s node "$writer"); then
+            if candidate=$(tail -n 1 <<< "$result" | jq -ce --arg before "$BEFORE" '
+              if .mode == "reuse-candidate-ci" and .candidateCI.candidate == $before and
+                 ([.candidateCI.verify,.candidateCI.quickstart,.candidateCI.compose] | all(type == "number" and . > 0 and . == floor)) then .
+              elif (.mode == "no-new-release" or .mode == "full-ci") and .candidateCI == null then .
+              else error("Unsupported publication admission") end'); then
+              verdict="$candidate"
+            fi
+          fi
+          echo "mode=$(jq -r .mode <<< "$verdict")" >> "$GITHUB_OUTPUT"
+          echo "candidate_ci=$(jq -c '.candidateCI // empty' <<< "$verdict")" >> "$GITHUB_OUTPUT"
+          printf 'Publication qualification: `%s`\n' "$verdict" >> "$GITHUB_STEP_SUMMARY"
+
   verify:
+    needs: qualify
+    if: needs.qualify.outputs.mode == 'full-ci'
     uses: ./.github/workflows/verify.yml
   quickstart:
+    needs: qualify
+    if: needs.qualify.outputs.mode == 'full-ci'
     uses: ./.github/workflows/quickstart.yml
   postgres:
+    needs: qualify
+    if: needs.qualify.outputs.mode == 'full-ci' || needs.qualify.outputs.mode == 'reuse-candidate-ci'
     uses: ./.github/workflows/postgres-runtime.yml
     with:
       full_qualification: true
   memory:
+    needs: qualify
+    if: needs.qualify.outputs.mode == 'full-ci' || needs.qualify.outputs.mode == 'reuse-candidate-ci'
     uses: ./.github/workflows/owner-memory-postgres.yml
+  metadata:
+    needs: qualify
+    if: needs.qualify.outputs.mode == 'reuse-candidate-ci'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - name: Verify the actual publication merge documentation
+        run: |
+          npm run docs:check
+          node --test test/readme-navigation.test.mjs test/readme-release-check.test.mjs
 
   publish:
-    needs: [verify, quickstart, postgres, memory]
+    needs: [qualify, verify, quickstart, postgres, memory, metadata]
     if: >-
-      success() && needs.verify.result == 'success' && needs.quickstart.result == 'success' &&
+      always() && !cancelled() && needs.qualify.result == 'success' &&
       needs.postgres.result == 'success' && needs.memory.result == 'success' &&
+      ((needs.qualify.outputs.mode == 'full-ci' &&
+        needs.verify.result == 'success' && needs.quickstart.result == 'success') ||
+       (needs.qualify.outputs.mode == 'reuse-candidate-ci' &&
+        needs.verify.result == 'skipped' && needs.quickstart.result == 'skipped' &&
+        needs.metadata.result == 'success')) &&
       github.repository_id == '1434437757' && github.repository_owner == 'hpoenixf' &&
       (github.repository == 'hpoenixf/open-etf-agent' || github.repository == 'hpoenixf/fundlix') &&
       github.event_name == 'push' &&
@@ -48,6 +124,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
+          FUNDLIX_PUBLICATION_REUSE: ${{ needs.qualify.outputs.candidate_ci }}
         shell: bash
         run: |
           set -euo pipefail
