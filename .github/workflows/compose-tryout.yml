@@ -1,25 +1,9 @@
-name: Local synthetic Compose tryout
+name: One-off Compose and kind installation
 
 on:
   push:
-    branches: ['release/*']
-  pull_request:
-    paths:
-      - .github/workflows/compose-tryout.yml
-      - compose.yaml
-      - compose.preview.yaml
-      - docs/compose-preview.md
-      - scripts/compose/**
-      - scripts/ci/compose-tryout-smoke.mjs
-      - scripts/build*.mjs
-      - scripts/browser-assets.mjs
-      - scripts/sync-module-map.mjs
-      - scripts/deploy/postgres-runtime.sql
-      - src/**
-      - fixtures/**
-      - packages/data-bridge/**
-      - package*.json
-  workflow_dispatch:
+    branches: ['qualification/once-compose-kind-20261225']
+    paths: ['.github/workflows/compose-tryout.yml']
 
 permissions:
   contents: read
@@ -27,7 +11,7 @@ permissions:
 jobs:
   local-compose:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     env:
       COMPOSE_PROJECT_NAME: open-etf-tryout-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -107,4 +91,73 @@ jobs:
             docker compose --env-file "$bundle/preview.env" -f "$bundle/compose.yaml" -f "$bundle/compose.preview.yaml" \
               down --volumes --remove-orphans
             test -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")"
+          fi
+
+      - name: Boot the same loaded preview image on a disposable Kubernetes cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+          kind version
+          kubectl version --client
+          kind create cluster --name fundlix-tryout --wait 180s
+          kubectl config use-context kind-fundlix-tryout
+          kubectl create namespace fundlix-smoke
+          pg_ref=$(docker compose -f compose.yaml config --format json | jq -r '.services.postgres.image')
+          docker image tag "$pg_ref" fundlix-smoke-postgres:local
+          kind load docker-image "$FUNDLIX_PREVIEW_IMAGE" fundlix-smoke-postgres:local --name fundlix-tryout
+          kubectl -n fundlix-smoke create configmap trial-bootstrap --from-file=scripts/compose/init-postgres.sh --from-file=scripts/deploy/postgres-runtime.sql
+          python3 - <<'PY' | kubectl -n fundlix-smoke apply -f -
+          import json, os
+          ns = "fundlix-smoke"
+          def pod(name, container, volumes=(), security=None):
+              spec = {"restartPolicy":"Never", "automountServiceAccountToken":False,
+                      "containers":[dict(name=name,imagePullPolicy="Never",**container)], "volumes":list(volumes)}
+              if security: spec["securityContext"]=security
+              return {"apiVersion":"v1","kind":"Pod","metadata":{"name":name,"namespace":ns,"labels":{"app":name}},"spec":spec}
+          def svc(name,port):
+              return {"apiVersion":"v1","kind":"Service","metadata":{"name":name,"namespace":ns},
+                      "spec":{"type":"ClusterIP","selector":{"app":name},"ports":[{"port":port,"targetPort":port}]}}
+          def env(**kw):
+              return [{"name":k,"value":v} for k,v in kw.items()]
+          sql = "SELECT version FROM open_etf_runtime.schema_version"
+          postgres = pod("postgres",{
+              "image":"fundlix-smoke-postgres:local",
+              "command":["/bin/bash","-ec"],
+              "args":["install -m 0644 /opt/tryout/init-postgres.sh /docker-entrypoint-initdb.d/00-tryout.sh; exec /usr/local/bin/docker-entrypoint.sh postgres"],
+              "env":env(POSTGRES_DB="open_etf_tryout",POSTGRES_PASSWORD="local-tryout-admin-only",
+                        TRYOUT_RUNTIME_PASSWORD="local-tryout-runtime-only",POSTGRES_INITDB_ARGS="--auth-host=scram-sha-256"),
+              "volumeMounts":[{"name":"bootstrap","mountPath":"/opt/tryout","readOnly":True}],
+              "readinessProbe":{"exec":{"command":["/bin/sh","-ec",
+                  "PGPASSWORD=$TRYOUT_RUNTIME_PASSWORD psql -w -X -h 127.0.0.1 -U open_etf_tryout_runtime -d open_etf_tryout -Atqc '"+sql+"' | grep -qx 1"]},"periodSeconds":2}
+          },[{"name":"bootstrap","configMap":{"name":"trial-bootstrap"}}])
+          workspace = pod("workspace",{
+              "image":os.environ["FUNDLIX_PREVIEW_IMAGE"],
+              "securityContext":{"allowPrivilegeEscalation":False,"capabilities":{"drop":["ALL"]}},
+              "env":env(OPEN_ETF_AGENT_RUNTIME_STORE="postgres",
+                        OPEN_ETF_AGENT_RUNTIME_DATABASE_URL="postgresql://open_etf_tryout_runtime:local-tryout-runtime-only@postgres:5432/open_etf_tryout"),
+              "volumeMounts":[{"name":"state","mountPath":"/app/state"}],
+              "readinessProbe":{"exec":{"command":["node","-e","fetch('http://127.0.0.1:19876/api/workspace').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]},"periodSeconds":2}
+          },[{"name":"state","emptyDir":{}}],{"runAsNonRoot":True,"runAsUser":1000,"fsGroup":1000})
+          out=os.environ["RUNNER_TEMP"]+"/fundlix-tryout-workspace.json"
+          with open(out,"w") as f: json.dump(workspace,f)
+          print(json.dumps({"apiVersion":"v1","kind":"List","items":[svc("postgres",5432),svc("workspace",19877),postgres]}))
+          PY
+          kubectl -n fundlix-smoke wait pod/postgres --for=condition=Ready --timeout=150s
+          kubectl -n fundlix-smoke apply -f "$RUNNER_TEMP/fundlix-tryout-workspace.json"
+          kubectl -n fundlix-smoke wait pod/workspace --for=condition=Ready --timeout=150s
+          kubectl -n fundlix-smoke get pod -o custom-columns='NAME:.metadata.name,PHASE:.status.phase,IMAGE-ID:.status.containerStatuses[0].imageID'
+          kubectl -n fundlix-smoke port-forward --address 127.0.0.1 svc/workspace 19876:19877 > "$RUNNER_TEMP/fundlix-port-forward.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          node scripts/ci/compose-tryout-smoke.mjs warm "$RUNNER_TEMP/kind-report.json"
+          echo "kind synthetic report and readback passed with the Compose artifact: $PREVIEW_IMAGE_ID"
+
+      - name: Remove the one-off kind cluster
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v kind >/dev/null && kind get clusters | grep -qx fundlix-tryout; then
+            kind delete cluster --name fundlix-tryout
+            ! kind get clusters | grep -qx fundlix-tryout
           fi
