@@ -725,7 +725,6 @@ async function openWorkspace(
   const dailyDatabase = dailyProject ? projectPostgres(dailyProject) : undefined;
   const dailyConfigVersion = dailyProject ? dailyWatchConfigVersion(dailyProject) : null;
   const labeledDailyBriefOnly = env.ETF_GUI_DAILY_WATCH_SKILL_SCOPE === 'labeled';
-  const dailyFollowUpRead = env.ETF_GUI_DAILY_FOLLOW_UPS === '1';
   const dailyBriefSkill =
     dailyDatabase &&
     env.ETF_GUI_DAILY_AUTORUN === '1' &&
@@ -1678,7 +1677,8 @@ async function openWorkspace(
           return;
         }
         let followUps: DueFollowUp[] | undefined;
-        if (slot && dailyFollowUpRead && !trial && !scheduledWatchRun && dailyDatabase) {
+        // A consented due item already carries the Owner's Daily Brief authorization.
+        if (slot && !trial && !scheduledWatchRun && dailyDatabase) {
           try {
             const { readDueFollowUps } = await import('../research-project/follow-ups.mts');
             followUps = await readDueFollowUps(
