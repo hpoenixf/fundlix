@@ -169,6 +169,9 @@ function operation(value: unknown): value is NonNullable<OwnerMemoryRecord['oper
   );
 }
 export const OWNER_MEMORY_BODY_LIMIT = 8 * 1024;
+// Shared bound for the management list and callers that require a complete
+// current-memory view. A full list is not proof there are no older records.
+export const OWNER_MEMORY_LIST_LIMIT = 200;
 
 export function createOwnerMemoryStore({
   db,
@@ -290,7 +293,7 @@ export function createOwnerMemoryStore({
     async list(workspace) {
       return (
         await db.query(
-          `SELECT ${fields} FROM owner_memory_records WHERE workspace_id=$1 AND deleted_at IS NULL ORDER BY updated_at DESC,id LIMIT 200`,
+          `SELECT ${fields} FROM owner_memory_records WHERE workspace_id=$1 AND deleted_at IS NULL ORDER BY updated_at DESC,id LIMIT ${OWNER_MEMORY_LIST_LIMIT}`,
           [scope(workspace)]
         )
       ).rows.map(decode);

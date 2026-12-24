@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { selectImportedCommunicationPreference } from '../src/owner-memory/account.mts';
+import { OWNER_MEMORY_LIST_LIMIT } from '../src/owner-memory/pg.mts';
 
 const row = (id, body, options = {}) => ({
   id,
@@ -63,4 +64,20 @@ test('disabled, manual, edited mixed-topic, unclear or sensitive records cannot 
     row('oversized', '答复先给结论' + '合成'.repeat(512))
   ])
     assert.equal(select(query, [candidate]), undefined, candidate.id);
+});
+
+test('a full bounded management list cannot prove preference uniqueness beyond pagination', () => {
+  const query = '我偏好什么？';
+  const filler = Array.from({ length: OWNER_MEMORY_LIST_LIMIT - 1 }, (_, i) =>
+    row('unrelated' + i, '合成的非导入记录 ' + i, {
+      enabled: false,
+      source: { kind: 'manual', ref: 'fixture', label: 'Synthetic manual' }
+    })
+  );
+  // The original store returns the latest full page and cannot prove whether
+  // a conflicting preference lies just outside it. Even disabled non-import
+  // entries consume that list bound, so do not filter them before this guard.
+  assert.equal(select(query, [style, ...filler.slice(0, -1)]), 'style');
+  assert.equal(select(query, [style, ...filler]), undefined);
+  assert.equal(select(query, [style, ...filler, otherStyle]), undefined);
 });

@@ -3211,6 +3211,62 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       assert.equal(conflicting.status, 200);
       assert.equal(conflicting.body.items[0].status, 'saved');
       assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), before);
+
+      // The real native management list is bounded and also contains disabled
+      // manual rows. Qualify the exact hidden-conflict boundary in the same
+      // disposable scoped database with the existing store, using synthetic
+      // disabled filler records (never recalled or sent to the provider).
+      const { createOwnerMemoryStore, OWNER_MEMORY_LIST_LIMIT } =
+        await import('../src/owner-memory/pg.mts');
+      const memoryScope = createHash('sha256')
+        .update(JSON.stringify(['account-memory@1', workspace[subjects[0]].projectId]))
+        .digest('hex');
+      const fixtureStore = (tx) =>
+        createOwnerMemoryStore({
+          db: tx,
+          dimensions: 1024,
+          embeddingSpace: 'account-char-bigram@1',
+          embed: async () => Array.from({ length: 1024 }, (_, i) => (i === 0 ? 1 : 0))
+        });
+      const fillers = await withPostgresRuntimeScope(
+        postgres,
+        { scope: memoryScope },
+        async (tx) => {
+          const store = fixtureStore(tx);
+          const rows = [];
+          for (let index = 0; index < OWNER_MEMORY_LIST_LIMIT - 1; index++)
+            rows.push(
+              await store.create(memoryScope, '合成的分页隔离记录 ' + index, { enabled: false })
+            );
+          return rows;
+        }
+      );
+      const page = (await list(subjects[0])).body.memories;
+      assert.equal(page.length, OWNER_MEMORY_LIST_LIMIT);
+      assert.ok(!page.some((record) => record.body === thirdPersonPreference));
+      assert.ok(
+        page.some((record) => record.id === conflicting.body.items[0].id && record.enabled)
+      );
+      // The visible page now appears to have one preference. The older
+      // conflicting record still exists, so the full page cannot admit it.
+      await withPostgresRuntimeScope(
+        postgres,
+        { scope: memoryScope, readOnly: true },
+        async (tx) => {
+          const older = await fixtureStore(tx).get(
+            memoryScope,
+            savedAll.find((r) => r.body === thirdPersonPreference).id
+          );
+          assert.equal(older?.enabled, true);
+        }
+      );
+      assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), before);
+      await withPostgresRuntimeScope(postgres, { scope: memoryScope }, async (tx) => {
+        const store = fixtureStore(tx);
+        for (const filler of fillers)
+          assert.equal(await store.remove(memoryScope, filler.id, filler.version), true);
+      });
+      assert.equal((await list(subjects[0])).body.memories.length, savedAll.length + 1);
       assert.equal(
         (
           await invoke(subjects[0], {

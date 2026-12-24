@@ -2,7 +2,7 @@ import { selfReportPurchaseQuestion } from '../gui/portfolio-intent.mts';
 import { createHash } from 'node:crypto';
 import { withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
 import { createOwnerMemoryHandler } from './http.mts';
-import { createOwnerMemoryStore, type OwnerMemoryRecord } from './pg.mts';
+import { createOwnerMemoryStore, OWNER_MEMORY_LIST_LIMIT, type OwnerMemoryRecord } from './pg.mts';
 import { previewImport } from './import-preview.mts';
 import type { ImportHost } from './import.mts';
 
@@ -50,7 +50,10 @@ export function selectImportedCommunicationPreference(
   question: string,
   rows: readonly OwnerMemoryRecord[]
 ): OwnerMemoryRecord | undefined {
-  if (selfReportQuestion(question)?.kind !== 'preference') return;
+  // At the existing list bound, a hidden older conflicting preference may
+  // still be enabled. Do not silently resolve ambiguity through pagination.
+  if (selfReportQuestion(question)?.kind !== 'preference' || rows.length >= OWNER_MEMORY_LIST_LIMIT)
+    return;
   const candidates = rows.filter((row) => {
     if (!row.enabled || row.source.kind !== 'import' || Buffer.byteLength(row.body) > 1024)
       return false;
