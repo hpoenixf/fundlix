@@ -13,8 +13,8 @@ type Authorization = {
   role: string;
   workspaceId: string;
   temporary: boolean;
-  // Synchronous, checks the same authenticated session, consent and actual private model route.
-  current(route: Route): boolean;
+  // Checks the same authenticated session, consent and actual private model route.
+  current(route: Route): boolean | Promise<boolean>;
 };
 export type OwnerMemoryRecallHost = {
   store: Pick<OwnerMemoryStore, 'recall' | 'revalidate'>;
@@ -97,19 +97,23 @@ export async function bindOwnerMemoryRecall(
       )
         return;
       consumed = true;
-      const current = () => {
+      const current = async () => {
         try {
-          return !signal?.aborted && auth.current(route) === true;
+          return (
+            !signal?.aborted &&
+            (await bounded(Promise.resolve(auth.current(route)))) === true &&
+            !signal?.aborted
+          );
         } catch {
           return false;
         }
       };
-      if (!current()) return void note('revoked');
+      if (!(await current())) return void note('revoked');
       try {
         // Re-read only exact (workspace, id, version, sha256) matches after admission.
         // Never substitute a newer value that was not selected for this request.
         const valid = await bounded(host.store.revalidate(workspace, selection));
-        if (!valid.length || !current()) return void note('revoked');
+        if (!valid.length || !(await current())) return void note('revoked');
         const content = JSON.stringify({
           type: 'owner-memory-reference',
           trust: 'untrusted-reference-only',

@@ -680,7 +680,7 @@ export function createOpenAIResponsesGateway({
                 accepted = projected.messages;
               }
             }
-            if (prefix?.current()) {
+            if (prefix && (await prefix.current())) {
               const enriched = encodeRequest({
                 ...input,
                 messages: [...prefix.messages, ...accepted]

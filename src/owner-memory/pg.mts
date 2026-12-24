@@ -174,6 +174,7 @@ export function createOwnerMemoryStore({
   db,
   embed,
   captureEmbedLocal,
+  conversationAnchors,
   dimensions,
   embeddingSpace
 }: {
@@ -181,6 +182,8 @@ export function createOwnerMemoryStore({
   embed: (body: string, kind: 'document' | 'query') => Promise<unknown>;
   /** Trusted local embedding only. No provider fallback is allowed for capture. */
   captureEmbedLocal?: (body: string, kind: 'document' | 'query') => Promise<unknown>;
+  /** Optional trusted lexical hints for a short first-person recall question. */
+  conversationAnchors?: (question: string) => readonly string[];
   dimensions: number;
   embeddingSpace: string;
 }): OwnerMemoryStore {
@@ -188,6 +191,7 @@ export function createOwnerMemoryStore({
     typeof db?.query !== 'function' ||
     typeof embed !== 'function' ||
     (captureEmbedLocal !== undefined && typeof captureEmbedLocal !== 'function') ||
+    (conversationAnchors !== undefined && typeof conversationAnchors !== 'function') ||
     typeof embeddingSpace !== 'string' ||
     !/^[a-z0-9][a-z0-9:._@/-]{0,127}$/i.test(embeddingSpace) ||
     !Number.isInteger(dimensions) ||
@@ -472,13 +476,27 @@ export function createOwnerMemoryStore({
       const encoder = options?.conversation ? captureEmbedLocal : embed;
       if (!encoder) throw new Error('OWNER_MEMORY_LOCAL_QUERY_UNAVAILABLE');
       const w = scope(workspace),
-        v = await vector(content(query), 'query', encoder);
+        text = content(query),
+        v = await vector(text, 'query', encoder);
+      const anchors = options?.conversation ? (conversationAnchors?.(text) ?? []) : [];
+      if (
+        !Array.isArray(anchors) ||
+        anchors.length > 4 ||
+        anchors.some(
+          (anchor) => typeof anchor !== 'string' || anchor.length < 2 || anchor.length > 32
+        )
+      )
+        throw new TypeError('Invalid memory lexical anchors');
       // A nearest neighbour can still be unrelated. Only the conversational
       // projection requires cosine similarity >= 0.75, within the same space.
       const distance = 'CASE WHEN vector_dims(embedding)=$3 THEN embedding <=> $2::vector END';
-      const relevance = options?.conversation ? `AND (${distance}) <= 0.25` : '';
+      const relevance = options?.conversation
+        ? anchors.length
+          ? `AND ((${distance}) <= 0.25 OR EXISTS (SELECT 1 FROM unnest($5::text[]) AS literal(anchor) WHERE left(lower(ltrim(body)),length(literal.anchor))=lower(literal.anchor)))`
+          : `AND (${distance}) <= 0.25`
+        : '';
       const scopeFilter = `workspace_id=$1 AND deleted_at IS NULL AND enabled IS TRUE AND embedding_space=$4 AND vector_dims(embedding)=$3 ${relevance}`;
-      const values = [w, v, dimensions, embeddingSpace];
+      const values = [w, v, dimensions, embeddingSpace, ...(anchors.length ? [anchors] : [])];
       if (options?.conversation && (options.order === undefined || options.order === 'diverse@1')) {
         // Rank a bounded pool only. The private embeddings remain in PostgreSQL;
         // Node receives candidate-to-candidate distances, not embedding contents.

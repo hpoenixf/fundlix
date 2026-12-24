@@ -10,7 +10,7 @@ import { planningExamples, planningPreview } from '../finance/planning/workbench
 import { householdHttpStatus } from '../household/history.mts';
 import { household } from '../household/workspace.mts';
 import { workspacePanel } from '../portfolio-ledger/workspace-panel.mts';
-import { privateHoldingIntent } from '../gui/portfolio-intent.mts';
+import { explicitInvestmentMemory, privateHoldingIntent } from '../gui/portfolio-intent.mts';
 import { workspaceQuery } from '../portfolio-ledger/workspace-query.mts';
 import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
 import { readOwnerRequestUsage } from './owner-request-usage.mts';
@@ -36,6 +36,7 @@ import {
 } from '../recent-context/dispatch.mts';
 import {
   ownerCaptureBinding,
+  openConversationMemoryGrant,
   readConversationMemoryCard,
   confirmSuggestedConversationMemory
 } from '../owner-memory/conversation-capture.mjs';
@@ -283,6 +284,8 @@ type WorkspaceOptions = {
   ownerMemoryManagement?: HostEndpoint;
   ownerRecentContext?: OwnerRecentContextBinding;
   ownerMemoryRecall?: OwnerMemoryRecallHost;
+  // Only the real AccountSite composition supplies a sealed request session.
+  accountOwnerSession?: (req: IncomingMessage) => (() => Promise<boolean>) | undefined;
   resolveOwnerMemoryCapture?: (binding: {
     req: IncomingMessage;
     conversationId: string;
@@ -538,6 +541,7 @@ async function openWorkspace(
     ownerMemoryManagement,
     ownerRecentContext,
     ownerMemoryRecall,
+    accountOwnerSession,
     resolveOwnerMemoryCapture,
     scheduleManagement,
     processRole = 'combined'
@@ -571,6 +575,11 @@ async function openWorkspace(
       typeof homeRecommendations.resolveSession !== 'function')
   )
     reject(500, 'INVALID_HOME_RECOMMENDATION_HOST');
+  if (
+    accountOwnerSession !== undefined &&
+    (typeof accountOwnerSession !== 'function' || scope !== 'mount' || processRole !== 'web')
+  )
+    reject(500, 'INVALID_ACCOUNT_OWNER_SESSION');
   if (resolveOwnerMemoryCapture !== undefined && typeof resolveOwnerMemoryCapture !== 'function')
     reject(500, 'INVALID_OWNER_MEMORY_CAPTURE_HOST');
   if (
@@ -1022,7 +1031,7 @@ async function openWorkspace(
     input: CaptureInput
   ) {
     if (
-      !resolveOwnerMemoryCapture ||
+      (!resolveOwnerMemoryCapture && !builtinCapture) ||
       !live ||
       !freeform ||
       processRole === 'scheduled-worker' ||
@@ -1032,7 +1041,7 @@ async function openWorkspace(
     )
       return undefined;
     try {
-      const grant = await resolveOwnerMemoryCapture({
+      const grant = await (resolveOwnerMemoryCapture ?? builtinCapture!)({
         req,
         conversationId,
         messageId,
@@ -1856,13 +1865,65 @@ async function openWorkspace(
   const builtinMemory =
     authenticatedOwnerResearch &&
     !ownerMemoryManagement &&
-    !ownerMemoryRecall &&
-    !resolveOwnerMemoryCapture &&
     postgresUrl &&
     mountOrigin &&
     timelineScope &&
     memoryTables.every((table) => qualifiedTables.includes(table))
       ? accountMemory(postgresUrl, mountOrigin, demo.projectId)
+      : undefined;
+  const builtinCapture: WorkspaceOptions['resolveOwnerMemoryCapture'] =
+    builtinMemory && accountOwnerSession && primaryOwner
+      ? async ({ req, projectId, conversationId, messageId, ownerText }) => {
+          const current = accountOwnerSession(req);
+          if (projectId !== demo.projectId || !current || !(await current())) return undefined;
+          const memoryScope = {
+            role: 'owner',
+            workspaceId: builtinMemory.scope,
+            conversationId,
+            messageId,
+            surface: 'interactive-conversation',
+            source: 'current-owner-message',
+            temporary: false,
+            attachment: false,
+            privateRouteApproved: true,
+            humanGenerated: true
+          } as const;
+          return openConversationMemoryGrant({
+            scope: memoryScope,
+            ownerText,
+            store: builtinMemory.store,
+            getCurrentScope: async () => ((await current()) ? memoryScope : null)
+          });
+        }
+      : undefined;
+  const builtinRecall: OwnerMemoryRecallHost | undefined =
+    builtinMemory && accountOwnerSession && primaryOwner && live
+      ? {
+          store: {
+            recall: (projectId, question, options) =>
+              projectId === demo.projectId
+                ? builtinMemory.store.recall(builtinMemory.scope, question, options)
+                : Promise.resolve([]),
+            revalidate: (projectId, selection) =>
+              projectId === demo.projectId
+                ? builtinMemory.store.revalidate(builtinMemory.scope, selection)
+                : Promise.resolve([])
+          },
+          authorize: async (req, turn) => {
+            const current = accountOwnerSession(req);
+            if (turn.projectId !== demo.projectId || !current || !(await current())) return null;
+            return {
+              role: 'owner',
+              workspaceId: demo.projectId,
+              temporary: false,
+              current: async (route) =>
+                route.provider === 'openai' &&
+                route.endpoint === live.config.gateway.endpoint &&
+                route.model === live.config.gateway.model &&
+                (await current())
+            };
+          }
+        }
       : undefined;
   async function memoryAvailable(req: IncomingMessage) {
     if (builtinMemory) return true;
@@ -2004,7 +2065,7 @@ async function openWorkspace(
         pathname === '/api/owner/memories' || pathname.startsWith('/api/owner/memories/');
       if (memoryPath) {
         const handleMemory =
-          builtinMemory ?? ownerMemoryManagement?.handle.bind(ownerMemoryManagement);
+          builtinMemory?.handle ?? ownerMemoryManagement?.handle.bind(ownerMemoryManagement);
         if (!handleMemory || !(await memoryAvailable(req))) reject(404, 'NOT_FOUND');
         if (builtinMemory && requestedTimelineScope !== timelineScope)
           return send(
@@ -2241,6 +2302,7 @@ async function openWorkspace(
                 ? ['home-recommendations', 'home-recommendations-schedule']
                 : []),
               ...((await memoryAvailable(req)) ? ['owner-memory'] : []),
+              ...(builtinCapture && accountOwnerSession?.(req) ? ['owner-memory-capture'] : []),
               ...((await scheduleManagementAvailable(req)) ? ['schedule-management'] : []),
               ...(acceptsPdf ? ['pdf-attachment'] : []),
               ...(materialPreflight ? ['research-material-preflight'] : []),
@@ -2674,7 +2736,15 @@ async function openWorkspace(
             input.skillId !== undefined)
         )
           reject(400, 'GUI_GEMINI_PUBLIC_SCOPE');
-        if (authenticatedMount && privateHoldingIntent(input.question))
+        const investmentMemory =
+          authenticatedMount &&
+          privateHoldingIntent(input.question) &&
+          explicitInvestmentMemory(input.question);
+        if (
+          authenticatedMount &&
+          privateHoldingIntent(input.question) &&
+          (!investmentMemory || !builtinCapture)
+        )
           reject(400, 'LOCAL_PORTFOLIO_QUERY_REQUIRED');
         const inputKey = workKey(conversationId, input.messageId);
         reserve(inputKey);
@@ -2767,6 +2837,8 @@ async function openWorkspace(
                   sourceManifestSha256: sourceId,
                   approveGeminiPublic: input.approveGeminiPublic === true ? true : undefined
                 });
+          if (investmentMemory && !ownerMemoryCapture)
+            reject(400, 'LOCAL_PORTFOLIO_QUERY_REQUIRED');
           if (
             retry &&
             priorInput?.ownerMemoryCaptureBinding !== ownerCaptureBinding(ownerMemoryCapture)
@@ -2864,7 +2936,7 @@ async function openWorkspace(
                 !answerReference &&
                 !input.approveGeminiPublic
                 ? await bindOwnerMemoryRecall(
-                    ownerMemoryRecall,
+                    ownerMemoryRecall ?? builtinRecall,
                     req,
                     {
                       projectId: demo.projectId,

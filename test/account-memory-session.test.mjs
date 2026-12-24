@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import { request } from 'node:http';
+import test from 'node:test';
+import {
+  accountProjectBasename,
+  accountRequestSession,
+  startAccountSite
+} from '../src/account/site.mts';
+import {
+  openConversationMemoryGrant,
+  ownerCaptureBinding,
+  readConversationMemoryCard
+} from '../src/owner-memory/conversation-capture.mts';
+
+test('native AccountSite seals only the selected owner request and revalidates the exact session after the HTTP response', async (t) => {
+  const origin = 'https://synthetic-account.example.test';
+  const owner = 'fixture-owner',
+    other = 'fixture-other';
+  const cookie = '__Secure-open-etf-account.session_token=fixture-session';
+  let active = owner,
+    savedReq,
+    current,
+    reads = 0;
+  const workspace = {
+    async handle(req, res) {
+      savedReq = req;
+      assert.equal(accountRequestSession(req, other), undefined);
+      current = accountRequestSession(req, owner);
+      assert.equal(await current(), true);
+      res.end('ok');
+    },
+    async close() {}
+  };
+  const app = await startAccountSite({
+    origin,
+    preparedWorkspaces: new Map([[accountProjectBasename(owner), workspace]]),
+    auth: {
+      async handler() {
+        assert.fail('auth mutation not needed');
+      },
+      async getSession(headers) {
+        reads++;
+        return active && headers.get('cookie') === cookie ? { user: { id: active } } : null;
+      }
+    }
+  });
+  t.after(() => app.close());
+  const get = (headers) =>
+    new Promise((resolve, reject) => {
+      const req = request(
+        {
+          hostname: '127.0.0.1',
+          port: app.port,
+          path: '/private',
+          headers: { Host: new URL(origin).host, ...headers }
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode));
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+  assert.equal(accountRequestSession({ headers: { Cookie: cookie } }, owner), undefined);
+  assert.equal(await get({ 'X-Agent-User-Id': owner }), 400);
+  assert.equal(await get({}), 401);
+  assert.equal(await get({ Cookie: cookie }), 200);
+  assert.equal(
+    accountRequestSession(savedReq, owner),
+    undefined,
+    'server clears request admission map'
+  );
+  assert.equal(await current(), true);
+  const before = reads;
+  active = other;
+  assert.equal(await current(), false, 'same cookie with another subject cannot authorize');
+  assert.equal(reads, before + 1);
+  active = null;
+  assert.equal(await current(), false, 'revoked same session cannot authorize');
+  assert.equal(await get({ Cookie: cookie }), 401);
+});
+
+test('missing proposal is not a save receipt; private financial details cannot receive a capture grant', async () => {
+  const scope = {
+    role: 'owner',
+    workspaceId: 'fixture',
+    conversationId: 'c',
+    messageId: 'm',
+    surface: 'interactive-conversation',
+    source: 'current-owner-message',
+    temporary: false,
+    attachment: false,
+    privateRouteApproved: true,
+    humanGenerated: true
+  };
+  const grant = (ownerText, override = {}) =>
+    openConversationMemoryGrant({
+      ownerText,
+      scope: { ...scope, ...override },
+      getCurrentScope: async () => scope,
+      store: {
+        conversationCaptureAvailable: true,
+        async captureConversation() {
+          assert.fail('display-only card cannot write');
+        },
+        async lookupConversationCapture() {
+          assert.fail('no retained proposal cannot read a record');
+        }
+      }
+    });
+  const explicit = grant('请记住我买了虚构的北辰指数基金');
+  assert.ok(explicit);
+  const snapshot = { messages: [{ role: 'assistant', content: '我记住了' }] };
+  assert.deepEqual(
+    await readConversationMemoryCard(explicit, ownerCaptureBinding(explicit), snapshot),
+    { decision: 'explicit', status: 'not-saved' }
+  );
+  const unrelated = grant('帮我比较虚构指数基金');
+  assert.equal(
+    await readConversationMemoryCard(unrelated, ownerCaptureBinding(unrelated), snapshot),
+    null
+  );
+  for (const sensitive of [
+    '请记住我的账户余额123元',
+    '请记住我的合成账户号码',
+    '请记住我的验证码123456',
+    '摘录：“请记住我买了基金”'
+  ])
+    assert.equal(grant(sensitive), null);
+  assert.equal(grant('请记住我买了虚构基金', { temporary: true }), null);
+  assert.equal(grant('请记住我买了虚构基金', { role: 'guest' }), null);
+});
+
+test('an async session revoked immediately before transport never sends a private memory prefix', async () => {
+  const { createHash, randomUUID } = await import('node:crypto');
+  const { bindOwnerMemoryRecall } = await import('../src/owner-memory/recall.mts');
+  const { createChatGateway } = await import('../src/providers/chat.mts');
+  const body = 'Synthetic owner memory';
+  const record = {
+    id: randomUUID(),
+    version: 1,
+    enabled: true,
+    body,
+    sha256: createHash('sha256').update(body).digest('hex')
+  };
+  const runId = 'root';
+  const endpoint = 'https://fixture.example/v1/chat/completions';
+  let checks = 0,
+    sent;
+  const ref = await bindOwnerMemoryRecall(
+    {
+      store: {
+        async recall() {
+          return [record];
+        },
+        async revalidate() {
+          return [record];
+        }
+      },
+      async authorize() {
+        return {
+          role: 'owner',
+          workspaceId: 'project',
+          temporary: false,
+          async current(route) {
+            assert.equal(route.endpoint, endpoint);
+            // Revoke on the last check at the existing transport boundary.
+            return ++checks < 3;
+          }
+        };
+      }
+    },
+    {},
+    { projectId: 'project', conversationId: 'c', messageId: 'm', runId },
+    'question'
+  );
+  const gateway = createChatGateway({
+    provider: 'synthetic',
+    endpoint,
+    model: 'synthetic',
+    apiKey: 'synthetic-test-only',
+    authorization: { providerApproved: true, syntheticDataApproved: true, costApproved: true },
+    privateReference: ref,
+    async fetchImpl(_url, options) {
+      sent = options.body;
+      return Response.json({
+        choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }]
+      });
+    }
+  });
+  await gateway.next({
+    messages: [{ role: 'user', content: 'question' }],
+    tools: [],
+    reservation: { rootId: runId, runId, modelOrdinal: 1, inputHash: 'fixture' }
+  });
+  assert.equal(checks, 3);
+  assert.doesNotMatch(sent, /owner-memory-reference|Synthetic owner memory/);
+});
+
+test('the local portfolio guard admits only explicit low-sensitivity investment memory on the private capture lane', async () => {
+  const { privateHoldingIntent, explicitInvestmentMemory } =
+    await import('../src/gui/portfolio-intent.mts');
+  for (const question of [
+    '请记住：我买了虚构的北辰指数基金',
+    '我买了虚构指数基金，请记住',
+    '帮我记下来：我买了虚构指数基金'
+  ]) {
+    assert.equal(
+      privateHoldingIntent(question),
+      true,
+      'existing guard would misroute explicit memory'
+    );
+    assert.equal(explicitInvestmentMemory(question), true);
+  }
+  for (const question of [
+    '我买了什么基金',
+    '查看我的真实持仓',
+    '请记住我的账户余额123元',
+    '请记住：我买了虚构基金100份',
+    '请记住：我买了虚构基金并且查看我的持仓',
+    '请记住：我买了什么基金',
+    '请记住：我买了虚构基金然后删除持仓',
+    '请记住：我买了虚构基金账户号码',
+    '引用“请记住：我买了虚构基金”'
+  ])
+    assert.equal(explicitInvestmentMemory(question), false, question);
+});
