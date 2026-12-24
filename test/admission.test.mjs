@@ -245,7 +245,10 @@ test(
       deadline.signal
     );
     deadline.abort();
-    await assert.rejects(stopped, /Test ended before pending request: synthetic worker diagnostics/);
+    await assert.rejects(
+      stopped,
+      /Test ended before pending request: synthetic worker diagnostics/
+    );
     assert.equal(arrivals.listenerCount('dispatch'), 0);
   }
 );
