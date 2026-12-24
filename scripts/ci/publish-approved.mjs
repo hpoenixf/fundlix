@@ -24,8 +24,17 @@ const isolatedRelease = branch !== 'main';
 const repositoryId = 1434437757;
 const owner = 'hpoenixf';
 const intent = 'release.json';
+const qualifyOnly = process.env.FUNDLIX_PUBLICATION_QUALIFY_ONLY === 'true';
+const reuseInput = process.env.FUNDLIX_PUBLICATION_REUSE || '';
 const must = (condition, message) => assert.ok(condition, message);
 const hash = (value) => /^[a-f0-9]{40}$/.test(value);
+must(!(qualifyOnly && reuseInput), 'Conflicting publication modes');
+// This mode is GET-only and never creates a tag, release, or asset.
+function qualification(mode, candidateCI = null) {
+  if (!qualifyOnly) return;
+  console.log(JSON.stringify({ mode, candidateCI }));
+  process.exit(0);
+}
 must(hash(sha) && hash(before) && token, 'Missing push identity');
 // The two names are aliases for one repository ID, never arbitrary targets.
 must(
@@ -116,7 +125,7 @@ async function verifyAssets(release, spec, complete) {
   must(!complete || seen.size === expected.size, 'Release assets are incomplete');
   return seen;
 }
-async function fetchCandidateBundle(spec, candidateSha) {
+async function candidateArtifact(spec, candidateSha) {
   const artifactPath = 'actions/artifacts/' + spec.artifactId;
   const [artifact, workflow] = await Promise.all([
     api(artifactPath),
@@ -154,6 +163,11 @@ async function fetchCandidateBundle(spec, candidateSha) {
       run.head_sha === candidateSha,
     'Candidate artifact must come from successful Stage packaging'
   );
+  return { artifactPath, artifact, run };
+}
+
+async function fetchCandidateBundle(spec, candidateSha) {
+  const { artifactPath, artifact } = await candidateArtifact(spec, candidateSha);
   const redirect = await fetch(
     'https://api.github.com/repos/' + repo + '/' + artifactPath + '/zip',
     {
@@ -241,10 +255,79 @@ async function fetchCandidateBundle(spec, candidateSha) {
   }
 }
 
+// Reuse only the same public, immutable candidate and the original Stage package's
+// Quickstart run. These are the same three upstream checks required by private freeze.
+// Other release qualification (full PostgreSQL, memory, merge metadata) is separate.
+async function candidateCI(spec, candidateSha, expected = null) {
+  const { run: quickstart } = await candidateArtifact(spec, candidateSha);
+  const trusted = (run, file, id, workflowId) =>
+    validId(run.id) &&
+    (id === null || run.id === id) &&
+    run.workflow_id === workflowId &&
+    String(run.path).split('@', 1)[0] === '.github/workflows/' + file &&
+    ['push', 'workflow_dispatch'].includes(run.event) &&
+    run.status === 'completed' &&
+    run.conclusion === 'success' &&
+    run.repository?.id === repositoryId &&
+    run.head_repository?.id === repositoryId &&
+    run.head_branch === branch &&
+    run.head_sha === candidateSha;
+  const verify = async (file, id = null) => {
+    const meta = await api('actions/workflows/' + file);
+    must(
+      validId(meta.id) && meta.path === '.github/workflows/' + file,
+      'Invalid candidate CI workflow'
+    );
+    if (id !== null) {
+      const run = await api('actions/runs/' + id);
+      must(trusted(run, file, id, meta.id), 'Candidate CI receipt changed');
+      return run.id;
+    }
+    const page = await api(
+      'actions/workflows/' +
+        file +
+        '/runs?branch=' +
+        encodeURIComponent(branch) +
+        '&head_sha=' +
+        candidateSha +
+        '&status=success&per_page=50'
+    );
+    must(
+      Array.isArray(page.workflow_runs) && page.workflow_runs.length <= 50,
+      'Invalid candidate CI list'
+    );
+    const run = page.workflow_runs.find((row) => trusted(row, file, null, meta.id));
+    must(run, 'Original candidate CI unavailable');
+    return run.id;
+  };
+  if (expected !== null) {
+    must(
+      expected &&
+        typeof expected === 'object' &&
+        Object.keys(expected).sort().join(',') === 'candidate,compose,quickstart,verify' &&
+        expected.candidate === candidateSha &&
+        quickstart.id === expected.quickstart &&
+        [expected.verify, expected.quickstart, expected.compose].every(validId),
+      'Invalid original candidate CI proof'
+    );
+  }
+  const [verifyId, composeId] = await Promise.all([
+    verify('verify.yml', expected?.verify ?? null),
+    verify('compose-tryout.yml', expected?.compose ?? null)
+  ]);
+  return {
+    candidate: candidateSha,
+    verify: verifyId,
+    quickstart: quickstart.id,
+    compose: composeId
+  };
+}
+
 must(sameRepository(await api('')), 'Unexpected repository identity at API target');
 const [old, current] = await Promise.all([metadata(before), metadata(sha)]);
 // Path filters alone are not proof of intent (e.g. a diff timeout).
 if (!current[intent] || current[intent] === old[intent]) {
+  qualification('no-new-release');
   console.log('No new release request.');
   process.exit(0);
 }
@@ -304,6 +387,7 @@ if (carried || (!isolatedRelease && Object.hasOwn(request, 'candidateSha'))) {
   const ancestry = await api('compare/' + tagged + '...' + sha);
   must(ancestry.merge_base_commit?.sha === tagged, 'Published tag is not in this back-merge');
   if (deployment) await verifyAssets(published, deployment, true);
+  qualification('no-new-release');
   console.log('Already published from its release branch: ' + backTag);
   process.exit(0);
 }
@@ -591,6 +675,25 @@ if (hasEval) {
   console.log(
     'Eval gate: validated owner attestation; ' + passed + '/' + questionCount + ' passes.'
   );
+}
+
+if (qualifyOnly) {
+  let proof = null;
+  if (deployment && isolatedRelease) {
+    try {
+      proof = await candidateCI(deployment, candidateSha);
+    } catch {
+      // A missing read-only qualification is not a green check. The workflow
+      // uses the original full qualification for this merge instead.
+    }
+  }
+  qualification(proof ? 'reuse-candidate-ci' : 'full-ci', proof);
+}
+if (reuseInput) {
+  must(deployment && isolatedRelease, 'CI reuse requires an isolated deployment asset');
+  const proof = JSON.parse(reuseInput);
+  must(proof !== null, 'Missing original candidate CI proof');
+  await candidateCI(deployment, candidateSha, proof);
 }
 
 const tag = 'v' + version;
