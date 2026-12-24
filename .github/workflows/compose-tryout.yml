@@ -35,7 +35,7 @@ jobs:
           image="fundlix/workspace-preview:v${version}-${GITHUB_SHA:0:12}-amd64"
           printf 'FUNDLIX_PREVIEW_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
 
-          docker build --platform linux/amd64 --pull --file scripts/compose/Dockerfile --tag "$image" \
+          docker build --platform linux/amd64 --provenance=false --pull --file scripts/compose/Dockerfile --tag "$image" \
             --label org.opencontainers.image.source="https://github.com/hpoenixf/fundlix" \
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             --label org.opencontainers.image.version="$version" .
@@ -103,15 +103,16 @@ jobs:
           kubectl config use-context kind-fundlix-tryout
           kubectl create namespace fundlix-smoke
           pg_ref=$(docker compose -f compose.yaml config --format json | jq -r '.services.postgres.image')
-          docker image tag "$pg_ref" fundlix-smoke-postgres:local
-          kind load docker-image "$FUNDLIX_PREVIEW_IMAGE" fundlix-smoke-postgres:local --name fundlix-tryout
+          export PG_REF="$pg_ref"
+          # Import only the locally built architecture, not every platform in a registry index.
+          docker image save --platform linux/amd64 "$FUNDLIX_PREVIEW_IMAGE" | docker exec -i fundlix-tryout-control-plane ctr -n k8s.io images import --platform linux/amd64 -
           kubectl -n fundlix-smoke create configmap trial-bootstrap --from-file=scripts/compose/init-postgres.sh --from-file=scripts/deploy/postgres-runtime.sql
           python3 - <<'PY' | kubectl -n fundlix-smoke apply -f -
           import json, os
           ns = "fundlix-smoke"
           def pod(name, container, volumes=(), security=None):
               spec = {"restartPolicy":"Never", "automountServiceAccountToken":False,
-                      "containers":[dict(name=name,imagePullPolicy="Never",**container)], "volumes":list(volumes)}
+                      "containers":[dict(name=name,imagePullPolicy=("IfNotPresent" if name == "postgres" else "Never"),**container)], "volumes":list(volumes)}
               if security: spec["securityContext"]=security
               return {"apiVersion":"v1","kind":"Pod","metadata":{"name":name,"namespace":ns,"labels":{"app":name}},"spec":spec}
           def svc(name,port):
@@ -121,7 +122,7 @@ jobs:
               return [{"name":k,"value":v} for k,v in kw.items()]
           sql = "SELECT version FROM open_etf_runtime.schema_version"
           postgres = pod("postgres",{
-              "image":"fundlix-smoke-postgres:local",
+              "image":os.environ["PG_REF"],
               "command":["/bin/bash","-ec"],
               "args":["install -m 0644 /opt/tryout/init-postgres.sh /docker-entrypoint-initdb.d/00-tryout.sh; exec /usr/local/bin/docker-entrypoint.sh postgres"],
               "env":env(POSTGRES_DB="open_etf_tryout",POSTGRES_PASSWORD="local-tryout-admin-only",
