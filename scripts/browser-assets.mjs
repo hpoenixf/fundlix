@@ -9,6 +9,7 @@ const browserAssets = new Map(
     'financial-chart-view',
     'answer-sources',
     'answer-feedback',
+    'answer-controls',
     'clarification',
     'answer-image',
     'markdown',

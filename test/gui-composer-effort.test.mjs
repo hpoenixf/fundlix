@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createContext, runInContext } from 'node:vm';
 import { createAnswerSources } from '../dist/browser/answer-sources.mjs';
+import { answerControl, answerIcon } from '../dist/browser/answer-controls.mjs';
+import { disposeAnswerFeedback } from '../dist/browser/answer-feedback.mjs';
 import { mountOwnerMemory } from '../dist/browser/owner-memory.mjs';
 import {
   mountScheduleManagementPage,
@@ -29,7 +31,7 @@ function boot({ realSelect = false } = {}) {
     classList: { add() {} },
     reset() {},
     get ownerDocument() {
-      return { createElement: make };
+      return { createElement: make, createElementNS: (_ns, name) => make(name) };
     },
     scrollTop: 0,
     style: {
@@ -104,6 +106,9 @@ function boot({ realSelect = false } = {}) {
   };
   const context = createContext({
     createAnswerSources,
+    answerControl,
+    answerIcon,
+    disposeAnswerFeedback,
     mountOwnerMemory,
     mountScheduleManagementPage,
     readScheduleManagement,
@@ -115,7 +120,8 @@ function boot({ realSelect = false } = {}) {
       createComment(text) {
         return { textContent: text };
       },
-      createElement: make
+      createElement: make,
+      createElementNS: (_ns, name) => make(name)
     },
     window: Object.assign(new EventTarget(), {
       localStorage: storage,
@@ -498,6 +504,29 @@ test('transcript separates user question, rendered answer, and neutral optional 
       (element) => element.textContent
     ),
     ['复制 Markdown', '下载 Markdown', '导出图片', '复用这个问题']
+  );
+});
+
+test('ordinary completed answers put optional runtime metadata after the visible body and preserve limits', () => {
+  const { get, run } = boot();
+  run(`globalThis.renderMarkdown=(doc,value)=>{const element=doc.createElement('div');element.className='markdown-body';element.textContent=value;return element;};
+    state.detail={messages:[{id:'direct',status:'completed',working:false,question:'普通问题',researchDepth:'auto',effectiveResearchIntent:'direct',
+      output:{answer:'正文优先',warning:'合成来源限制'}}]};render();`);
+  const answer = get('transcript').children[0].children[1];
+  assert.equal(
+    answer.children.some((x) => x.className === 'research-progress'),
+    false
+  );
+  const body = answer.children.find((x) => x.className === 'markdown-body');
+  const metadata = answer.children.find((x) => x.className === 'answer-detail-controls');
+  assert.equal(body.textContent, '正文优先');
+  assert.ok(answer.children.indexOf(body) < answer.children.indexOf(metadata));
+  const summary = metadata.children[0].children[0];
+  assert.equal(summary.textContent, '运行详情');
+  assert.equal(summary.attrs['aria-label'], '运行详情');
+  assert.match(
+    answer.children.find((x) => x.className === 'answer-evidence-warning').children[1].textContent,
+    /合成来源限制/
   );
 });
 

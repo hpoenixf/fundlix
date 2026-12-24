@@ -13,7 +13,8 @@ import {
   readScheduleManagement
 } from './schedule-management-page.mts';
 import { clarificationPanel } from './clarification.mts';
-import { answerFeedback } from './answer-feedback.mts';
+import { answerFeedback, disposeAnswerFeedback } from './answer-feedback.mts';
+import { answerControl, answerIcon } from './answer-controls.mts';
 import { requestUsage } from './request-usage.mts';
 import { downloadAnswerImage } from './answer-image.mts';
 import { createFinancialChartView } from './financial-chart-view.mts';
@@ -2122,7 +2123,7 @@ async function loadProgress(conversation: string, entry: ProgressEntry, message:
     entry.loading = false;
   }
 }
-function progressDetails(message: Turn, context: HTMLElement) {
+function progressDetails(message: Turn, context: HTMLElement, research: boolean) {
   const details = make('details', undefined, 'research-progress');
   const content = make('div', undefined, 'research-progress-body');
   const conversation = state.conversation!;
@@ -2131,7 +2132,16 @@ function progressDetails(message: Turn, context: HTMLElement) {
   entry.details = details;
   entry.content = content;
   state.progress.set(message.id, entry);
-  details.append(make('summary', '研究进度'));
+  const trigger = research ? make('summary', '研究进度') : make('summary', '运行详情');
+  details.append(
+    answerControl(
+      trigger,
+      'activity',
+      research ? '研究进度' : '运行详情',
+      research ? '查看研究进度与技术步骤' : '查看本轮运行设置与技术步骤',
+      true
+    )
+  );
   if (context.childElementCount) details.append(context);
   details.append(content);
   progressContent(
@@ -2286,10 +2296,12 @@ function showAnswerCharts(response: HTMLElement, views: Chart[], blocks: HTMLEle
 // Only mounted waiting-clarification panels may survive a transcript redraw.
 // The identity includes the workspace, selection and original Run/request.
 const clarificationPanelKeys = new WeakMap<HTMLElement, string>();
+const feedbackPanelKeys = new WeakMap<HTMLElement, string>();
 function renderTurn(
   m: Turn,
   settleCharts = false,
-  previousClarifications?: ReadonlyMap<string, HTMLElement>
+  previousClarifications?: ReadonlyMap<string, HTMLElement>,
+  previousFeedback?: ReadonlyMap<string, HTMLElement>
 ) {
   const article = make('article', undefined, 'turn');
   article.dataset.turnId = m.id;
@@ -2347,7 +2359,17 @@ function renderTurn(
         'attachment'
       )
     );
-  response.append(progressDetails(m, context));
+  const detailControls = make('div', undefined, 'answer-detail-controls');
+  const research = Boolean(
+    m.working ||
+    isUnknown ||
+    m.status !== 'completed' ||
+    m.deepProgress ||
+    ['deep', 'research', 'standard'].includes(m.effectiveResearchIntent ?? '')
+  );
+  const progress = progressDetails(m, context, research);
+  if (research) response.append(progress);
+  else detailControls.append(progress);
   if (m.evidenceAssessment === 'unreviewed')
     response.append(make('p', '结论与引文未独立核验。', 'evidence-note muted'));
   const providerFailure = /^PROVIDER_HTTP_(403|429)$/.exec(m.code ?? '');
@@ -2360,9 +2382,9 @@ function renderTurn(
   }
   if (m.output?.warning) {
     if (m.status === 'completed') {
-      const disclosure = make('details', undefined, 'turn-notice');
-      disclosure.append(make('summary', '来源与限制'), make('p', m.output.warning, 'muted'));
-      response.append(disclosure);
+      const notice = make('div', undefined, 'answer-evidence-warning');
+      notice.append(answerIcon(document, 'info'), make('p', '来源与限制：' + m.output.warning));
+      response.append(notice);
     } else response.append(make('p', m.output.warning, 'warning'));
   }
   const inline: InlineCitation[] = [],
@@ -2412,7 +2434,7 @@ function renderTurn(
     activeWorkspace().capabilities.includes('read-web-sources') &&
     m.output?.publicationStatus === 'published'
   )
-    response.append(answerSources.details(m.id, inline));
+    detailControls.append(answerSources.details(m.id, inline));
   const finishCharts = showAnswerCharts(response, m.chartViews ?? [], imageBlocks);
   const capture = m.memoryCapture;
   if (capture && ownerMode()) {
@@ -2427,7 +2449,13 @@ function renderTurn(
       'not-saved': '未确认保存记忆'
     };
     if (labels[capture.status]) {
-      card.append(make('strong', labels[capture.status]));
+      card.dataset.status = capture.status;
+      const heading = make('div', undefined, 'memory-receipt-heading');
+      heading.append(
+        answerIcon(document, capture.status === 'saved' ? 'success' : 'info'),
+        make('strong', labels[capture.status])
+      );
+      card.append(heading);
       if (typeof capture.body === 'string') card.append(make('p', capture.body));
       if (capture.status === 'confirmation-required') {
         const confirm = make('button', '保存这条记忆', 'secondary');
@@ -2463,6 +2491,7 @@ function renderTurn(
     }
   }
   const scope = state.workspace?.usageScope;
+  const actions = make('div', undefined, 'turn-actions');
   if (scope && m.runId && state.conversation) {
     const messagePath =
       '/api/conversations/' +
@@ -2534,10 +2563,31 @@ function renderTurn(
         response.append(panel);
       }
     }
-    if (m.output?.feedbackTarget)
-      response.append(
-        answerFeedback(m.output.feedbackTarget, (change) =>
-          workspaceFetch(messagePath + '/feedback', {
+    if (m.output?.feedbackTarget) {
+      const target = m.output.feedbackTarget;
+      const conversation = state.conversation,
+        selection = state.selection,
+        runId = m.runId;
+      const key = JSON.stringify([
+        scope,
+        conversation,
+        selection,
+        m.id,
+        runId,
+        target.revision,
+        target.bodySha256
+      ]);
+      let panel = previousFeedback?.get(key);
+      if (!panel) {
+        panel = answerFeedback(target, (change) => {
+          if (
+            selection !== state.selection ||
+            state.conversation !== conversation ||
+            state.workspace?.usageScope !== scope ||
+            !state.detail?.messages.some((turn) => turn.id === m.id && turn.runId === runId)
+          )
+            throw Error('GUI_ORIGINAL_RUN_CHANGED');
+          return workspaceFetch(messagePath + '/feedback', {
             method: change ? 'POST' : 'GET',
             headers: {
               'x-owner-timeline-workspace': scope,
@@ -2547,11 +2597,15 @@ function renderTurn(
             signal: AbortSignal.timeout(12000),
             cache: 'no-store',
             redirect: 'error'
-          })
-        )
-      );
+          });
+        });
+        panel.dataset.answerFeedbackPanel = 'true';
+        feedbackPanelKeys.set(panel, key);
+      }
+      actions.append(panel);
+    }
     const path = messagePath + '/usage';
-    response.append(
+    detailControls.append(
       requestUsage(() =>
         workspaceFetch(path, {
           headers: { 'x-owner-timeline-workspace': scope },
@@ -2562,10 +2616,13 @@ function renderTurn(
       )
     );
   }
-  const actions = make('div', undefined, 'turn-actions');
   if (m.output?.report) {
     const report = m.output.report;
-    const copy = make('button', '复制 Markdown', 'secondary');
+    const copy = answerControl(
+      make('button', '复制 Markdown', 'secondary'),
+      'copy',
+      '复制 Markdown'
+    );
     copy.type = 'button';
     copy.addEventListener('click', async () => {
       try {
@@ -2575,7 +2632,11 @@ function renderTurn(
         message('无法访问剪贴板，请使用下载 Markdown。');
       }
     });
-    const download = make('a', '下载 Markdown', 'secondary download');
+    const download = answerControl(
+      make('a', '下载 Markdown', 'secondary download'),
+      'download',
+      '下载 Markdown'
+    );
     download.href =
       '/api/conversations/' +
       encodeURIComponent(state.conversation!) +
@@ -2591,7 +2652,7 @@ function renderTurn(
     m.status === 'completed' &&
     imageBlocks.some((block) => block.textContent.trim())
   ) {
-    const save = make('button', '导出图片', 'secondary');
+    const save = answerControl(make('button', '导出图片', 'secondary'), 'image', '导出图片');
     save.type = 'button';
     save.addEventListener('click', async () => {
       if (save.disabled) return;
@@ -2612,7 +2673,12 @@ function renderTurn(
     actions.append(save);
   }
   if (scope && m.answerReference && m.output?.answer) {
-    const cite = make('button', '引用这条回答', 'secondary');
+    const cite = answerControl(
+      make('button', '引用这条回答', 'secondary'),
+      'quote',
+      '引用这条回答',
+      '将这条回答作为下一条消息的唯一历史参考，不会自动发送。'
+    );
     const ref = m.answerReference;
     const preview = m.output.answer;
     cite.type = 'button';
@@ -2634,7 +2700,12 @@ function renderTurn(
   const question = m.question,
     sourceId = m.sourceId;
   if (question) {
-    const reuse = make('button', '复用这个问题', 'secondary');
+    const reuse = answerControl(
+      make('button', '复用这个问题', 'secondary'),
+      'reuse',
+      '复用这个问题',
+      '仅在输入框为空时填入，可编辑，不会提交'
+    );
     reuse.type = 'button';
     reuse.dataset.reuseQuestion = '';
     reuse.title = '仅在输入框为空时填入，可编辑，不会提交';
@@ -2650,6 +2721,7 @@ function renderTurn(
     actions.append(reuse);
   }
   if (actions.childElementCount) response.append(actions);
+  if (detailControls.childElementCount) response.append(detailControls);
   const recoveryLabel =
     m.recoveryAction &&
     {
@@ -2709,25 +2781,34 @@ function render() {
   const savedTop = pane.scrollTop;
   const atEnd = t.childElementCount > 0 && pane.scrollHeight - pane.clientHeight - savedTop <= 96;
   const previousClarifications = new Map<string, HTMLElement>();
+  const previousFeedback = new Map<string, HTMLElement>();
   const focused = document.activeElement as HTMLElement | null;
-  let restoreClarificationFocus = false;
+  let restorePanelFocus = false;
   for (const panel of t.querySelectorAll<HTMLElement>('[data-clarification-panel]')) {
     const key = clarificationPanelKeys.get(panel);
     if (key === undefined) continue;
     previousClarifications.set(key, panel);
-    if (focused && panel.contains(focused)) restoreClarificationFocus = true;
+    if (focused && panel.contains(focused)) restorePanelFocus = true;
+  }
+  for (const panel of t.querySelectorAll<HTMLElement>('[data-answer-feedback-panel]')) {
+    const key = feedbackPanelKeys.get(panel);
+    if (key === undefined) continue;
+    previousFeedback.set(key, panel);
+    if (focused && panel.contains(focused)) restorePanelFocus = true;
   }
   t.replaceChildren();
   chartQueue = [];
   for (const item of state.detail?.messages ?? [])
-    t.append(renderTurn(item, false, previousClarifications));
+    t.append(renderTurn(item, false, previousClarifications, previousFeedback));
+  for (const panel of previousFeedback.values())
+    if (!panel.isConnected) disposeAnswerFeedback(panel);
   byId('intro').hidden = Boolean(
     state.loading || state.loadFailed || (state.detail?.messages.length ?? 0) > 0
   );
   pane.scrollTop = atEnd ? pane.scrollHeight : savedTop;
   syncTurnHistory();
   controls();
-  if (restoreClarificationFocus && focused?.isConnected) focused.focus({ preventScroll: true });
+  if (restorePanelFocus && focused?.isConnected) focused.focus({ preventScroll: true });
 }
 function syncTurnHistory() {
   const { anchor, before, opened, loading, retry } = turnHistory;
