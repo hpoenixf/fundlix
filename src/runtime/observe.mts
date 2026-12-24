@@ -3,7 +3,7 @@ import { projectArtifactEffects } from '../artifacts/store.mts';
 import { projectMemoryEffect } from '../memory/effects.mts';
 import { open, constants } from 'node:fs/promises';
 import { join } from 'node:path';
-import { safeDirectory } from '../tools/host.mts';
+import { safeDirectory } from '../storage/files.mts';
 import { diagnosticHookFailures } from './tool-diagnostics.mts';
 type TimelineEntry = {
   type: string;
