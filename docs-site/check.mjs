@@ -41,7 +41,7 @@ for (const [lang, prefix] of [['en', ''], ['zh', zh]]) {
   assert.ok(indexTargets.includes(base + prefix + 'overview.txt'));
   assert.match(docs.get(prefix), /href="(?:\.\.\/)?llms\.txt"/, 'homepage links to index');
 }
-for (const target of ['fundlix', 'fundlix-data', 'fundlix-eval', 'agent-engineering-suite', 'fundlix-devops', 'fundlix/blob/main/LICENSE'])
+for (const target of ['fundlix', 'fundlix-data', 'fundlix-eval', 'fundlix-suite', 'fundlix-devops', 'fundlix/blob/main/LICENSE'])
   assert.ok(indexTargets.includes('https://github.com/hpoenixf/' + target), 'index source: ' + target);
 assert.ok(indexTargets.some(u => u.startsWith('https://hpoenixf.com/fundlix-article/en/articles/')));
 assert.ok(indexTargets.some(u => u.startsWith('https://hpoenixf.com/fundlix-article/articles/')));
@@ -303,7 +303,7 @@ for (const prefix of ['', zh]) {
     assert.ok(evalHtml.includes(fact), evalPage + ' study and casebook: ' + fact);
   assert.ok(suiteHtml.indexOf('id="module-guide"') < suiteHtml.indexOf('id="quick-demo"'));
   assert.ok(suiteHtml.includes('npx @fundlix/suite@' + packages.suite + ' demo'), suitePage + ' current package');
-  const suiteRoot = 'https://github.com/hpoenixf/agent-engineering-suite';
+  const suiteRoot = 'https://github.com/hpoenixf/fundlix-suite';
   for (const id of ['quick-demo', 'module-guide', 'suite-roadmap', 'suite-commands', 'release-example'])
     assert.equal(suiteHtml.split('id="' + id + '"').length - 1, 1, suitePage + ' unique ' + id);
   for (const name of ['architecture', 'grilling', 'spec-flow', 'history', 'code-review', 'roadmap', 'maturity', 'workflow', 'docs-maintenance'])
@@ -342,9 +342,9 @@ for (const prefix of ['', zh]) {
     suitePage + ' discoverable from home and product; links to Eval in its own language'
   );
   assert.ok(
-    suiteHtml.includes('node bin/agent-engineering-suite.mjs demo') &&
-      suiteHtml.includes('href="https://github.com/hpoenixf/agent-engineering-suite"') &&
-      suiteHtml.includes('href="https://github.com/hpoenixf/agent-engineering-suite/blob/main/docs/npm-preview.md"'),
+    suiteHtml.includes('git clone https://github.com/hpoenixf/fundlix-suite.git fundlix-suite\ncd fundlix-suite\nnode bin/agent-engineering-suite.mjs demo') &&
+      suiteHtml.includes('href="https://github.com/hpoenixf/fundlix-suite"') &&
+      suiteHtml.includes('href="https://github.com/hpoenixf/fundlix-suite/blob/main/docs/npm-preview.md"'),
     suitePage + ' runnable source demo, public repo and local package preview guide'
   );
   assert.match(suiteHtml, /npx @fundlix\/suite@\d+\.\d+\.\d+ demo/, suitePage + ' pinned public npm demo');

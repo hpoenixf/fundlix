@@ -158,7 +158,7 @@ function openTools(lang) {
       [8,10].map((n,j) => '<span>' + (j ? t('双 Agent','Pair') : t('单 Agent','Single')) +
         '<svg viewBox="0 0 120 8"><rect width="120" height="8" rx="4"/><rect width="' +
         n*4 + '" height="8" rx="4"/></svg><b>' + n + '/30</b></span>').join('')],
-    [6,'Agent Engineering Suite','suite',t('研发套件 · 发布示例','Engineering · Sample release'),t('用九个独立模块梳理需求、审查代码、交接任务。按记录核对发布与故障恢复。','Choose from nine skills for specs, reviews and handoffs. Inspect release and recovery records.'),
+    [6,'Fundlix Suite','suite',t('研发套件 · 发布示例','Engineering · Sample release'),t('用九个独立模块梳理需求、审查代码、交接任务。按记录核对发布与故障恢复。','Choose from nine skills for specs, reviews and handoffs. Inspect release and recovery records.'),
       t('探索研发流程','Explore the workflow'),
       '<span>Web<b>✓ ' + t('已匹配','Match') + '</b></span><span>Worker<b>≠ ' + t('版本不同','Mismatch') +
       '</b></span><span>Scheduler<b>– ' + t('待核对','Unknown') + '</b></span>']
@@ -197,7 +197,7 @@ export function developers(lang, inner, link, devops) {
     <div class="eyebrow">${t('开发者专区','For developers')}</div>
     <h2>${t('自己构建、测试和发布 Agent','Build, test and release your own agent')}</h2>
     <p>${t('按需展开研发工具和随书练习。投资研究和财富规划不需要安装这些工具。','Open the engineering tools or book exercises when you need them. Investment research and wealth planning do not require them.')}</p>
-    ${disclosure(t('Agent Engineering Suite · 研发工作流','Agent Engineering Suite · Engineering workflow'),
+    ${disclosure(t('Fundlix Suite · 研发工作流','Fundlix Suite · Engineering workflow'),
       `<div id="suite">${projectCard(suite, inner)}</div>`)}
     ${disclosure(t('Fundlix DevOps · 部署与回滚','Fundlix DevOps · Deployment and rollback'), devops)}
     ${disclosure(t('开发者学习路线与练习','Learning path and hands-on exercises'), builderRoute(lang, inner, link))}

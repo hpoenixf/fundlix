@@ -16,7 +16,7 @@ const canonical = 'https://hpoenixf.com/fundlix/';
 const repository = 'https://github.com/hpoenixf/fundlix';
 const evalRepository = 'https://github.com/hpoenixf/fundlix-eval';
 const devopsRepository = 'https://github.com/hpoenixf/fundlix-devops';
-const suiteRepository = 'https://github.com/hpoenixf/agent-engineering-suite';
+const suiteRepository = 'https://github.com/hpoenixf/fundlix-suite';
 const blob = repository + '/blob/main/';
 const articleSite = 'https://hpoenixf.com/fundlix-article/';
 const check = process.argv[2] === '--check';
@@ -357,7 +357,7 @@ const projects = [
   [7, 'Fundlix Data', 'M4 6c0-5 16-5 16 0s-16 5-16 0v12c0 5 16 5 16 0V6M4 12c0 5 16 5 16 0'],
   [1, 'Fundlix', 'M4 3h12v6M4 3v18h9M8 8h4M8 12h2M20 15a4 4 0 1 1-8 0 4 4 0 1 1 8 0M19 18l3 3'],
   [5, 'Fundlix Eval', 'M3 21h18M6 17v-6m6 6V8m6 9v-3M13 4l3 3 5-5'],
-  [6, 'Agent Engineering Suite', 'M3 3h7v7H3zM14 14h7v7h-7zM3 14h7v7H3zM14 6h7m-3.5-3.5v7']
+  [6, 'Fundlix Suite', 'M3 3h7v7H3zM14 14h7v7h-7zM3 14h7v7H3zM14 6h7m-3.5-3.5v7']
 ];
 
 function productMatrix(lang, i) {
@@ -370,7 +370,7 @@ function productMatrix(lang, i) {
       '</span><span class="go">' + text(action) + ' <span aria-hidden="true">→</span></span></a>';
   });
   return section(m.title, para(m.relation) + '<div class="projects">' + cells.slice(0, 3).join('') + '</div>' +
-    disclosure(lang === 'zh' ? '研发套件 · Agent Engineering Suite' : 'Engineering tools · Agent Engineering Suite', cells[3]), 'ecosystem');
+    disclosure(lang === 'zh' ? '研发套件 · Fundlix Suite' : 'Engineering tools · Fundlix Suite', cells[3]), 'ecosystem');
 }
 
 function dataPage(lang, inner) {
@@ -616,7 +616,7 @@ function pageContent(lang, i) {
             link(inner(2), c.cta[0]) +
             '</p>'
         ) +
-        reportExecution(isZh) + disclosure(isZh ? '研发套件 · Agent Engineering Suite' : 'Engineering tools · Agent Engineering Suite', section(
+        reportExecution(isZh) + disclosure(isZh ? '研发套件 · Fundlix Suite' : 'Engineering tools · Fundlix Suite', section(
           c.suite.title,
           para(c.suite.detail) +
             '<p class="actions">' +
@@ -833,8 +833,8 @@ function pageContent(lang, i) {
             'Use Node 22, 24 or 26.11.1–26.x. The first download needs network access. Alternatively, use the source checkout.') +
           para(s.requirements) +
           code(
-            'git clone ' + suiteRepository + '.git\n' +
-            'cd agent-engineering-suite\n' +
+            'git clone ' + suiteRepository + '.git fundlix-suite\n' +
+            'cd fundlix-suite\n' +
             'node bin/agent-engineering-suite.mjs demo'
           ) +
           para(s.pass) +
@@ -1046,7 +1046,7 @@ function productIndex() {
     item('Fundlix Agent', repository),
     item('Fundlix Data', dataRepository),
     item('Fundlix Eval', evalRepository),
-    item('Agent Engineering Suite', suiteRepository),
+    item('Fundlix Suite', suiteRepository),
     item('Fundlix DevOps', devopsRepository),
     item('MIT code license / 主仓代码许可', guide('LICENSE'), 'Third-party source documents retain their own terms. 第三方披露材料不适用主仓代码许可。'), '');
   return lines.join('\n');

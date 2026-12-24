@@ -6,7 +6,7 @@ Start in the [live contribution views](../../CONTRIBUTING.md#first-contribution-
 
 No assignee is not proof of availability. Open the issue. Check the latest claim or hand-back **and** linked open PRs. If they disagree, wait for a maintainer. / 不要只看有没有负责人。原 Issue 下的认领或交回留言、当前指派和关联 PR，三者要一起看。
 
-The [pinned Suite walkthrough](https://github.com/hpoenixf/agent-engineering-suite/tree/5064c4269dcc72fd8a6c37285a6fbdef8fc20ebd/examples/contribution-availability) includes four **fictional** records. Their labels are not live GitHub counts. In a checkout of that revision, run:
+The [pinned Suite walkthrough](https://github.com/hpoenixf/fundlix-suite/tree/5064c4269dcc72fd8a6c37285a6fbdef8fc20ebd/examples/contribution-availability) includes four **fictional** records. Their labels are not live GitHub counts. In a checkout of that revision, run:
 
 ```sh
 node examples/contribution-availability/report.mjs examples/contribution-availability/sample.json
