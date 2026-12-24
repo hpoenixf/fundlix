@@ -384,3 +384,89 @@ test('logout does not claim revocation if a previously issued cookie still resol
   assert.equal(r.value.error, 'ACCOUNT_REVOCATION_UNVERIFIED');
   assert.equal(r.headers['set-cookie'], undefined);
 });
+
+test('private operator authorization requires the enrolled, current owner session', async (t) => {
+  const auth = fixtureAuth(),
+    probe = '/api/account/operator-authorization';
+  let delegated = 0;
+  const binding = {
+    handle: async (_req, res) => {
+      delegated++;
+      res.end('not-an-authorization-receipt');
+    },
+    close: async () => {}
+  };
+  const owner = accountProjectBasename('fixture-0'),
+    other = accountProjectBasename('fixture-1'),
+    preparedWorkspaces = new Map([
+      [owner, binding],
+      [other, binding]
+    ]);
+  const options = { origin, auth, preparedWorkspaces, operatorOwner: owner };
+  const app = await startAccountSite(options);
+  t.after(() => app.close());
+  options.operatorOwner = other;
+  assert.deepEqual((await send(app, '/api/account/status')).value, { authenticated: false });
+  assert.equal((await send(app, probe)).status, 401);
+  assert.equal((await send(app, probe, { cookie: cookieName + '=invalid' })).status, 401);
+  const a = await signIn(app, creds[0]),
+    b = await signIn(app, creds[1]);
+  assert.deepEqual((await send(app, '/api/account/status', { cookie: b })).value, {
+    authenticated: true
+  });
+  const grant = await send(app, probe, { cookie: a });
+  assert.equal(grant.status, 204);
+  assert.equal(grant.text, '');
+  assert.equal(grant.headers['cache-control'], 'no-store');
+  assert.equal(grant.headers['set-cookie'], undefined);
+  assert.equal((await send(app, probe, { cookie: b })).status, 403);
+  assert.equal((await send(app, probe, { method: 'HEAD', cookie: a })).status, 403);
+  assert.equal((await mutation(app, probe, {}, a)).status, 403);
+  assert.equal((await send(app, probe + '?anything=1', { cookie: a })).status, 403);
+  assert.equal((await send(app, probe + '?userId=fixture-0', { cookie: a })).status, 400);
+  assert.equal(
+    (await send(app, probe, { cookie: b, headers: { 'X-Agent-User-Id': 'fixture-0' } })).status,
+    400
+  );
+  assert.equal((await send(app, probe, { cookie: a + '; ' + b })).status, 400);
+  assert.equal(
+    (await send(app, probe, { cookie: a, headers: { Origin: 'https://wrong.example.test' } }))
+      .status,
+    403
+  );
+  assert.equal(
+    (await send(app, probe, { cookie: a, headers: { 'Sec-Fetch-Site': 'cross-site' } })).status,
+    403
+  );
+  assert.equal(
+    (await send(app, probe, { cookie: a, headers: { 'Sec-Fetch-Site': 'same-site' } })).status,
+    403
+  );
+  assert.equal(
+    (await send(app, probe, { cookie: a, headers: { 'Sec-Fetch-Site': 'same-origin' } })).status,
+    204
+  );
+  const withoutOperator = await startAccountSite({ origin, auth, preparedWorkspaces });
+  t.after(() => withoutOperator.close());
+  assert.deepEqual((await send(withoutOperator, '/api/account/status', { cookie: a })).value, {
+    authenticated: true
+  });
+  assert.equal((await send(withoutOperator, probe, { cookie: a })).status, 403);
+  await assert.rejects(
+    startAccountSite({
+      origin,
+      auth,
+      preparedWorkspaces,
+      operatorOwner: accountProjectBasename('unmounted')
+    }),
+    { code: 'ACCOUNT_SITE_CONFIG' }
+  );
+  auth.setUnavailable(true);
+  const unavailable = await send(app, probe, { cookie: a });
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(unavailable.value, { error: 'ACCOUNT_SESSION_UNAVAILABLE' });
+  auth.setUnavailable(false);
+  assert.equal((await mutation(app, '/api/auth/sign-out', {}, a)).status, 200);
+  assert.equal((await send(app, probe, { cookie: a })).status, 401);
+  assert.equal(delegated, 0);
+});
