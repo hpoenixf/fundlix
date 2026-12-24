@@ -723,3 +723,201 @@ test(
     assert.deepEqual(faults, []);
   }
 );
+
+test(
+  'an unrelated original-turn receipt preserves a waiting clarification draft and readback controls',
+  { skip: !process.env.GUI_OWNER_PREVIEW_PUPPETEER, timeout: 40000 },
+  async (t) => {
+    const { launch } = await import(process.env.GUI_OWNER_PREVIEW_PUPPETEER);
+    const app = await launchOwnerWorkspacePreview();
+    t.after(() => app.close());
+    const browser = await launch({
+      executablePath: process.env.GUI_OWNER_PREVIEW_CHROMIUM,
+      headless: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage']
+    });
+    t.after(() => browser.close());
+    const id = 'synthetic-clarification-draft';
+    const conversationPath = '/api/conversations/' + id;
+    const scope = 'synthetic-clarification-owner';
+    const deadlineAt = Date.now() + 60000;
+    const waiting = {
+      questionId: 'clarify-q',
+      questionHash: 'clarify-hash',
+      responseId: 'clarify-response',
+      question: '请选择基金',
+      deadlineAt,
+      state: 'waiting',
+      canAnswer: true
+    };
+    // An earlier completed memory suggestion and a later waiting clarification
+    // can coexist without a Worker. Delay the authorized synthetic receipt while
+    // the user edits the new clarification; no model or actual store is called.
+    const memoryTurn = (n, saved) => ({
+      id: 'memory-' + n,
+      runId: 'memory-run-' + n,
+      status: 'completed',
+      phase: null,
+      working: false,
+      question: '先前合成问题 ' + n,
+      output: { answer: '先前合成回答 ' + n },
+      memoryCapture: {
+        status: saved.has(n) ? 'saved' : 'confirmation-required',
+        body: '合成偏好 ' + n,
+        callId: 'memory-call-' + n
+      }
+    });
+    for (const width of [1280, 390]) {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(5000);
+      await page.setViewport({ width, height: 844, isMobile: width === 390 });
+      const faults = [],
+        writes = [],
+        clarificationScopes = [],
+        scopedReads = [],
+        saved = new Set(),
+        releases = new Map();
+      let committed = false;
+      page.on('pageerror', (error) => faults.push(error.message));
+      await page.setRequestInterception(true);
+      page.on('request', async (request) => {
+        const path = new URL(request.url()).pathname,
+          method = request.method();
+        const send = (body, status = 200) =>
+          request.respond({ status, contentType: 'application/json', body: JSON.stringify(body) });
+        if (method === 'GET' && path === '/api/workspace')
+          return send({
+            projectId: 'synthetic-project',
+            mode: 'live-research',
+            liveNotice: { freeform: true },
+            capabilities: [],
+            usageScope: scope,
+            conversations: [{ id, title: '合成对话' }],
+            sources: [],
+            turnPagination: true
+          });
+        if (method === 'GET' && path === conversationPath) {
+          if (request.headers()['x-owner-timeline-workspace'])
+            scopedReads.push(request.headers()['x-owner-timeline-workspace']);
+          return send({
+            id,
+            older: null,
+            messages: [
+              memoryTurn(1, saved),
+              memoryTurn(2, saved),
+              {
+                id: 'clarification',
+                runId: 'original-run',
+                phase: 'awaiting-response',
+                status: 'active',
+                working: false,
+                question: '当前合成研究',
+                clarification: committed
+                  ? { ...waiting, state: 'received', canAnswer: false, answer: '合成补充' }
+                  : waiting
+              }
+            ]
+          });
+        }
+        if (method === 'POST') {
+          writes.push([path, JSON.parse(request.postData() ?? '{}')]);
+          const memory = /\/messages\/memory-(\d)\/confirm-memory$/.exec(path);
+          if (memory) {
+            await new Promise((resolve) => releases.set(Number(memory[1]), resolve));
+            saved.add(Number(memory[1]));
+            return send({ status: 'saved', body: '合成偏好 ' + memory[1] });
+          }
+          if (path === conversationPath + '/messages/clarification/clarification') {
+            clarificationScopes.push(request.headers()['x-owner-timeline-workspace']);
+            return send({ error: 'FIXTURE_RESPONSE_LOST' }, 503);
+          }
+          return send({ error: 'UNEXPECTED_WRITE' }, 400);
+        }
+        return request.continue();
+      });
+      await page.goto(app.origin + '/preview/sign-in');
+      const panel = '[aria-label="研究补充"]',
+        input = panel + ' textarea',
+        action = panel + ' button';
+      await page.waitForSelector(input, { visible: true });
+      await page.click('[data-turn-id="memory-1"] .workspace-memory-receipt button');
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[data-turn-id="memory-1"] .workspace-memory-receipt button')
+            .disabled
+      );
+      await page.focus(input);
+      await page.type(input, '合成补充');
+      await page.$eval(input, (node) => node.setSelectionRange(1, 3));
+      assert.equal(await page.$eval(input, (node) => node.value), '合成补充');
+      // The handler may not have observed the request by the time a disabled
+      // button is rendered. Deliver the response only after it is observed.
+      for (let i = 0; !releases.has(1) && i < 100; i++)
+        await new Promise((done) => setTimeout(done, 20));
+      assert.ok(releases.has(1));
+      releases.get(1)();
+      await page.waitForFunction(() =>
+        document
+          .querySelector('[data-turn-id="memory-1"] .workspace-memory-receipt')
+          .textContent.includes('已保存记忆')
+      );
+      assert.deepEqual(
+        await page.$eval(input, (node) => ({
+          text: node.value,
+          focused: document.activeElement === node,
+          start: node.selectionStart,
+          end: node.selectionEnd
+        })),
+        { text: '合成补充', focused: true, start: 1, end: 3 }
+      );
+      await page.click('[data-turn-id="memory-2"] .workspace-memory-receipt button');
+      await page.click(action);
+      await page.waitForFunction(
+        (selector) => document.querySelector(selector).textContent === '核对原任务状态',
+        {},
+        action
+      );
+      for (let i = 0; !releases.has(2) && i < 100; i++)
+        await new Promise((done) => setTimeout(done, 20));
+      assert.ok(releases.has(2));
+      releases.get(2)();
+      await page.waitForFunction(() =>
+        document
+          .querySelector('[data-turn-id="memory-2"] .workspace-memory-receipt')
+          .textContent.includes('已保存记忆')
+      );
+      assert.deepEqual(
+        await page.$eval(input, (node) => ({ text: node.value, readOnly: node.readOnly })),
+        { text: '合成补充', readOnly: true }
+      );
+      assert.equal(await page.$eval(action, (node) => node.textContent), '核对原任务状态');
+      committed = true;
+      await page.click(action);
+      await page.waitForFunction(
+        (selector) =>
+          document.querySelector(selector).textContent.includes('你的补充：合成补充') &&
+          !document.querySelector(selector + ' textarea'),
+        {},
+        panel
+      );
+      assert.deepEqual(writes, [
+        [conversationPath + '/messages/memory-1/confirm-memory', { callId: 'memory-call-1' }],
+        [conversationPath + '/messages/memory-2/confirm-memory', { callId: 'memory-call-2' }],
+        [
+          conversationPath + '/messages/clarification/clarification',
+          {
+            expectedRunId: 'original-run',
+            questionId: 'clarify-q',
+            questionHash: 'clarify-hash',
+            responseId: 'clarify-response',
+            text: '合成补充'
+          }
+        ]
+      ]);
+      assert.deepEqual(clarificationScopes, [scope]);
+      assert.deepEqual(scopedReads, [scope]);
+      assert.deepEqual(faults, []);
+      await page.close();
+    }
+  }
+);
