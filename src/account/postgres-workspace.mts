@@ -304,6 +304,12 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
       port: config.port,
       auth,
       preparedWorkspaces: workspaces,
+      // The existing live Stage configuration pins exactly one mounted owner.
+      // A separate deployment must still authorize and mount any operator app.
+      operatorOwner:
+        config.ownerOpenAI?.environment === 'stage'
+          ? accountProjectBasename(config.owners[0].subject)
+          : undefined,
       familyReview: createFamilyReview(
         config.owners.map(({ subject, projectId }) => ({
           projectDir: join(root, accountProjectBasename(subject)),

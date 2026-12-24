@@ -31,6 +31,8 @@ export interface AccountSiteOptions {
   // Trusted composition supplies already-mounted Workspaces indexed by the
   // account subject hash. HTTP never creates, migrates, or chooses a store.
   preparedWorkspaces: ReadonlyMap<string, AccountWorkspace>;
+  // Trusted Stage composition only; never derived from an HTTP identity hint.
+  operatorOwner?: string;
   familyReview?: (actor: string, request: unknown) => Promise<unknown>;
 }
 
@@ -244,7 +246,7 @@ const loginAssets = new Map<string, [string, string]>([
 ]);
 export async function startAccountSite(options: AccountSiteOptions) {
   const canonical = canonicalAccountOrigin(options?.origin);
-  const { auth, port = 0, preparedWorkspaces, familyReview } = options;
+  const { auth, port = 0, preparedWorkspaces, familyReview, operatorOwner } = options;
   if (
     !Number.isInteger(port) ||
     port < 0 ||
@@ -274,7 +276,11 @@ export async function startAccountSite(options: AccountSiteOptions) {
       throw err(400, 'ACCOUNT_SITE_CONFIG');
     bySubject.set(key, bound);
   }
-  if (bySubject.size !== preparedWorkspaces.size) throw err(400, 'ACCOUNT_SITE_CONFIG');
+  if (
+    bySubject.size !== preparedWorkspaces.size ||
+    (operatorOwner !== undefined && !bySubject.has(operatorOwner))
+  )
+    throw err(400, 'ACCOUNT_SITE_CONFIG');
   const assets = new Map<string, [Buffer, string]>();
   for (const [route, [file, type]] of loginAssets)
     assets.set(route, [
@@ -288,6 +294,15 @@ export async function startAccountSite(options: AccountSiteOptions) {
     try {
       if (closing) throw err(503, 'ACCOUNT_SITE_CLOSING');
       const url = checkRequest(req, canonical);
+      const operatorProbe = url.pathname === '/api/account/operator-authorization';
+      if (
+        operatorProbe &&
+        (req.method !== 'GET' ||
+          req.url !== '/api/account/operator-authorization' ||
+          req.headers['sec-fetch-site'] === 'cross-site' ||
+          req.headers['sec-fetch-site'] === 'same-site')
+      )
+        throw err(403, 'ACCOUNT_OPERATOR_REQUIRED');
       const asset = assets.get(url.pathname);
       if (asset && req.method !== 'POST' && !url.search) {
         const [bytes, type] = asset;
@@ -361,9 +376,19 @@ export async function startAccountSite(options: AccountSiteOptions) {
       } catch {
         throw err(503, 'ACCOUNT_SESSION_UNAVAILABLE');
       }
-      const selected = session?.user?.id
-        ? bySubject.get(accountProjectBasename(session.user.id))
-        : undefined;
+      const subject = session?.user?.id ? accountProjectBasename(session.user.id) : undefined;
+      const selected = subject ? bySubject.get(subject) : undefined;
+      // An auth-proxy probe must never treat the public status endpoint's
+      // 200/authenticated:false response as permission. Only 204 grants access.
+      if (operatorProbe) {
+        if (!chosen.has('cookie') || !selected) throw err(401, 'ACCOUNT_REQUIRED');
+        if (closing) throw err(503, 'ACCOUNT_SITE_CLOSING');
+        if (!operatorOwner || subject !== operatorOwner)
+          throw err(403, 'ACCOUNT_OPERATOR_REQUIRED');
+        res.writeHead(204, cleanHeaders);
+        res.end();
+        return;
+      }
       if (url.pathname === '/api/account/status' && req.method === 'GET' && !url.search) {
         json(res, 200, { authenticated: !!selected });
         return;
