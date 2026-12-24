@@ -27,6 +27,7 @@ function guiFile(name) {
 test('only browser-only authors are excluded; compiled output matches every named source', async () => {
   await verifyBrowserAssets();
   assert.deepEqual([...browserOnlyTypeSources].map((path) => path.split(/[\\/]/).at(-1)).sort(), [
+    'answer-controls.mts',
     'answer-feedback.mts',
     'answer-image.mts',
     'answer-sources.mts',
@@ -46,6 +47,7 @@ test('only browser-only authors are excluded; compiled output matches every name
     'schedule-management-page.mts'
   ]);
   for (const name of [
+    'answer-controls',
     'answer-feedback',
     'answer-image',
     'answer-sources',

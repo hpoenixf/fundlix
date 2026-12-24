@@ -1462,13 +1462,25 @@ test(
         origin + '/?timelineOriginal=' + scope + '#' + conversationId + '~' + messageId
       );
       const card = page.locator('[data-turn-id="' + messageId + '"]');
-      await card.getByText('评价这条回答', { exact: true }).click();
+      await card.getByRole('group', { name: '评价这条回答', exact: true }).waitFor();
       await card.getByRole('button', { name: '有帮助', exact: true }).click();
       await card.getByText('已保存：有帮助。', { exact: true }).waitFor();
+      assert.equal(
+        await card
+          .getByRole('button', { name: '有帮助', exact: true })
+          .getAttribute('aria-pressed'),
+        'true'
+      );
       assert.deepEqual(await cold(), { ...target, version: 6, rating: 5 });
       await page.reload();
-      await card.getByText('评价这条回答', { exact: true }).click();
+      await card.getByRole('group', { name: '评价这条回答', exact: true }).scrollIntoViewIfNeeded();
       await card.getByText('已保存：有帮助。', { exact: true }).waitFor();
+      assert.equal(
+        await card
+          .getByRole('button', { name: '有帮助', exact: true })
+          .getAttribute('aria-pressed'),
+        'true'
+      );
       await card.getByRole('button', { name: '撤回评价', exact: true }).click();
       await card.getByText('评价已撤回。', { exact: true }).waitFor();
       assert.deepEqual(await cold(), { ...target, version: 7, rating: null });

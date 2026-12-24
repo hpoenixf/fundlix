@@ -1293,3 +1293,348 @@ test(
     }
   }
 );
+
+// These are the actual Workspace modules on the existing loopback Owner preview.
+async function answerToolbarFixture(page, app) {
+  const id = 'synthetic-answer-toolbar',
+    scope = 'synthetic-answer-toolbar-owner',
+    conversationPath = '/api/conversations/' + id,
+    bodySha = 'a'.repeat(64),
+    ref = 'WEB:' + 'b'.repeat(64) + ':1',
+    target = { revision: 2, bodySha256: bodySha };
+  const faults = [],
+    writes = [],
+    reads = [];
+  const ratings = new Map([['ordinary', { ...target, version: 1, rating: 3 }]]);
+  let failNextWrite = false;
+  const ordinary =
+    '## 可执行的结论\n\n先确认家庭现金缓冲，再决定每月追加投资。这里是合成示例，不是即时行情。\n\n第二步核对下月固定支出，保留应急金额。';
+  const research =
+    '## 来源与研究结果\n\n已核对一份合成原文 [[HEADLESS_CITATION]].\n\n' +
+    Array.from(
+      { length: 6 },
+      (_, n) => '第 ' + (n + 1) + ' 项：保留正文、日期与证据之间的关系。'
+    ).join('\n\n');
+  const turn = (turnId, output, extra = {}) => ({
+    id: turnId,
+    runId: 'run-' + turnId,
+    status: 'completed',
+    phase: null,
+    working: false,
+    question: turnId === 'ordinary' ? '家庭现金怎样留？' : '请核对研究来源',
+    effectiveResearchIntent: turnId === 'ordinary' ? 'direct' : 'research',
+    researchDepth: 'auto',
+    output: {
+      answer: output,
+      report: { text: output },
+      publicationStatus: 'published',
+      feedbackTarget: target,
+      ...(extra.output ?? {})
+    },
+    answerReference: { conversationId: id, messageId: turnId, runId: 'run-' + turnId, ...target },
+    ...Object.fromEntries(Object.entries(extra).filter(([key]) => key !== 'output'))
+  });
+  page.on('pageerror', (error) => faults.push(error.message));
+  await page.setRequestInterception(true);
+  page.on('request', async (request) => {
+    const path = new URL(request.url()).pathname,
+      method = request.method();
+    const send = (body, status = 200) =>
+      request.respond({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (method === 'GET' && path === '/api/workspace')
+      return send({
+        projectId: 'synthetic-project',
+        mode: 'live-research',
+        liveNotice: { freeform: true, connectivity: { linkedPdf: true } },
+        capabilities: ['read-web-sources'],
+        usageScope: scope,
+        conversations: [{ id, title: '合成回答区' }],
+        sources: [],
+        turnPagination: true
+      });
+    if (method === 'GET' && path === conversationPath)
+      return send({
+        id,
+        older: null,
+        messages: [
+          turn('ordinary', ordinary, {
+            memoryCapture: { status: 'saved', body: '合成偏好：先看结论。' }
+          }),
+          turn('research', research.replace('HEADLESS_CITATION', ref), {
+            deepProgress: { phase: 'delivered', originalsRead: 1 },
+            output: {
+              warning: '这里只使用明确日期的合成证据。',
+              sources: [{ pdfPage: 2, text: '合成 PDF 原文' }]
+            }
+          })
+        ]
+      });
+    const match =
+      path.startsWith(conversationPath + '/messages/') &&
+      /^([^/]+)\/(feedback|usage|sources|progress)$/.exec(
+        path.slice((conversationPath + '/messages/').length)
+      );
+    if (match) {
+      const [, messageId, part] = match;
+      reads.push([method, messageId, part]);
+      if (part === 'feedback') {
+        const value = ratings.get(messageId) ?? { ...target, version: 0, rating: null };
+        if (request.headers()['x-owner-timeline-workspace'] !== scope)
+          return send({ error: 'wrong scope' }, 412);
+        if (method === 'GET') return send(value);
+        if (method === 'POST') {
+          const body = JSON.parse(request.postData() ?? '{}');
+          writes.push([messageId, body]);
+          if (
+            body.version !== value.version ||
+            body.revision !== target.revision ||
+            body.bodySha256 !== bodySha
+          )
+            return send({ error: 'stale' }, 409);
+          const next = { ...target, version: value.version + 1, rating: body.rating };
+          ratings.set(messageId, next);
+          if (failNextWrite) {
+            failNextWrite = false;
+            return send({ error: 'response lost' }, 503);
+          }
+          return send(next);
+        }
+      }
+      if (method === 'GET' && part === 'sources')
+        return send({
+          projectId: 'synthetic-project',
+          conversationId: id,
+          messageId,
+          availability: messageId === 'research' ? 'available' : 'none',
+          readSources:
+            messageId === 'research'
+              ? [
+                  {
+                    kind: 'web-original-excerpt',
+                    id: 'fixture',
+                    cited: true,
+                    citationRef: ref,
+                    text: '已读合成来源正文。',
+                    url: 'https://example.com/source',
+                    page: 1,
+                    pages: 1
+                  }
+                ]
+              : []
+        });
+      if (method === 'GET' && part === 'usage')
+        return send({
+          rows: [
+            { ordinal: 1, state: 'reported', group: 1, tokens: { input: 12, output: 7, total: 19 } }
+          ],
+          groups: [
+            {
+              protocol: 'responses',
+              tokens: { input: 12, output: 7, total: 19 },
+              coverage: { input: 1, output: 1, total: 1 },
+              reported: 1
+            }
+          ],
+          reported: 1
+        });
+      if (method === 'GET' && part === 'progress')
+        return send({
+          status: 'available',
+          execution: 'completed',
+          researchIntent: messageId === 'research' ? 'research' : 'direct',
+          steps: [{ label: '合成原始记录已读回' }],
+          omitted: 0
+        });
+    }
+    if (method === 'POST' && path.startsWith('/api/conversations/')) {
+      writes.push(['unexpected', path]);
+      return send({ error: 'UNEXPECTED_WRITE' }, 400);
+    }
+    return request.continue();
+  });
+  await page.goto(app.origin + '/preview/sign-in');
+  await page.waitForSelector('[data-turn-id="ordinary"] .markdown-body', { visible: true });
+  return {
+    faults,
+    writes,
+    reads,
+    ratings,
+    target,
+    failNext: () => {
+      failNextWrite = true;
+    }
+  };
+}
+
+test(
+  'answer toolbar keeps body, real source details and three-state feedback accessible on desktop and phone',
+  { skip: !process.env.GUI_OWNER_PREVIEW_PUPPETEER, timeout: 60000 },
+  async (t) => {
+    const { launch } = await import(process.env.GUI_OWNER_PREVIEW_PUPPETEER);
+    const app = await launchOwnerWorkspacePreview();
+    t.after(() => app.close());
+    const browser = await launch({
+      executablePath: process.env.GUI_OWNER_PREVIEW_CHROMIUM,
+      headless: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage']
+    });
+    t.after(() => browser.close());
+    for (const width of [1280, 390, 320]) {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(6000);
+      await page.setViewport({ width, height: 844, isMobile: width < 600 });
+      const { faults, writes, reads, ratings, target, failNext } = await answerToolbarFixture(
+        page,
+        app
+      );
+      const turn = '[data-turn-id="ordinary"]',
+        research = '[data-turn-id="research"]';
+      const selector = (label) => turn + ' .answer-icon-control[aria-label="' + label + '"]';
+      const scroll = async (sel) =>
+        page.$eval(sel, (el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await scroll(turn + ' .turn-actions');
+      await page.waitForFunction(
+        (sel) => document.querySelector(sel)?.getAttribute('aria-pressed') === 'true',
+        {},
+        selector('一般')
+      );
+      assert.equal(
+        await page.$eval(turn + ' .turn-response', (el) =>
+          Boolean(el.querySelector(':scope > .research-progress'))
+        ),
+        false
+      );
+      assert.equal(
+        await page.$eval(research + ' .turn-response', (el) =>
+          Boolean(el.querySelector(':scope > .research-progress'))
+        ),
+        true
+      );
+      assert.ok(
+        await page.$eval(
+          turn + ' .workspace-memory-receipt',
+          (el) =>
+            el.dataset.status === 'saved' &&
+            !!el.querySelector('svg') &&
+            getComputedStyle(el).borderInlineStartWidth === '0px'
+        )
+      );
+      for (const label of [
+        '有帮助',
+        '一般',
+        '没帮助',
+        '导出图片',
+        '引用这条回答',
+        '复用这个问题',
+        '复制 Markdown',
+        '下载 Markdown'
+      ]) {
+        assert.ok(
+          await page.$eval(
+            selector(label),
+            (el) =>
+              !!el.querySelector('svg[aria-hidden="true"]') &&
+              el.title.length > 0 &&
+              el.getBoundingClientRect().height >= (innerWidth <= 700 ? 44 : 36)
+          ),
+          label + ' ' + width
+        );
+      }
+      // Every actual action remains within the reading pane at narrow widths.
+      assert.ok(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth <= innerWidth + 1 &&
+            document.querySelector('#reading-pane').scrollWidth <=
+              document.querySelector('#reading-pane').clientWidth + 1
+        )
+      );
+      if (process.env.GUI_ANSWER_UI_SCREENSHOTS) {
+        await page.screenshot({
+          path: process.env.GUI_ANSWER_UI_SCREENSHOTS + '/after-' + width + '-ordinary.png'
+        });
+        await scroll(research + ' .turn-actions');
+        await page.screenshot({
+          path: process.env.GUI_ANSWER_UI_SCREENSHOTS + '/after-' + width + '-research.png'
+        });
+      }
+      await scroll(turn + ' .turn-actions');
+      await page.focus(selector('有帮助'));
+      await page.keyboard.press('Space');
+      await page.waitForFunction(
+        (sel) => document.querySelector(sel)?.getAttribute('aria-pressed') === 'true',
+        {},
+        selector('有帮助')
+      );
+      assert.deepEqual(writes, [['ordinary', { ...target, version: 1, rating: 5 }]]);
+      await page.click(selector('撤回评价'));
+      await page.waitForFunction(
+        (sel) =>
+          document.querySelector(sel + ' .answer-feedback-status')?.textContent === '评价已撤回。',
+        {},
+        turn
+      );
+      failNext();
+      await page.click(selector('没帮助'));
+      await page.waitForFunction(
+        (sel) =>
+          document.querySelector(sel + ' .answer-feedback-status')?.textContent ===
+          '保存结果未知，请重新读取评价。',
+        {},
+        turn
+      );
+      await page.click(turn + ' .answer-feedback-retry');
+      await page.waitForFunction(
+        (sel) => document.querySelector(sel)?.getAttribute('aria-pressed') === 'true',
+        {},
+        selector('没帮助')
+      );
+      assert.deepEqual(writes, [
+        ['ordinary', { ...target, version: 1, rating: 5 }],
+        ['ordinary', { ...target, version: 2, rating: null }],
+        ['ordinary', { ...target, version: 3, rating: 1 }]
+      ]);
+      assert.equal(ratings.get('ordinary').rating, 1);
+      await page.click(selector('复用这个问题'));
+      assert.equal(await page.$eval('#question', (el) => el.value), '家庭现金怎样留？');
+      await page.$eval('#question', (el) => {
+        el.value = '';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.click(selector('引用这条回答'));
+      assert.ok(await page.$eval('#composer', (el) => el.textContent.includes('本次仅引用')));
+      await page.$eval('#composer', (el) =>
+        [...el.querySelectorAll('button')].find((b) => b.textContent === '取消引用').click()
+      );
+      await page.click(turn + ' .answer-usage > summary');
+      await page.waitForFunction(
+        (sel) => document.querySelector(sel + ' .answer-usage')?.textContent.includes('输入 12'),
+        {},
+        turn
+      );
+      await page.click(turn + ' .answer-usage > summary');
+      await page.click(research + ' .read-web-sources > summary');
+      await page.waitForSelector(research + ' .web-source-excerpt', { visible: true });
+      assert.ok(
+        await page.$eval(
+          research,
+          (el) =>
+            el.textContent.includes('这里只使用明确日期的合成证据。') &&
+            el.querySelector('.inline-source')?.getAttribute('href') ===
+              'https://example.com/source'
+        )
+      );
+      assert.deepEqual(
+        writes.map(([key]) => key),
+        ['ordinary', 'ordinary', 'ordinary']
+      );
+      assert.ok(
+        reads.some(
+          ([method, id, part]) => method === 'GET' && id === 'research' && part === 'sources'
+        )
+      );
+      assert.deepEqual(faults, []);
+      await page.close();
+    }
+  }
+);
