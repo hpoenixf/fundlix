@@ -1,9 +1,8 @@
 name: One-off Compose and kind installation
 
+# Kept on this evidence branch only. Never scheduled or run on push, pull request or release.
 on:
-  push:
-    branches: ['qualification/once-compose-kind-20261225']
-    paths: ['.github/workflows/compose-tryout.yml']
+  workflow_dispatch:
 
 permissions:
   contents: read
