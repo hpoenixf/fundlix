@@ -72,6 +72,7 @@ The [synthetic report](docs/financial-report.en.md#run-the-offline-example) link
 | **Fundlix Data** | Read financial data with its date, source, and units. The standard Fundlix installation includes it, and you can use it on its own. | [Data guide](https://github.com/hpoenixf/fundlix-data/blob/main/README.md) |
 | **Fundlix Eval** | Grade saved answers without asking the same question again. Use model or human review when a rule alone is not enough. | [Eval guide](https://github.com/hpoenixf/fundlix-eval/blob/main/README.md) |
 | **Fundlix Suite** | Check that development tasks link to their acceptance evidence. It checks structure, not answer quality. | [Suite guide](https://github.com/hpoenixf/fundlix-suite/blob/main/README.md) |
+| **Fundlix DevOps** | Reuse deployment and acceptance-receipt workflows across projects; try rolling back to the exact previous artifact in the local demo. | [DevOps guide](https://github.com/hpoenixf/fundlix-devops) |
 
 <a id="try-workspace"></a>
 Optional BYOK: [local pipe and OpenBao example](docs/research-project.md#optional-byok-through-a-local-pipe).

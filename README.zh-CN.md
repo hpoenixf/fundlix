@@ -62,7 +62,8 @@ npm run agent -- --case document-compare
 
 </details>
 
-## Fundlix 的四个工具
+<a id="fundlix-的四个工具"></a>
+## Fundlix 的工具生态
 
 | 工具 | 能帮你做什么 | 从哪开始 |
 | --- | --- | --- |
@@ -70,6 +71,7 @@ npm run agent -- --case document-compare
 | **Fundlix Data** | 读取带日期、来源和单位的金融数据。标准安装已包含，也可以单独使用。 | [Data 使用指南](https://github.com/hpoenixf/fundlix-data/blob/main/README.zh-CN.md) |
 | **Fundlix Eval** | 直接给保存的原答评分，不用重新提问。规则判不了的情况，可以另做模型评审或人工复核。 | [Eval 使用指南](https://github.com/hpoenixf/fundlix-eval/blob/main/README.zh-CN.md) |
 | **Fundlix Suite** | 检查研发任务有没有关联验收证据。检查的是结构，不替代对答案质量的判断。 | [Suite 使用指南](https://github.com/hpoenixf/fundlix-suite/blob/main/README.zh-CN.md) |
+| **Fundlix DevOps** | 跨项目复用部署和验收回执流程，在本地演示中体验回滚到原制品。 | [DevOps 使用指南](https://github.com/hpoenixf/fundlix-devops) |
 
 <a id="try-workspace"></a>
 使用自己的 Key：[本机管道和 OpenBao 示例](docs/research-project.zh-CN.md#可选通过本机管道使用自己的-key)。
