@@ -340,24 +340,41 @@ export async function readScheduleManagement({
 // Interpret only an explicit creation request. The normal editor shows the
 // resolved date and time before the user saves. Never send a draft to a model.
 export function scheduleFromChat(text: string, now = Date.now()) {
-  const command =
+  const value = text.trim();
+  const explicit =
     /^(?:请)?(?:帮我)?(?:创建|设置|新建|添加)(?:一个)?定时任务[：:，,\s]*(今天|明天|每天|每日)?\s*(上午|下午|晚上|早上|中午)?\s*/u.exec(
-      text.trim()
+      value
+    );
+  const command =
+    explicit ??
+    /^(?:(?:请(?:你)?|麻烦(?:你)?)\s*)?(?:帮我\s*)?(今天|明天|每天|每日)\s*(上午|下午|晚上|早上|中午)?\s*/u.exec(
+      value
     );
   if (!command) return;
   const [, day, period] = command;
   const clock =
     /^(\d{1,2})(?:(?:[:：]([0-5]\d)\s*(am|pm)?)|(?:点|时)(?:([0-5]?\d)分|(半))?|\s*(am|pm))/iu.exec(
-      text.trim().slice(command[0].length)
+      value.slice(command[0].length)
     );
   if (!clock) return;
   const [, h, minutes, suffix, cnMinutes, half, meridiem] = clock;
   const ampm = suffix || meridiem;
   let hour = Number(h);
   if (hour > 23 || ((period || ampm) && (hour < 1 || hour > 12)) || (period && ampm)) return;
-  const rest = text.trim().slice(command[0].length + clock[0].length);
+  const rest = value.slice(command[0].length + clock[0].length);
   if (/^[:：]|^\d+分/.test(rest)) return;
-  const question = rest.replace(/^[，,\s]*(?:提醒我|告诉我)?[：:，,\s]*/u, '').trim();
+  const directed = /^[，,\s]*(?:提醒我|告诉我|给我|为我|帮我)[：:，,\s]*/u;
+  // A time alone is not a scheduling request. Accept a direct personal
+  // instruction, or the recurring research actions shown on the task page.
+  const recurringAction =
+    (day === '每天' || day === '每日') &&
+    /^[，,\s]*(?:整理|追踪|汇总|检查|复盘)(?!的|了|过|是)\s*(?=[\p{L}\p{N}])/u.test(rest) &&
+    !/[？?]|怎么|如何|为什么|为何|是否|能否|什么|哪些|多少/u.test(rest) &&
+    !/(?:吗|么)[。！!]?$/.test(rest.trim());
+  if (!explicit && !directed.test(rest) && !recurringAction) return;
+  const question = rest
+    .replace(explicit ? /^[，,\s]*(?:提醒我|告诉我)?[：:，,\s]*/u : directed, '')
+    .trim();
   if (!question || question.length > 3000 || /[\r\n]/.test(question)) return;
   if (period || ampm) hour = (hour % 12) + (/^(下午|晚上|中午|pm)$/i.test(period || ampm) ? 12 : 0);
   const localTime =

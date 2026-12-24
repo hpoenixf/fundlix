@@ -446,7 +446,7 @@ test(
       // or force a user to discard the schedule they just drafted in chat.
       await page.click('#schedule-management-pane > button');
       const question = '合成新任务：用原文核查公告';
-      const draft = '设置定时任务：每天13:30 ' + question;
+      const draft = '每天13:30告诉我' + question;
       let settingsReads = 0;
       const writes = [];
       const intercept = (request) => {
