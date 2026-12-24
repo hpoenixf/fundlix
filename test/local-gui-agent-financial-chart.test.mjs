@@ -80,9 +80,17 @@ test('owner Auto accepts structured values from a committed report and reopens t
       const r = JSON.parse(body),
         prior = r.messages.filter((x) => x.role === 'tool');
       assert.ok(r.tools.some((t) => t.function.name === 'render_financial_chart'));
-      if (!prior.length) return proposal('report', 'public_web_read', { url });
+      if (!prior.length) {
+        assert.ok(r.tools.some((t) => t.function.name === 'read_research_skill'));
+        return proposal('method', 'read_research_skill', { skillId: 'market-hotspot-analysis' });
+      }
       if (prior.length === 1) {
-        const source = JSON.parse(prior[0].content).value;
+        const method = JSON.parse(prior[0].content).value;
+        assert.equal(method.id, 'market-hotspot-analysis');
+        return proposal('report', 'public_web_read', { url });
+      }
+      if (prior.length === 2) {
+        const source = JSON.parse(prior[1].content).value;
         const ref = 'WEB:' + source.manifestSha256 + ':' + source.page;
         return proposal('chart', 'render_financial_chart', {
           dataset,
@@ -105,7 +113,8 @@ test('owner Auto accepts structured values from a committed report and reopens t
     '/api/conversations/' + (await post('/api/conversations', {}).then((r) => r.json())).id;
   const response = await post(conv + '/messages', {
     messageId: 'report-chart',
-    question: 'Show a chart from the publisher’s latest quarterly results.',
+    question:
+      'Show a revenue chart from the publisher’s latest quarterly results and explain the event’s impact.',
     skillId: 'auto'
   });
   assert.equal(response.status, 202, await response.text());
@@ -124,7 +133,7 @@ test('owner Auto accepts structured values from a committed report and reopens t
   const cold = (await get(conv)).messages[0];
   assert.deepEqual(cold.chartViews, m.chartViews);
   assert.equal(cold.output.answer, m.output.answer);
-  assert.equal(requests, 3);
+  assert.equal(requests, 4);
 });
 
 test('cross-run or altered evidence cannot gain source-checked attribution; script-equivalent payload is accepted', async () => {

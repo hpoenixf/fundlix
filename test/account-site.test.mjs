@@ -257,7 +257,7 @@ test('two accounts have distinct durable Projects and old cookies cannot replay 
   const scheduleCss = await send(app, '/schedule-management-page.css', { cookie: a });
   assert.equal(scheduleCss.status, 200);
   assert.match(scheduleCss.headers['content-type'], /^text\/css/);
-  assert.match(html, /<details id="chart-skill-picker" class="composer-option" hidden>/);
+  assert.match(html, /<details id="owner-tool-catalog" class="composer-option" hidden>/);
   assert.match(html, /<details id="pdf-picker" class="composer-option" hidden>/);
   const caps = (await send(app, '/api/workspace', { cookie: a })).value.capabilities;
   for (const cap of [

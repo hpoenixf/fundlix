@@ -206,18 +206,12 @@ dialog::backdrop{background:#14282480}
 .turn-notice summary { cursor: pointer; min-height: 34px; padding-block: .4rem; }
 .turn-notice p { margin-block: .25rem; }
 
-/* Keep inactive optional controls collapsed, including in the mobile composer. */
-.composer-actions #chart-skill-picker { flex: 0 1 auto; }
-
-.composer-actions #chart-skill { width: 100%; min-height: 40px; }
-
-
 /* Keep idle controls together. Expanded native panels are positioned above the
    row so optional guidance cannot make the dock taller. */
 .composer-actions { position: relative; align-items:end; justify-content:space-between; gap:.35rem; margin-top:.3rem; }
 .composer-tools{display:flex;flex-wrap:wrap;align-items:center;min-width:0;flex:1;gap:.15rem .26rem}
 .composer-option > summary { display:inline-flex; align-items:center; justify-content:center; gap:.30rem; padding:0 .47rem; min-height:44px; min-width:44px; border:1px solid transparent; border-radius:.52rem; white-space:nowrap; color:var(--muted); font-weight:550; }
-.composer-option > summary svg,#chart-skill-clear svg {width:17px;height:17px;flex:none}
+.composer-option > summary svg {width:17px;height:17px;flex:none}
 .composer-option > summary .option-label{max-width:8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .composer-option > summary:hover,.composer-option[open] > summary { background:var(--accent); color:var(--primary); }
 #mode-disclosure > summary { padding:0 .35rem; }
@@ -235,10 +229,6 @@ dialog::backdrop{background:#14282480}
   .composer-option > summary .option-label{max-width:6.1rem}
 }
 
-#chart-skill-slot:not([hidden]) { display: inline-flex; align-items: center; min-width: 0; gap: .18rem; }
-#chart-skill-clear { border-radius:.52rem; min-width:44px; min-height:44px; line-height:1; padding:0; border-color:transparent; color:var(--muted); display:inline-grid;place-items:center; }
-#chart-skill-clear[hidden]{display:none}
-#chart-skill-clear:hover{background:var(--accent);color:var(--primary)}
 .composer-key-hint{font-size:.72rem;color:var(--muted);margin:.28rem .4rem 0;text-align:end}
 @media(max-width:700px),(max-height:550px){.composer-key-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
 
@@ -269,7 +259,6 @@ dialog::backdrop{background:#14282480}
   .composer-option > summary svg{width:16px;height:16px}
   #mode-disclosure > summary{width:44px}
   .permission-label{display:none}
-  #chart-skill-slot:not([hidden]) { gap:0; }
 }
 
 .financial-chart-figure { position: relative; margin: 1rem 0; min-width: 0; padding: .75rem; border: 1px solid #dce3e8; border-radius: .6rem; }
@@ -291,11 +280,6 @@ dialog::backdrop{background:#14282480}
 .financial-chart-figure svg [tabindex] { cursor: crosshair; }
 .financial-chart-figure svg [tabindex]:focus-visible { outline: 2px solid #1565c0; outline-offset: -2px; }
 .tool-catalog > label, .tool-catalog h3 { display:block; font-size:.83rem; font-weight:650; margin:0 0 .35rem; }
-.tool-inventory{margin-top:.7rem;border-top:1px solid var(--line);padding-top:.35rem}
-.tool-inventory > summary{cursor:pointer;min-height:44px;display:flex;justify-content:space-between;align-items:center;gap:.4rem;font-weight:600;color:var(--primary)}
-.tool-inventory > summary::after{content:"+";font-size:1rem}
-.tool-inventory[open] > summary::after{content:"−"}
-.tool-inventory > p{font-size:.79rem}
 .tool-catalog ul { list-style:none; padding:0; margin:.1rem 0 0; }
 .tool-catalog li { padding:.3rem 0; overflow-wrap:anywhere; font-size:.83rem; }
 .tool-catalog li > small { display:block; color:var(--muted); font-size:.76rem; }
@@ -461,8 +445,6 @@ button.secondary.workspace-page-back[hidden]{display:none}
 #planning-panel small{display:block;color:var(--muted)}
 
 /* Separate model-assisted chat choices from owner-authorized data lookups. */
-.tool-catalog > #chat-tool-choice > label{display:block;font-size:.9rem;font-weight:650;margin:0 0 .35rem}
-.tool-choice-note{font-size:.82rem;line-height:1.5;margin:.4rem 0;color:var(--muted)}
 #owner-direct-data h3{margin:0 0 .45rem;font-size:.98rem}
 #owner-direct-data > small{display:block;margin:.35rem 0 .5rem;font-size:.80rem;line-height:1.5}
 #owner-direct-data > div > label{font-weight:600}
