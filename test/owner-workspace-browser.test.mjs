@@ -1801,6 +1801,7 @@ test(
     };
     for (const width of [390, 1280]) {
       const context = await browser.createBrowserContext();
+      let blockedNewestRead;
       try {
         const page = await context.newPage();
         page.setDefaultTimeout(6500);
@@ -1872,6 +1873,11 @@ test(
             });
           }
           if (path === '/api/conversations/' + older || path === '/api/conversations/' + newest) {
+            if (path.endsWith(newest) && blockedNewestRead) {
+              const hold = blockedNewestRead;
+              hold.entered();
+              await hold.wait;
+            }
             if (binding && binding !== scope)
               return send({ error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, 412);
             return send({
@@ -2042,7 +2048,16 @@ test(
           (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
         )
           await page.click('#history-toggle');
+        let release, enter;
+        const entered = new Promise((resolve) => {
+          enter = resolve;
+        });
+        const wait = new Promise((resolve) => {
+          release = resolve;
+        });
+        blockedNewestRead = { entered: enter, wait, release };
         await page.locator('[data-conversation="' + newest + '"]').click();
+        await entered;
         await page.waitForFunction(
           (id) =>
             document
@@ -2051,8 +2066,22 @@ test(
           {},
           newest
         );
+        // Selection can be visible before its authoritative GET settles. The
+        // textarea itself is still editable; Enter is deliberately a no-op
+        // while loading. Reproduce the old fixture's readiness race, then use
+        // the real interactive send boundary, rather than extending a timeout.
         await page.waitForSelector('#question:not([disabled])');
+        await page.waitForSelector('#transcript[aria-busy="true"]');
         await page.type('#question', '合成的结果未知问题');
+        assert.equal(await page.$eval('#send', (e) => e.disabled), true);
+        await page.keyboard.press('Enter');
+        assert.deepEqual(writes, []);
+        blockedNewestRead = undefined;
+        release();
+        await page.waitForSelector('#transcript[aria-busy="false"]');
+        assert.equal(await page.$eval('#question', (e) => e.value), '合成的结果未知问题');
+        await page.waitForSelector('#send:not([disabled])');
+        await page.focus('#question');
         await page.keyboard.press('Enter');
         await page.waitForFunction(
           () =>
@@ -2084,6 +2113,7 @@ test(
         assert.deepEqual(writes, ['/api/conversations/' + newest + '/messages']);
         assert.deepEqual(faults, []);
       } finally {
+        blockedNewestRead?.release();
         await context.close();
       }
     }
