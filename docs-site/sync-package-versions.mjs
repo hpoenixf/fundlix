@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const repos = { data: 'fundlix-data', eval: 'fundlix-eval', suite: 'agent-engineering-suite' };
+const repos = { data: 'fundlix-data', eval: 'fundlix-eval', suite: 'fundlix-suite' };
 const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const snapshot = new URL('./package-versions.json', import.meta.url);
 
@@ -28,7 +28,12 @@ async function records(current, request) {
     const before = parts(current[key]);
     const diff = release.map((n, i) => n - before[i]).find((n) => n !== 0n) ?? 0n;
     assert.ok(diff >= 0n, name + ': unexpected downgrade; review the npm tag before changing the snapshot');
-    assert.equal(pkg.repository?.url?.replace(/^git\+/, '').replace(/\.git$/, ''), 'https://github.com/hpoenixf/' + repo);
+    const origin = pkg.repository?.url?.replace(/^git\+/, '').replace(/\.git$/, '');
+    // A renamed repository does not rewrite already published npm metadata.
+    // Only the existing verified Suite pin may retain its historical publisher URL.
+    const historicalSuite = key === 'suite' && pkg.version === current[key] &&
+      origin === 'https://github.com/hpoenixf/agent-engineering-suite';
+    assert.ok(origin === 'https://github.com/hpoenixf/' + repo || historicalSuite, name + ': unexpected repository identity');
     assert.equal(pkg.dist?.tarball, 'https://registry.npmjs.org/' + name + '/-/' + key + '-' + pkg.version + '.tgz');
     assert.match(pkg.dist?.integrity ?? '', /^sha512-[A-Za-z0-9+/]{86}==$/);
     return [key, { name, version: pkg.version, dist: { tarball: pkg.dist.tarball, integrity: pkg.dist.integrity } }];

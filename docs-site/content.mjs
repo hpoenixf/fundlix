@@ -4,7 +4,7 @@ export { packages };
 export const copy = {
   en: {
     language: 'en',
-    labels: ['Home', 'Fundlix Agent', 'Try & docs', 'Roadmap', 'Articles', 'Fundlix Eval', 'Engineering Suite', 'Fundlix Data'],
+    labels: ['Home', 'Fundlix Agent', 'Try & docs', 'Roadmap', 'Articles', 'Fundlix Eval', 'Fundlix Suite', 'Fundlix Data'],
     skip: 'Skip to content',
     nav: 'Product navigation',
     docs: 'Fundlix · Open-source product',
@@ -22,7 +22,7 @@ export const copy = {
       'Available features, pilots and future plans | Fundlix roadmap',
       'Engineering articles with exercises you can check | Fundlix',
       'Compare agent answers on the same financial questions | Fundlix Eval',
-      'Check releases, handoffs and recovery records | Agent Engineering Suite',
+      'Check releases, handoffs and recovery records | Fundlix Suite',
       'Check fund NAV and reference rates by date and source | Fundlix Data'
     ],
     headings: [
@@ -57,7 +57,7 @@ export const copy = {
         'Fundlix Eval: offline demo and real-run evaluation'
       ],
       [
-        'Agent Engineering Suite',
+        'Fundlix Suite',
         'Open-source tools for developers working with coding agents. Coordinate edits, check what shipped and investigate failures from saved records. No Fundlix installation required.',
         'Engineering with AI'
       ],
@@ -128,7 +128,7 @@ export const copy = {
       suite: 'Explore Suite and its roadmap'
     },
     suite: {
-      title: 'Agent Engineering Suite for developers',
+      title: 'Fundlix Suite for developers',
       start: 'Try the local demo',
       scenarios: 'Four checks for a development team',
       demo: 'Check the evidence for one task',
@@ -173,7 +173,7 @@ export const copy = {
       next: 'The checkout includes the four commands above and nine independent modules. Two standalone examples cover contribution claims and time to first human review. Planned work includes comparing delays across releases and documenting use in two projects outside Fundlix.',
       board: 'View the roadmap and tasks',
       starter: 'Find a first issue',
-      github: 'Open Agent Engineering Suite on GitHub',
+      github: 'Open Fundlix Suite on GitHub',
       preview: 'Try the local package in an empty directory',
       explain: 'Read the engineering introduction',
       eval: 'Looking to score Agent answers? Go to Eval'
@@ -259,7 +259,7 @@ export const copy = {
   },
   zh: {
     language: 'zh-CN',
-    labels: ['首页', 'Fundlix Agent', '试用与文档', '路线图', '技术文章', 'Fundlix Eval', '研发套件', 'Fundlix Data'],
+    labels: ['首页', 'Fundlix Agent', '试用与文档', '路线图', '技术文章', 'Fundlix Eval', 'Fundlix Suite', 'Fundlix Data'],
     skip: '跳到正文',
     nav: '产品导航',
     docs: 'Fundlix · 开源产品',
@@ -277,7 +277,7 @@ export const copy = {
       '现在能做什么，哪些仍在试点？| Fundlix 路线图',
       '读工程文章，动手核对数据、评分和交付记录 | Fundlix',
       '同一批金融题，怎样比较 Agent 的回答？| Fundlix Eval',
-      '用记录核对发版、交接和故障恢复 | Agent Engineering Suite',
+      '用记录核对发版、交接和故障恢复 | Fundlix Suite',
       '查基金净值与参考汇率的日期、单位和出处 | Fundlix Data'
     ],
     headings: [
@@ -312,9 +312,9 @@ export const copy = {
         'Fundlix Eval：离线试跑与真实评测'
       ],
       [
-        'Agent 研发套件',
+        'Fundlix Suite · 研发套件',
         '给和 AI 一起写代码的开发者。动手前看谁在改同一文件，发版时核对实际运行的版本，出故障后判断能否接着做。可以独立使用，无需安装 Fundlix。',
-        'Agent Engineering Suite'
+        'Fundlix Suite'
       ],
       [
         '每个数字，都有来处。',
@@ -379,7 +379,7 @@ export const copy = {
       suite: '了解研发套件'
     },
     suite: {
-      title: '给开发者的 Agent 研发套件',
+      title: '给开发者的 Fundlix Suite 研发套件',
       start: '本地试用',
       scenarios: '研发中常遇到的四个问题',
       demo: '先查一条已完成任务的证据',
@@ -424,7 +424,7 @@ export const copy = {
       next: '源码已包含四个检查命令、九个独立模块，还有认领核对和首次人工评审等待时间两个社区示例。接下来计划比较不同版本的等待和返工时间，并在 Fundlix 以外的两个项目中验证可复用性。',
       board: '查看路线图与任务',
       starter: '找一项新人任务',
-      github: '在 GitHub 查看 Agent Engineering Suite',
+      github: '在 GitHub 查看 Fundlix Suite',
       preview: '按说明在空目录试装本地包',
       explain: '去技术站看完整介绍',
       eval: '想给 Agent 答案评分？去评测页'

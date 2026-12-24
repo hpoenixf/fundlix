@@ -9,8 +9,8 @@ import { discover, verifiedUpdate } from './sync-package-versions.mjs';
 
 const current = { data: '1.2.9', eval: '0.1.0', suite: '0.3.0' };
 const next = { data: '1.2.10', eval: '0.1.0', suite: '1.0.0' };
-const repos = { data: 'fundlix-data', eval: 'fundlix-eval', suite: 'agent-engineering-suite' };
-function registry(alter = () => {}, http = 200) {
+const repos = { data: 'fundlix-data', eval: 'fundlix-eval', suite: 'fundlix-suite' };
+function registry(alter = () => {}, http = 200, alterSuite = () => {}) {
   return async (url, init) => {
     const key = Object.keys(next).find((k) => url === 'https://registry.npmjs.org/' + encodeURIComponent('@fundlix/' + k) + '/latest');
     assert.ok(key && init.redirect === 'error' && init.signal instanceof AbortSignal);
@@ -20,6 +20,7 @@ function registry(alter = () => {}, http = 200) {
       dist: { tarball: 'https://registry.npmjs.org/@fundlix/' + key + '/-/' + key + '-' + version + '.tgz',
         integrity: 'sha512-' + Buffer.alloc(64).toString('base64') } };
     if (key === 'data') alter(pkg);
+    if (key === 'suite') alterSuite(pkg);
     return Response.json(pkg, { status: http });
   };
 }
@@ -27,6 +28,18 @@ function registry(alter = () => {}, http = 200) {
 test('the official stable npm releases are the only source of install pins; no change is idempotent', async () => {
   assert.deepEqual(await discover(current, registry()), next);
   assert.deepEqual(await discover(next, registry()), next);
+});
+
+test('the renamed Suite keeps the verified historical repo identity but new releases use the canonical repo', async () => {
+  const legacy = registry(undefined, 200, (pkg) => {
+    pkg.repository.url = 'git+https://github.com/hpoenixf/agent-engineering-suite.git';
+  });
+  assert.deepEqual(await discover(next, legacy), next);
+  await assert.rejects(discover(current, legacy), /repository identity/);
+  await assert.rejects(discover(next, registry(undefined, 200, (pkg) => {
+    pkg.repository.url = 'https://github.com/someone/fundlix-suite';
+  })), /repository identity/);
+  assert.deepEqual(await discover(current, registry()), next);
 });
 
 test('one bad component rejects the whole snapshot without accepting a candidate, downgrade or unrelated package', async () => {

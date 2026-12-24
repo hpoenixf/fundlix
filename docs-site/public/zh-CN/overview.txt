@@ -22,25 +22,25 @@ Fundlix 默认集成 Data。数据、评测和研发工具都可以独立使用�
 Fundlix Data · 用 @fundlix/data 查数值、日期、单位和出处。离线 ETF 样例会把单位净值与场内收盘价分开列。
 Fundlix · 在工作台沿报告引用核对原文，也可在终端使用 @fundlix/cli。CLI 演示不用 Key，真实模型研究用自己的凭据。
 Fundlix Eval · 把保存的回答和评分规则交给 @fundlix/eval。样例会区分通过、失败和未评分，不会重新调用模型。
-Agent Engineering Suite · 用 @fundlix/suite 核对开发记录，例如网页和后台任务是否都已升级。它不负责给投研回答打分。
+Fundlix Suite · 用 @fundlix/suite 核对开发记录，例如网页和后台任务是否都已升级。它不负责给投研回答打分。
 @fundlix/data · 1.6.4 已在 npm 发布
 npm install --save-exact @fundlix/data@1.6.4
 npm install --save-exact @fundlix/eval@0.7.7
 npx @fundlix/suite@0.5.1 demo
 
-给开发者的 Agent 研发套件
+给开发者的 Fundlix Suite 研发套件
 - work · 谁先改这份代码？
 - release · 实际运行的是哪一版？
 - incident · 哪些工单还没解决？
 - recovery · 报告能再发一次吗？
-https://github.com/hpoenixf/agent-engineering-suite
+https://github.com/hpoenixf/fundlix-suite
 Fundlix DevOps: https://hpoenixf.com/fundlix/zh-CN/#devops
 
 首页: https://hpoenixf.com/fundlix/zh-CN/
 Fundlix Agent: https://hpoenixf.com/fundlix/zh-CN/product/
 Fundlix Data: https://hpoenixf.com/fundlix/zh-CN/data/
 Fundlix Eval: https://hpoenixf.com/fundlix/zh-CN/eval/
-研发套件: https://hpoenixf.com/fundlix/zh-CN/suite/
+Fundlix Suite: https://hpoenixf.com/fundlix/zh-CN/suite/
 试用与文档: https://hpoenixf.com/fundlix/zh-CN/try/
 技术文章: https://hpoenixf.com/fundlix/zh-CN/reading/
 路线图: https://hpoenixf.com/fundlix/zh-CN/roadmap/
