@@ -18,6 +18,28 @@ const cliArgs = (store, command, args) => [
 ];
 const options = { encoding: 'utf8', timeout: 15000 };
 
+// Node can emit its own diagnostics before or after the application's error.
+// Distinguish standard Node warning headers from the one JSON protocol record.
+// Do not depend on a particular runtime warning type, wording or patch version.
+const nativeWarning = (line) => /^\(node:\d+\) (?:\[[^\]\r\n]+\] )?\w*Warning: \S.*$/.test(line);
+const traceHint = '(Use `node --trace-warnings ...` to show where the warning was created)';
+function cliError(stderr) {
+  const records = stderr
+    .trimEnd()
+    .split(/\r?\n/)
+    .filter(
+      (line, i, lines) =>
+        !nativeWarning(line) && !(line === traceHint && i > 0 && nativeWarning(lines[i - 1]))
+    );
+  assert.equal(records.length, 1, `Expected exactly one CLI error record: ${stderr}`);
+  const record = JSON.parse(records[0]);
+  assert.ok(
+    record && !Array.isArray(record) && typeof record.error === 'string' && record.error.length > 0,
+    `Invalid CLI error record: ${stderr}`
+  );
+  return record;
+}
+
 async function fixture(t) {
   await mkdir('test-output', { recursive: true });
   const root = await mkdtemp(resolve('test-output/a15-'));
@@ -36,10 +58,43 @@ function local(store) {
   const reject = (code, command, ...args) => {
     const result = run(command, ...args);
     assert.equal(result.status, 1, result.stderr);
-    assert.equal(JSON.parse(result.stderr.trim().split('\n').at(-1)).error, code);
+    assert.equal(result.stdout, '', result.stderr);
+    assert.equal(cliError(result.stderr).error, code);
   };
   return { json, reject };
 }
+
+test('CLI error records are independent of native warning order, but unexpected stderr still fails', () => {
+  const expected = {
+    error: 'REMINDER_INVALID_INSTANT',
+    hint: 'See help and verify the named operation inputs.'
+  };
+  const record = JSON.stringify(expected);
+  const sqlite =
+    '(node:14) ExperimentalWarning: SQLite is an experimental feature and might change at any time';
+  const proxy =
+    '(node:14) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.';
+  for (const lines of [
+    [record],
+    [record, sqlite, traceHint],
+    [proxy, traceHint, record, sqlite],
+    [sqlite, record],
+    [record, '(node:81) [EXAMPLE] FutureRuntimeWarning: a different diagnostic']
+  ]) {
+    assert.deepEqual(cliError(lines.join('\n') + '\n'), expected);
+  }
+  for (const lines of [
+    [sqlite, traceHint],
+    [record, record],
+    [record, 'unexpected runtime error'],
+    [record, '(node:81) Error: a real error is not a warning'],
+    [record, '{malformed json}'],
+    [record, traceHint],
+    ['{"message":"not an error"}']
+  ]) {
+    assert.throws(() => cliError(lines.join('\n') + '\n'));
+  }
+});
 
 test('unrelated research CLI commands parse with the local reminder database disabled', async (t) => {
   const root = await fixture(t);
