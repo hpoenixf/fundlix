@@ -241,6 +241,32 @@ test('chat scheduling resolves Beijing time without turning a one-time request i
     localTime: '18:00',
     question: '追踪基金重要公告'
   });
+  assert.deepEqual(scheduleFromChat('每天9点告诉我是否有新公告', now), {
+    localTime: '09:00',
+    question: '是否有新公告'
+  });
+  assert.deepEqual(scheduleFromChat('明天9点给我过去一周的总结', now), {
+    localTime: '09:00',
+    onceOn: '2027-01-01',
+    question: '过去一周的总结'
+  });
+  assert.deepEqual(scheduleFromChat('今天19点提醒我复盘', now), {
+    localTime: '19:00',
+    onceOn: '2026-12-31',
+    question: '复盘'
+  });
+  assert.equal(scheduleFromChat('今天9点告诉我市场表现', now), undefined);
+  assert.equal(scheduleFromChat('创建定时任务今天9点提醒我复盘', now).onceOn, '2026-12-31');
+  const before = Date.parse('2026-12-31T08:30:00+08:00');
+  for (const text of [
+    '今天9点告诉我的消息是什么？',
+    '今天9点给我的报告在哪里？',
+    '今天9点告诉我了什么？',
+    '每天9点给我发的报告在哪里？',
+    '每天9点提醒我了吗？',
+    '每天9点给我们的报告是什么？'
+  ])
+    assert.equal(scheduleFromChat(text, before), undefined, text);
   for (const text of [
     '怎么创建定时任务',
     '创建定时任务25:00回答问题',

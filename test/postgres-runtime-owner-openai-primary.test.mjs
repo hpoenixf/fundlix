@@ -273,6 +273,105 @@ for (const scenario of [
     }
   );
 
+test(
+  'native Worker applies the bundled method to labeled briefs without launch flags, not ordinary or paused watches',
+  { skip: !testPostgres && 'requires isolated test PostgreSQL', timeout: 45000 },
+  async (t) => {
+    const dsn = new URL(testPostgres);
+    assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(dsn.hostname));
+    assert.match(dsn.pathname, /^\/qualification_[a-f0-9]{12}$/);
+    const old = Object.fromEntries(
+      ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'].map((name) => [
+        name,
+        process.env[name]
+      ])
+    );
+    process.env.OPEN_ETF_AGENT_RUNTIME_STORE = 'postgres';
+    process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL = testPostgres;
+    const hosts = [];
+    t.after(async () => {
+      for (const host of hosts.reverse()) await host.close();
+      for (const [name, value] of Object.entries(old))
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+    });
+    const env = noGo({ ETF_GUI_DAILY_AUTORUN: '1' });
+    const projectDir = await fixture(t);
+    const project = await createResearchProject({
+      directory: projectDir,
+      config: prepareGuiLiveConfig(config, env).config
+    });
+    await initializeEmptyDaily(projectDir);
+    const at = Date.parse('2030-05-12T09:00:00+08:00');
+    let now = at - 10 * 60_000;
+    const dailyClock = () => now;
+    const ledger = await openPostgresDailyWatch(
+      projectDir,
+      { workspace: project.projectId, connectionString: testPostgres },
+      false,
+      dailyClock
+    );
+    t.after(() => ledger.close());
+    const version = dailyWatchConfigVersion(await inspectResearchProject({ projectDir }));
+    const add = (question, localTime, enabled = true) =>
+      ledger.save({ question, localTime, enabled }, undefined, { configVersion: version });
+    const labeled = await add('【早报】合成新闻跟踪', '09:00');
+    const ordinary = await add('普通合成跟踪', '09:02');
+    const paused = await add('【早报】暂停的合成追踪', '09:01', false);
+    const bodies = [];
+    const options = {
+      projectDir,
+      expectedExistingProjectId: project.projectId,
+      liveConfig: config,
+      env,
+      dailyClock,
+      async fetchImpl(target, init) {
+        assert.equal(String(target), OPENAI_RESPONSES_ENDPOINT);
+        bodies.push(JSON.parse(init.body));
+        return Response.json({
+          object: 'response',
+          model: OPENAI_RESPONSES_MODEL,
+          status: 'completed',
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text: 'Synthetic native Watch response.' }]
+            }
+          ]
+        });
+      }
+    };
+    let worker = await startLocalScheduledWorker(options);
+    hosts.push(worker);
+    await worker.sweepDaily();
+    assert.equal(bodies.length, 0);
+    now = at;
+    await worker.sweepDaily();
+    assert.equal(bodies.length, 1);
+    assert.match(JSON.stringify(bodies[0].input), /Daily Watch Skill: daily-watch-brief/);
+    assert.match(JSON.stringify(bodies[0].input), /News window \(Asia\/Shanghai\)/);
+    now = at + 2 * 60_000;
+    await worker.sweepDaily();
+    assert.equal(bodies.length, 2);
+    assert.doesNotMatch(JSON.stringify(bodies[1].input), /Daily Watch Skill:|News window/);
+    const watches = await ledger.list();
+    for (const item of [labeled, ordinary])
+      assert.deepEqual(
+        watches.find(({ id }) => id === item.id).history.map((r) => r.status),
+        ['completed']
+      );
+    assert.deepEqual(watches.find(({ id }) => id === paused.id).history, []);
+    assert.deepEqual(await ledger.pendingEmail(), []);
+    await hosts.pop().close();
+    worker = await startLocalScheduledWorker(options);
+    hosts.push(worker);
+    await worker.sweepDaily();
+    assert.equal(bodies.length, 2, 'cold restart must not redispatch either occurrence');
+  }
+);
+
 test('explicit native primary uses just the dedicated OpenAI reference, with no other provider policy', () => {
   const opened = prepareGuiLiveConfig(config, noGo());
   assert.equal(opened.apiKey, key);

@@ -1212,7 +1212,8 @@ test(
       assert.equal(await page.$eval('#question', (node) => node.value), '');
       failNext = true;
       await page.focus('#question');
-      await page.type('#question', '合成重试');
+      const priorQuestion = '今天9点告诉我的消息是什么？';
+      await page.type('#question', priorQuestion);
       await page.keyboard.press('Enter');
       await page.waitForFunction(
         () =>
@@ -1229,6 +1230,7 @@ test(
           !document.querySelector('#question').readOnly &&
           document.querySelectorAll('#transcript .turn').length === 2
       );
+      assert.equal(writes[1].question, priorQuestion);
       assert.deepEqual(writes[1], writes[2]);
       assert.deepEqual(unexpected, []);
       assert.deepEqual(faults, []);

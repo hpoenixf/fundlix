@@ -376,6 +376,16 @@ export function scheduleFromChat(text: string, now = Date.now()) {
     .replace(explicit ? /^[，,\s]*(?:提醒我|告诉我)?[：:，,\s]*/u : directed, '')
     .trim();
   if (!question || question.length > 3000 || /[\r\n]/.test(question)) return;
+  // “告诉我的消息” and “给我发的报告” refer to an existing answer,
+  // not an instruction to create a task. Preserve these on the chat path.
+  if (
+    !explicit &&
+    directed.test(rest) &&
+    /^(?:的|们|(?:了|过)(?:的|什么|哪些|哪|多少|吗|么|[？?]|$)|(?:发(?:来|送)?|提供|整理|生成|写|做)(?:过)?的|(?:吗|么)(?:[。？！!?]|$)|[？?])/u.test(
+      question
+    )
+  )
+    return;
   if (period || ampm) hour = (hour % 12) + (/^(下午|晚上|中午|pm)$/i.test(period || ampm) ? 12 : 0);
   const localTime =
     String(hour).padStart(2, '0') +
@@ -385,6 +395,9 @@ export function scheduleFromChat(text: string, now = Date.now()) {
   const date = (ms: number) => new Date(ms + 8 * 3600000).toISOString().slice(0, 10);
   const today = date(now);
   const past = Date.parse(today + 'T' + localTime + ':00+08:00') <= now;
+  // Do not reinterpret a natural reference to a past time as a new task.
+  // The explicit creation workflow retains its original date semantics.
+  if (!explicit && day === '今天' && past) return;
   return {
     question,
     localTime,
