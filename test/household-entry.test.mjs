@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { householdMoney, monthlyEntry, isMonthlyEntry } from '../src/gui/household-entry.mts';
-import { facts, monthView } from '../src/household/facts.mts';
+import { balances, facts, monthView } from '../src/household/facts.mts';
 import { sample } from '../fixtures/household/demo.mjs';
 
 const input = {
@@ -34,6 +34,12 @@ test('unknown values are absent, explicit zero is not absent, and invalid cents 
   );
   assert.equal(result.asOf, '2024-02-29');
   assert.equal(result.balances.length, 0);
+  assert.equal(balances(result).cashRecorded, false);
+  assert.equal(balances(result).debtRecorded, false);
+  const zero = facts.parse(monthlyEntry({ ...input, cash: '0' }));
+  assert.equal(balances(zero).cashCents, 0);
+  assert.equal(balances(zero).cashRecorded, true);
+  assert.equal(balances(zero).debtRecorded, false);
   assert.equal(
     result.payments.find((row) => row.kind === 'interest'),
     undefined

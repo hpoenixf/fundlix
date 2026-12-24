@@ -2268,7 +2268,7 @@ test(
         await page.locator('[name=expense]').fill('7000');
         await page.locator('[name=interest]').fill('500');
         await page.locator('[name=principal]').fill('1000');
-        await page.locator('[name=cash]').fill('10000');
+        await page.locator('[name=cash]').fill('0');
         await page.getByText('保存草稿并核对', { exact: true }).click();
       } else {
         await page.getByText('高级：导入或编辑完整快照（JSON）', { exact: true }).click();
@@ -2324,6 +2324,7 @@ test(
         await page.getByText(/已选 2026-01-31 持仓/).waitFor();
         await page.getByText('查看总览', { exact: true }).click();
         await page.getByText(/证券市值 2,200.00 元.*净资产 待核对/).waitFor();
+        await page.getByText(/已记录现金 0.00 元.*已记录负债 待核对/).waitFor();
         if (process.env.DESK_SCREENSHOTS)
           await page
             .locator('#household-panel')

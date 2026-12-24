@@ -84,6 +84,8 @@ export function balances(input: Facts) {
     asOf: input.asOf,
     cashCents: total('cash'),
     debtCents: total('debt'),
+    cashRecorded: input.balances.some((row) => row.kind === 'cash'),
+    debtRecorded: input.balances.some((row) => row.kind === 'debt'),
     uncovered: input.uncovered
   };
 }

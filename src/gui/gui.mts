@@ -1021,8 +1021,20 @@ function householdPanel(scope: string) {
         preferenceDifferenceCents: number | null;
       };
       history?: boolean[];
-      totals?: { cashCents: number; debtCents: number; uncovered?: string[] };
-      balances?: { cashCents: number; debtCents: number; uncovered?: string[] };
+      totals?: {
+        cashCents: number;
+        debtCents: number;
+        cashRecorded: boolean;
+        debtRecorded: boolean;
+        uncovered?: string[];
+      };
+      balances?: {
+        cashCents: number;
+        debtCents: number;
+        cashRecorded: boolean;
+        debtRecorded: boolean;
+        uncovered?: string[];
+      };
       overlap?: string[];
       knownSecuritiesCents?: number | null;
       netCents?: number | null;
@@ -1039,9 +1051,9 @@ function householdPanel(scope: string) {
       const partial = !!totals.uncovered?.length;
       line(
         '已记录现金 ' +
-          money(partial && totals.cashCents === 0 ? null : totals.cashCents) +
+          money(totals.cashRecorded || totals.cashCents !== 0 ? totals.cashCents : null) +
           ' · 已记录负债 ' +
-          money(partial && totals.debtCents === 0 ? null : totals.debtCents)
+          money(totals.debtRecorded || totals.debtCents !== 0 ? totals.debtCents : null)
       );
       if (partial) line('手工余额覆盖不全，未录入的项目不是零。');
     }
