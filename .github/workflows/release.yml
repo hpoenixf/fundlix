@@ -28,6 +28,9 @@ jobs:
     outputs:
       mode: ${{ steps.admission.outputs.mode }}
       candidate_ci: ${{ steps.admission.outputs.candidate_ci }}
+      database_ci: ${{ steps.admission.outputs.database_ci }}
+      reuse_postgres: ${{ steps.admission.outputs.reuse_postgres }}
+      reuse_memory: ${{ steps.admission.outputs.reuse_memory }}
     steps:
       - name: Classify the owner-approved publication without any write authority
         id: admission
@@ -45,16 +48,31 @@ jobs:
              grep -Fq 'FUNDLIX_PUBLICATION_QUALIFY_ONLY' "$writer" &&
              result=$(FUNDLIX_PUBLICATION_QUALIFY_ONLY=true timeout 75s node "$writer"); then
             if candidate=$(tail -n 1 <<< "$result" | jq -ce --arg before "$BEFORE" '
-              if .mode == "reuse-candidate-ci" and .candidateCI.candidate == $before and
-                 ([.candidateCI.verify,.candidateCI.quickstart,.candidateCI.compose] | all(type == "number" and . > 0 and . == floor)) then .
-              elif (.mode == "no-new-release" or .mode == "full-ci") and .candidateCI == null then .
+              def positive: type == "number" and . > 0 and . == floor;
+              def lane: . == null or ((keys == ["attempt","job","run"]) and ([.attempt,.job,.run] | all(positive)));
+              def db: . == null or (.candidate == $before and (.postgres != null or .memory != null) and
+                 (.postgres | lane) and (.memory | lane));
+              if .mode == "candidate-ci-blocked" and .candidateCI == null and .databaseCI == null and
+                 (.blocker.lane == "postgres" or .blocker.lane == "memory") and (.blocker.run | positive) and
+                 (.blocker.code == "CANDIDATE_QUALIFICATION_PENDING" or .blocker.code == "CANDIDATE_QUALIFICATION_FAILED") then .
+              elif .mode == "reuse-candidate-ci" and .candidateCI.candidate == $before and
+                 ([.candidateCI.verify,.candidateCI.quickstart,.candidateCI.compose] | all(positive)) and (.databaseCI | db) then .
+              elif .mode == "full-ci" and .candidateCI == null and (.databaseCI | db) then .
+              elif .mode == "no-new-release" and .candidateCI == null and .databaseCI == null then .
               else error("Unsupported publication admission") end'); then
               verdict="$candidate"
             fi
           fi
           echo "mode=$(jq -r .mode <<< "$verdict")" >> "$GITHUB_OUTPUT"
           echo "candidate_ci=$(jq -c '.candidateCI // empty' <<< "$verdict")" >> "$GITHUB_OUTPUT"
+          echo "database_ci=$(jq -c '.databaseCI // empty' <<< "$verdict")" >> "$GITHUB_OUTPUT"
+          echo "reuse_postgres=$(jq -r '.databaseCI.postgres != null' <<< "$verdict")" >> "$GITHUB_OUTPUT"
+          echo "reuse_memory=$(jq -r '.databaseCI.memory != null' <<< "$verdict")" >> "$GITHUB_OUTPUT"
           printf 'Publication qualification: `%s`\n' "$verdict" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(jq -r .mode <<< "$verdict")" = 'candidate-ci-blocked' ]; then
+            echo '::error title=Original candidate qualification unresolved::Read the original owner run; do not duplicate it or publish.'
+            exit 1
+          fi
 
   verify:
     needs: qualify
@@ -66,13 +84,17 @@ jobs:
     uses: ./.github/workflows/quickstart.yml
   postgres:
     needs: qualify
-    if: needs.qualify.outputs.mode == 'full-ci' || needs.qualify.outputs.mode == 'reuse-candidate-ci'
+    if: >-
+      (needs.qualify.outputs.mode == 'full-ci' || needs.qualify.outputs.mode == 'reuse-candidate-ci') &&
+      needs.qualify.outputs.reuse_postgres != 'true'
     uses: ./.github/workflows/postgres-runtime.yml
     with:
       full_qualification: true
   memory:
     needs: qualify
-    if: needs.qualify.outputs.mode == 'full-ci' || needs.qualify.outputs.mode == 'reuse-candidate-ci'
+    if: >-
+      (needs.qualify.outputs.mode == 'full-ci' || needs.qualify.outputs.mode == 'reuse-candidate-ci') &&
+      needs.qualify.outputs.reuse_memory != 'true'
     uses: ./.github/workflows/owner-memory-postgres.yml
   metadata:
     needs: qualify
@@ -97,7 +119,10 @@ jobs:
     needs: [qualify, verify, quickstart, postgres, memory, metadata]
     if: >-
       always() && !cancelled() && needs.qualify.result == 'success' &&
-      needs.postgres.result == 'success' && needs.memory.result == 'success' &&
+      ((needs.qualify.outputs.reuse_postgres == 'true' && needs.postgres.result == 'skipped') ||
+       (needs.qualify.outputs.reuse_postgres != 'true' && needs.postgres.result == 'success')) &&
+      ((needs.qualify.outputs.reuse_memory == 'true' && needs.memory.result == 'skipped') ||
+       (needs.qualify.outputs.reuse_memory != 'true' && needs.memory.result == 'success')) &&
       ((needs.qualify.outputs.mode == 'full-ci' &&
         needs.verify.result == 'success' && needs.quickstart.result == 'success') ||
        (needs.qualify.outputs.mode == 'reuse-candidate-ci' &&
@@ -125,6 +150,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
           FUNDLIX_PUBLICATION_REUSE: ${{ needs.qualify.outputs.candidate_ci }}
+          FUNDLIX_PUBLICATION_DATABASE_REUSE: ${{ needs.qualify.outputs.database_ci }}
         shell: bash
         run: |
           set -euo pipefail

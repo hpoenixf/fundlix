@@ -37,11 +37,22 @@ For an isolated, owner-approved deployment publication whose complete tree is
 unchanged except for the release intent and the bilingual release-list rows,
 the protected pre-push writer may reuse the original exact candidate Verify,
 Quickstart (the artifact's actual run), and Compose receipts. The merge itself
-still runs the documentation checks, full PostgreSQL and memory qualification.
+still runs the documentation checks; full PostgreSQL and memory qualification
+remain required, either from the exact formal candidate or the merge.
 Before writing, the publisher independently validates those same run IDs and
 the original immutable Stage ZIP. If exact reuse cannot be proved, the release
-runs its original full CI. A confirmed already-published back-merge only reads
+runs its original required CI for any unproven lanes. A confirmed already-published back-merge only reads
 the prior tag, ancestry and assets; ordinary main CI is unchanged.
+
+Before a formal candidate is frozen, run the existing PostgreSQL runtime and
+Owner memory pgvector workflows once in parallel by owner workflow dispatch on
+that exact `release/X.Y.Z` commit. Ordinary previews do not start them.
+The PostgreSQL dispatch must include the complete runtime, restore, and four
+contention gates. The writer may reuse each successful exact run/job/attempt
+independently, with its required steps checked again before writing. A missing
+or unavailable proof runs only that lane on the publication merge. A known
+newer failed or pending qualification blocks publication; follow the original
+run instead of starting another test or falling back to an older success.
 
 ## Contributor replies
 
