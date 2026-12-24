@@ -3485,6 +3485,41 @@ function updateTimelineEntry() {
       : '';
   byId('owner-timeline-link').setAttribute('href', '/timeline' + returnAnchor);
 }
+// A browser Back/Forward traversal does not call the sidebar click handler.
+// Read the exact selected address through the same existing selection function.
+function retainConversationAddress() {
+  const suffix = state.conversation
+    ? '#' + state.conversation + (turnHistory.anchor ? '~' + turnHistory.anchor : '')
+    : '';
+  history.replaceState(null, '', location.pathname + location.search + suffix);
+  updateTimelineEntry();
+}
+function followConversationAddress() {
+  if (!state.workspace) return;
+  const { conversationId, messageId } = conversationHash();
+  if (conversationId === (state.conversation ?? undefined) && messageId === turnHistory.anchor)
+    return; // Our own select() already changed state and initiated one read.
+  // Never navigate away from an uncertain original submission or an in-flight
+  // user action just because the browser moved to a historical address.
+  if (state.pending || state.submitting || scheduleSaving) {
+    retainConversationAddress();
+    if (state.pending) message('上一笔提交仍待确认，请先核对原会话。');
+    return;
+  }
+  if (!conversationId) {
+    // Reuse the normal default/home entry rather than invent a second reset
+    // path. A scoped original URL must retain its existing authorization.
+    if (!location.hash && !timelineOriginalScope && homeEnabled()) location.reload();
+    else retainConversationAddress();
+    return;
+  }
+  if (!activeWorkspace().conversations.some((c) => c.id === conversationId)) {
+    retainConversationAddress();
+    message('找不到该会话，仍停留在当前会话。');
+    return;
+  }
+  void select(conversationId, messageId).catch(failed);
+}
 function focusTurn(messageId: string) {
   if (messageId)
     Array.from(byId('transcript').children)
@@ -4294,6 +4329,7 @@ function retryConversationRead(online = false) {
   void select(state.conversation, turnHistory.anchor);
 }
 window.addEventListener('online', () => retryConversationRead(true));
+window.addEventListener('hashchange', followConversationAddress);
 byId('conversation-retry').addEventListener('click', () => retryConversationRead());
 byId('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
