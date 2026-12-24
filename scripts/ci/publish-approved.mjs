@@ -26,13 +26,21 @@ const owner = 'hpoenixf';
 const intent = 'release.json';
 const qualifyOnly = process.env.FUNDLIX_PUBLICATION_QUALIFY_ONLY === 'true';
 const reuseInput = process.env.FUNDLIX_PUBLICATION_REUSE || '';
+const databaseReuseInput = process.env.FUNDLIX_PUBLICATION_DATABASE_REUSE || '';
 const must = (condition, message) => assert.ok(condition, message);
 const hash = (value) => /^[a-f0-9]{40}$/.test(value);
-must(!(qualifyOnly && reuseInput), 'Conflicting publication modes');
+must(!(qualifyOnly && (reuseInput || databaseReuseInput)), 'Conflicting publication modes');
 // This mode is GET-only and never creates a tag, release, or asset.
-function qualification(mode, candidateCI = null) {
+function qualification(mode, candidateCI = null, databaseCI = null, blocker = null) {
   if (!qualifyOnly) return;
-  console.log(JSON.stringify({ mode, candidateCI }));
+  console.log(
+    JSON.stringify({
+      mode,
+      candidateCI,
+      ...(databaseCI && { databaseCI }),
+      ...(blocker && { blocker })
+    })
+  );
   process.exit(0);
 }
 must(hash(sha) && hash(before) && token, 'Missing push identity');
@@ -321,6 +329,110 @@ async function candidateCI(spec, candidateSha, expected = null) {
     quickstart: quickstart.id,
     compose: composeId
   };
+}
+
+// Independent early qualification is only an owner dispatch of the existing
+// full workflow at the exact candidate. A normal main push (partial PG), PR
+// merge simulation, or skipped full step may never stand in for evidence.
+const databaseLanes = {
+  postgres: {
+    workflow: 'postgres-runtime.yml',
+    required: [
+      'Install locked dependencies without lifecycle scripts',
+      'Build native ESM artifacts',
+      'Require the Linux renderer for the synthetic scan tests',
+      'Qualify isolated PostgreSQL 17 with an unprivileged application role',
+      'Read the paired project after a clean PostgreSQL restore',
+      'Check nonblocking HTTP cancellation and history while locked',
+      'Check nonblocking HTTP cancellation while research is running',
+      'Check new Owner turns under Admission contention',
+      'Check the OpenAI-first route under Admission contention'
+    ]
+  },
+  memory: {
+    workflow: 'owner-memory-postgres.yml',
+    required: [
+      'Run npm ci --ignore-scripts --no-audit --no-fund',
+      'Run bash scripts/acceptance/owner-memory-postgres.sh'
+    ]
+  }
+};
+
+async function databaseQualification(lane, candidateSha) {
+  const { workflow, required } = databaseLanes[lane];
+  const meta = await api('actions/workflows/' + workflow);
+  must(
+    validId(meta.id) && meta.path === '.github/workflows/' + workflow,
+    'Invalid database workflow'
+  );
+  const page = await api(
+    'actions/workflows/' +
+      workflow +
+      '/runs?branch=' +
+      encodeURIComponent(branch) +
+      '&head_sha=' +
+      candidateSha +
+      '&event=workflow_dispatch&per_page=50'
+  );
+  must(
+    Array.isArray(page.workflow_runs) &&
+      page.total_count === page.workflow_runs.length &&
+      page.total_count <= 50,
+    'Incomplete database qualification list'
+  );
+  const ownerId = 14359427;
+  const runs = page.workflow_runs
+    .filter(
+      (run) =>
+        validId(run.id) &&
+        validId(run.run_attempt) &&
+        run.workflow_id === meta.id &&
+        String(run.path).split('@', 1)[0] === '.github/workflows/' + workflow &&
+        run.event === 'workflow_dispatch' &&
+        run.actor?.id === ownerId &&
+        run.triggering_actor?.id === ownerId &&
+        run.repository?.id === repositoryId &&
+        run.head_repository?.id === repositoryId &&
+        run.head_branch === branch &&
+        run.head_sha === candidateSha
+    )
+    .sort((a, b) => b.id - a.id || b.run_attempt - a.run_attempt);
+  const current = runs[0];
+  if (!current) return { proof: null };
+  const blocked = (code) => ({ proof: null, blocker: { lane, run: current.id, code } });
+  // A newer real failure or active run is not an absent qualification. Preserve
+  // its original receipt and do not start a second long test or use an older success.
+  if (current.status !== 'completed') return blocked('CANDIDATE_QUALIFICATION_PENDING');
+  if (current.conclusion !== 'success') return blocked('CANDIDATE_QUALIFICATION_FAILED');
+  const result = await api(
+    'actions/runs/' + current.id + '/attempts/' + current.run_attempt + '/jobs?per_page=100'
+  );
+  must(
+    result.total_count === 1 && Array.isArray(result.jobs) && result.jobs.length === 1,
+    'Incomplete database qualification job'
+  );
+  const job = result.jobs[0];
+  must(
+    validId(job.id) &&
+      job.run_id === current.id &&
+      job.run_attempt === current.run_attempt &&
+      job.head_sha === candidateSha &&
+      job.head_branch === branch &&
+      job.name === 'postgres' &&
+      Array.isArray(job.steps),
+    'Wrong database qualification job'
+  );
+  if (job.status !== 'completed') return blocked('CANDIDATE_QUALIFICATION_PENDING');
+  if (job.conclusion !== 'success') return blocked('CANDIDATE_QUALIFICATION_FAILED');
+  for (const name of required) {
+    const steps = job.steps.filter((step) => step.name === name);
+    if (steps.length === 1 && ['failure', 'cancelled', 'timed_out'].includes(steps[0].conclusion))
+      return blocked('CANDIDATE_QUALIFICATION_FAILED');
+    // A missing or skipped step is not proof; only this lane will run on the merge.
+    if (steps.length !== 1 || steps[0].status !== 'completed' || steps[0].conclusion !== 'success')
+      return { proof: null };
+  }
+  return { proof: { run: current.id, attempt: current.run_attempt, job: job.id } };
 }
 
 must(sameRepository(await api('')), 'Unexpected repository identity at API target');
@@ -679,21 +791,55 @@ if (hasEval) {
 
 if (qualifyOnly) {
   let proof = null;
+  let databaseCI = null;
   if (deployment && isolatedRelease) {
-    try {
-      proof = await candidateCI(deployment, candidateSha);
-    } catch {
-      // A missing read-only qualification is not a green check. The workflow
-      // uses the original full qualification for this merge instead.
-    }
+    // Original core CI and each early DB lane are separate read-only receipts.
+    // Missing or unavailable proof falls back to the original actual tests.
+    const [core, postgres, memory] = await Promise.all([
+      candidateCI(deployment, candidateSha).catch(() => null),
+      databaseQualification('postgres', candidateSha).catch(() => ({ proof: null })),
+      databaseQualification('memory', candidateSha).catch(() => ({ proof: null }))
+    ]);
+    const blocker = postgres.blocker || memory.blocker;
+    if (blocker) qualification('candidate-ci-blocked', null, null, blocker);
+    proof = core;
+    if (postgres.proof || memory.proof)
+      databaseCI = { candidate: candidateSha, postgres: postgres.proof, memory: memory.proof };
   }
-  qualification(proof ? 'reuse-candidate-ci' : 'full-ci', proof);
+  qualification(proof ? 'reuse-candidate-ci' : 'full-ci', proof, databaseCI);
 }
 if (reuseInput) {
   must(deployment && isolatedRelease, 'CI reuse requires an isolated deployment asset');
   const proof = JSON.parse(reuseInput);
   must(proof !== null, 'Missing original candidate CI proof');
   await candidateCI(deployment, candidateSha, proof);
+}
+if (databaseReuseInput) {
+  must(deployment && isolatedRelease, 'Database CI reuse requires an isolated deployment asset');
+  const proof = JSON.parse(databaseReuseInput);
+  must(
+    proof &&
+      typeof proof === 'object' &&
+      Object.keys(proof).sort().join(',') === 'candidate,memory,postgres' &&
+      proof.candidate === candidateSha &&
+      (proof.postgres || proof.memory),
+    'Invalid candidate database proof'
+  );
+  for (const lane of Object.keys(databaseLanes)) {
+    if (proof[lane] === null) continue;
+    must(
+      proof[lane] &&
+        typeof proof[lane] === 'object' &&
+        Object.keys(proof[lane]).sort().join(',') === 'attempt,job,run' &&
+        Object.values(proof[lane]).every(validId),
+      'Invalid database qualification identity'
+    );
+    const current = await databaseQualification(lane, candidateSha);
+    must(
+      !current.blocker && isDeepStrictEqual(current.proof, proof[lane]),
+      'Candidate database qualification changed'
+    );
+  }
 }
 
 const tag = 'v' + version;

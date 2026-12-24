@@ -50,6 +50,27 @@ test('only authorized intent pushes, full CI or exact candidate CI reuse with re
     yaml.includes("needs.verify.result == 'skipped' && needs.quickstart.result == 'skipped'")
   );
   assert.ok(yaml.includes("needs.metadata.result == 'success'"));
+  for (const lane of ['postgres', 'memory']) {
+    assert.ok(
+      yaml.includes(
+        'needs.qualify.outputs.reuse_' +
+          lane +
+          " == 'true' && needs." +
+          lane +
+          ".result == 'skipped'"
+      )
+    );
+    assert.ok(
+      yaml.includes(
+        'needs.qualify.outputs.reuse_' +
+          lane +
+          " != 'true' && needs." +
+          lane +
+          ".result == 'success'"
+      )
+    );
+  }
+  assert.ok(yaml.includes('candidate-ci-blocked'));
   const qualifier = yaml.split('  qualify:\n')[1].split('  verify:\n')[0];
   assert.match(qualifier, /contents: read/);
   assert.match(qualifier, /actions: read/);
@@ -446,6 +467,95 @@ function fixture(options = {}) {
         return ok({ workflow_runs: options.noCandidateCI === workflow ? [] : [candidateRun] });
       }
       if (path === 'actions/runs/' + id) return ok(candidateRun);
+    }
+    // The existing standalone full DB qualification workflows, owner dispatch only.
+    for (const [lane, workflow, runId, workflowId, defaults] of [
+      [
+        'postgres',
+        'postgres-runtime.yml',
+        80,
+        82,
+        [
+          'Install locked dependencies without lifecycle scripts',
+          'Build native ESM artifacts',
+          'Require the Linux renderer for the synthetic scan tests',
+          'Qualify isolated PostgreSQL 17 with an unprivileged application role',
+          'Read the paired project after a clean PostgreSQL restore',
+          'Check nonblocking HTTP cancellation and history while locked',
+          'Check nonblocking HTTP cancellation while research is running',
+          'Check new Owner turns under Admission contention',
+          'Check the OpenAI-first route under Admission contention'
+        ]
+      ],
+      [
+        'memory',
+        'owner-memory-postgres.yml',
+        81,
+        83,
+        [
+          'Run npm ci --ignore-scripts --no-audit --no-fund',
+          'Run bash scripts/acceptance/owner-memory-postgres.sh'
+        ]
+      ]
+    ]) {
+      const cases = options.earlyDatabase?.[lane] ?? [];
+      const rows = cases.map((patch) => ({
+        id: runId,
+        workflow_id: workflowId,
+        path: '.github/workflows/' + workflow,
+        event: 'workflow_dispatch',
+        status: 'completed',
+        conclusion: 'success',
+        run_attempt: 1,
+        repository: { id: repositoryId },
+        head_repository: { id: repositoryId },
+        head_branch: branch,
+        head_sha: before,
+        actor: { id: 14359427 },
+        triggering_actor: { id: 14359427 },
+        ...patch.run
+      }));
+      if (path === 'actions/workflows/' + workflow)
+        return ok({ id: workflowId, path: '.github/workflows/' + workflow });
+      if (
+        path ===
+        'actions/workflows/' +
+          workflow +
+          '/runs?branch=' +
+          encodeURIComponent(branch) +
+          '&head_sha=' +
+          before +
+          '&event=workflow_dispatch&per_page=50'
+      ) {
+        return ok({ total_count: rows.length, workflow_runs: rows });
+      }
+      for (const [i, row] of rows.entries()) {
+        if (
+          path !==
+          'actions/runs/' + row.id + '/attempts/' + row.run_attempt + '/jobs?per_page=100'
+        )
+          continue;
+        const patch = cases[i];
+        const steps = defaults.map((name) => ({
+          name,
+          status: 'completed',
+          conclusion: 'success',
+          ...patch.steps?.[name]
+        }));
+        const job = {
+          id: row.id + 100,
+          run_id: row.id,
+          run_attempt: row.run_attempt,
+          head_branch: branch,
+          head_sha: before,
+          name: 'postgres',
+          status: 'completed',
+          conclusion: 'success',
+          steps,
+          ...patch.job
+        };
+        return ok({ total_count: 1, jobs: [job] });
+      }
     }
     switch (path) {
       case 'actions/artifacts/72':
@@ -1039,6 +1149,142 @@ test('the protected writer authenticates the exact reused CI again before any re
     }
   ]) {
     const invalid = fixture({ ...opts, ...changed });
+    await assert.rejects(invalid.run());
+    assert.deepEqual(invalid.posts, []);
+  }
+});
+
+test('the early full PostgreSQL and memory owner runs are independently reusable at the exact candidate', async () => {
+  const opts = deploymentFixture();
+  const context = { FUNDLIX_PUBLICATION_QUALIFY_ONLY: 'true' };
+  const core = { candidate: before, verify: 75, quickstart: 74, compose: 76 };
+  const postgres = { run: 80, attempt: 1, job: 180 };
+  const memory = { run: 81, attempt: 1, job: 181 };
+  for (const [earlyDatabase, expected, noCandidateCI] of [
+    [{ postgres: [{}], memory: [{}] }, { candidate: before, postgres, memory }, undefined],
+    [{ postgres: [{}] }, { candidate: before, postgres, memory: null }, undefined],
+    [{ memory: [{}] }, { candidate: before, postgres: null, memory }, undefined],
+    [{ postgres: [{}] }, { candidate: before, postgres, memory: null }, 'verify.yml'],
+    [
+      {
+        postgres: [
+          {
+            steps: { 'Check new Owner turns under Admission contention': { conclusion: 'skipped' } }
+          }
+        ],
+        memory: [{}]
+      },
+      { candidate: before, postgres: null, memory },
+      undefined
+    ],
+    [
+      { postgres: [{ run: { head_sha: head } }], memory: [{}] },
+      { candidate: before, postgres: null, memory },
+      undefined
+    ],
+    [
+      { postgres: [{ run: { actor: { id: 1 } } }], memory: [{}] },
+      { candidate: before, postgres: null, memory },
+      undefined
+    ],
+    [
+      { postgres: [{ run: { event: 'push' } }], memory: [{}] },
+      { candidate: before, postgres: null, memory },
+      undefined
+    ]
+  ]) {
+    const f = fixture({ ...opts, context, earlyDatabase, noCandidateCI });
+    await f.run();
+    assert.deepEqual(JSON.parse(f.logs.at(-1)), {
+      mode: noCandidateCI ? 'full-ci' : 'reuse-candidate-ci',
+      candidateCI: noCandidateCI ? null : core,
+      databaseCI: expected
+    });
+    assert.deepEqual(f.posts, []);
+    assert.ok(f.requests.every((url) => !url.endsWith('/zip')));
+  }
+});
+
+test('a latest real early qualification pending or failed must not rerun or borrow an earlier success', async () => {
+  const opts = deploymentFixture();
+  const context = { FUNDLIX_PUBLICATION_QUALIFY_ONLY: 'true' };
+  for (const [run, code] of [
+    [{ id: 84, status: 'in_progress', conclusion: null }, 'CANDIDATE_QUALIFICATION_PENDING'],
+    [{ id: 84, status: 'completed', conclusion: 'failure' }, 'CANDIDATE_QUALIFICATION_FAILED'],
+    [{ id: 84, status: 'completed', conclusion: 'cancelled' }, 'CANDIDATE_QUALIFICATION_FAILED']
+  ]) {
+    const f = fixture({
+      ...opts,
+      context,
+      earlyDatabase: { postgres: [{}, { run }], memory: [{}] }
+    });
+    await f.run();
+    assert.deepEqual(JSON.parse(f.logs.at(-1)), {
+      mode: 'candidate-ci-blocked',
+      candidateCI: null,
+      blocker: { lane: 'postgres', run: 84, code }
+    });
+    assert.deepEqual(f.posts, []);
+    assert.ok(f.requests.every((url) => !url.includes('/actions/runs/80/attempts/')));
+  }
+  const redStep = fixture({
+    ...opts,
+    context,
+    earlyDatabase: {
+      postgres: [
+        {
+          steps: {
+            'Check nonblocking HTTP cancellation and history while locked': {
+              conclusion: 'failure'
+            }
+          }
+        }
+      ]
+    }
+  });
+  await redStep.run();
+  assert.equal(JSON.parse(redStep.logs.at(-1)).blocker.code, 'CANDIDATE_QUALIFICATION_FAILED');
+  assert.deepEqual(redStep.posts, []);
+});
+
+test('the protected writer revalidates the exact independent database run, job, attempt and full steps before a write', async () => {
+  const opts = deploymentFixture();
+  const db = { candidate: before, postgres: { run: 80, attempt: 1, job: 180 }, memory: null };
+  const context = { FUNDLIX_PUBLICATION_DATABASE_REUSE: JSON.stringify(db) };
+  const f = fixture({ ...opts, context, earlyDatabase: { postgres: [{}] } });
+  await f.run();
+  assert.ok(f.posts.includes('publish-draft'));
+  assert.ok(f.requests.some((url) => url.includes('/actions/runs/80/attempts/1/jobs')));
+  for (const changed of [
+    { earlyDatabase: { postgres: [{ run: { run_attempt: 2 } }] } },
+    { earlyDatabase: { postgres: [{ job: { head_sha: head } }] } },
+    {
+      earlyDatabase: {
+        postgres: [{}, { run: { id: 84, status: 'in_progress', conclusion: null } }]
+      }
+    },
+    {
+      earlyDatabase: {
+        postgres: [
+          {
+            steps: {
+              'Check the OpenAI-first route under Admission contention': { conclusion: 'skipped' }
+            }
+          }
+        ]
+      }
+    },
+    { context: { FUNDLIX_PUBLICATION_DATABASE_REUSE: JSON.stringify({ ...db, candidate: head }) } },
+    {
+      context: {
+        FUNDLIX_PUBLICATION_DATABASE_REUSE: JSON.stringify({
+          ...db,
+          postgres: { ...db.postgres, job: 181 }
+        })
+      }
+    }
+  ]) {
+    const invalid = fixture({ ...opts, context, earlyDatabase: { postgres: [{}] }, ...changed });
     await assert.rejects(invalid.run());
     assert.deepEqual(invalid.posts, []);
   }
