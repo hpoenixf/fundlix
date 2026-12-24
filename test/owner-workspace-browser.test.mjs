@@ -446,7 +446,7 @@ test(
       // or force a user to discard the schedule they just drafted in chat.
       await page.click('#schedule-management-pane > button');
       const question = '合成新任务：用原文核查公告';
-      const draft = '设置定时任务：每天13:30 ' + question;
+      const draft = '每天13:30告诉我' + question;
       let settingsReads = 0;
       const writes = [];
       const intercept = (request) => {
@@ -1212,7 +1212,8 @@ test(
       assert.equal(await page.$eval('#question', (node) => node.value), '');
       failNext = true;
       await page.focus('#question');
-      await page.type('#question', '合成重试');
+      const priorQuestion = '今天9点告诉我的消息是什么？';
+      await page.type('#question', priorQuestion);
       await page.keyboard.press('Enter');
       await page.waitForFunction(
         () =>
@@ -1229,6 +1230,7 @@ test(
           !document.querySelector('#question').readOnly &&
           document.querySelectorAll('#transcript .turn').length === 2
       );
+      assert.equal(writes[1].question, priorQuestion);
       assert.deepEqual(writes[1], writes[2]);
       assert.deepEqual(unexpected, []);
       assert.deepEqual(faults, []);
