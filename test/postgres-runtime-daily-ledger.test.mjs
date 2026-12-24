@@ -275,7 +275,7 @@ test(
   }
 );
 
-test('retired daily commands fail before opening any legacy source or connection', async (t) => {
+test('daily initialization has only its current mode and refuses historic archives without opening them', async (t) => {
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/retired-daily-command-'));
   t.after(() => rm(projectDir, { recursive: true, force: true }));
@@ -286,7 +286,7 @@ test('retired daily commands fail before opening any legacy source or connection
   const bytes = Buffer.from('synthetic untouched archive');
   await writeFile(file, bytes);
   await writeFile(wal, bytes);
-  for (const mode of ['import', 'verify']) {
+  for (const mode of ['import', 'verify', 'unknown']) {
     await assert.rejects(
       exec(
         process.execPath,
@@ -296,11 +296,29 @@ test('retired daily commands fail before opening any legacy source or connection
       (error) => {
         assert.equal(error.code, 1);
         assert.equal(error.stdout, '');
-        assert.equal(error.stderr.trim(), 'GUI_DAILY_LEGACY_IMPORT_RETIRED');
+        assert.equal(error.stderr.trim(), 'GUI_DAILY_INITIALIZE_USAGE');
         return true;
       }
     );
   }
+  await assert.rejects(
+    exec(
+      process.execPath,
+      [
+        '--no-experimental-sqlite',
+        'src/gui-host/migrate-daily.mts',
+        'initialize-empty',
+        projectDir
+      ],
+      { env: { PATH: process.env.PATH }, timeout: 10000 }
+    ),
+    (error) => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, '');
+      assert.equal(error.stderr.trim(), 'GUI_DAILY_MIGRATION_REQUIRED');
+      return true;
+    }
+  );
   assert.deepEqual(await readFile(file), bytes);
   assert.deepEqual(await readFile(wal), bytes);
 });

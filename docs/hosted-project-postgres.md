@@ -32,7 +32,7 @@ Restore the paired snapshot to a fresh database and verify both recorded checksu
 
 ## Daily Watch and digest cutover
 
-A freeform Owner Workspace marked `postgres@1` uses PostgreSQL for its watch definitions, occurrences, digest settings and frozen digest days, even with autorun off. This is distinct from both the Session schedule tables and a host-supplied `/api/schedule-management` adapter. A worker lease prevents duplicate consumers; it does not replace a ledger. The public Workspace and Worker launcher require PostgreSQL. Historical local adapters still exist internally; this is not a migration of any old data. The filesystem outboxes remain authoritative for mail attempts.
+A freeform Owner Workspace marked `postgres@1` uses PostgreSQL for its watch definitions, occurrences, digest settings and frozen digest days, even with autorun off. This is distinct from both the Session schedule tables and a host-supplied `/api/schedule-management` adapter. A worker lease prevents duplicate consumers; it does not replace a ledger. The public Workspace and Worker launcher require PostgreSQL. Independent local CLI storage is a separate, current local path; it is never a fallback for this service. The filesystem outboxes remain authoritative for mail attempts.
 
 1. Identify the running entry point, original project ID, database and project directory. If an external scheduler owns these tasks, reconcile that owner separately. Stop **all** old Web writers, combined processes and Workers. Snapshot PostgreSQL and the entire persistent project at the same instant, including `gui-daily-watch/`, all three mail outboxes (`scheduled-email/`, `daily-digest-email/`, and `scheduled-brief-copy-email/`), conversations and artifacts. Rehearse against a disposable paired restore with external dispatch disabled. Never attach a new project ID to an old ledger.
 2. On schema v1, install the additive capability once as migration owner. Do not rerun the base schema. An offline project without this feature does not need the add-on.
@@ -42,10 +42,11 @@ A freeform Owner Workspace marked `postgres@1` uses PostgreSQL for its watch def
      -f scripts/deploy/postgres-daily-watch.sql
    ```
 
-3. **Legacy SQLite is not supported by this release.** The old `import` and `verify`
-   modes return `GUI_DAILY_LEGACY_IMPORT_RETIRED` without opening the old database.
-   Do not move, delete, recover, or convert archived data to get startup to pass.
-   Keep its original checkpoint and pinned launcher separate from the new Project.
+3. **Historical SQLite Daily databases are not supported in the current service.**
+   Only the explicit PostgreSQL `initialize-empty` operation below is supported.
+   Archived data is not opened, migrated, deleted or converted. A legacy archive
+   prevents an empty replacement; keep its original checkpoint and pinned
+   historical launcher separate from the new Project.
 4. A new PostgreSQL Workspace provisions its own ledger. A pre-created PostgreSQL
    Project independently verified never to have had watches can explicitly be
    initialized with its existing runtime login:
