@@ -23,3 +23,18 @@ export function explicitInvestmentMemory(q: string) {
     )
   );
 }
+
+// Exact autobiographical questions ask about a previously shared memory, not
+// account holdings. Keep the match anchored: compound requests and actual
+// financial records stay in the private portfolio lane.
+export function selfReportPurchaseQuestion(question: string) {
+  const text = question
+    .normalize('NFKC')
+    .trim()
+    .replace(/[?？。]+$/, '');
+  return (
+    /^(?:(?:请告诉我[，, ]*)?我(?:以前|曾经|之前)?|我(?:以前|曾经|之前)告诉过你我|你(?:还)?记得我)(?:买了|买过|购买了|投资了)(?:什么(?:基金)?|哪些(?:基金)?|哪只(?:基金)?|哪种(?:基金)?)$/u.test(
+      text
+    ) || /^what did i (?:buy|purchase)(?: before)?$/i.test(text)
+  );
+}

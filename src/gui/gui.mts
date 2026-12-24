@@ -1,5 +1,9 @@
 import { planningPanel } from './planning-panel.mts';
-import { explicitInvestmentMemory, privateHoldingIntent } from './portfolio-intent.mts';
+import {
+  explicitInvestmentMemory,
+  privateHoldingIntent,
+  selfReportPurchaseQuestion
+} from './portfolio-intent.mts';
 import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
 import type { readConversationProgress } from '../conversation/progress.mts';
@@ -3813,7 +3817,7 @@ byId('composer').addEventListener('submit', async (e) => {
     privateHoldingIntent(q.value) &&
     !(
       state.workspace?.capabilities?.includes('owner-memory-capture') &&
-      explicitInvestmentMemory(q.value)
+      (explicitInvestmentMemory(q.value) || selfReportPurchaseQuestion(q.value))
     )
   ) {
     state.submitting = true;
