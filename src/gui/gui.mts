@@ -181,6 +181,7 @@ type ScheduleEditor = {
   onceOn?: string;
   homeRef?: RecommendationRef;
   hasOriginalQuestion?: boolean;
+  manualCompile?: { requestId: string; question: string; pending: boolean };
   kind: 'daily-watch' | 'daily-digest';
   id?: string | null;
 };
@@ -245,6 +246,7 @@ type Controls = Record<
     | 'history-search'
     | 'daily-question'
     | 'daily-use-original'
+    | 'daily-optimize'
     | 'daily-time'
     | 'daily-enabled'
     | 'daily-digest-watch'
@@ -4049,6 +4051,10 @@ async function openScheduleEditor({
   byId('daily-question').value = proposal?.question ?? homeAction?.prompt ?? '';
   byId('daily-compiled-prompt').value = proposal?.compiledPrompt ?? '';
   byId('daily-use-original').checked = false;
+  byId('daily-optimize').hidden =
+    !activeWorkspace().capabilities.includes('owner-schedule-compile') || isDigest;
+  byId('daily-optimize').textContent = '优化执行提示词';
+  byId('daily-optimize').disabled = false;
   byId('daily-compile-status').textContent =
     proposal?.compilation === 'compiled'
       ? '已根据本次原始需求优化，可修改后保存。'
@@ -4202,8 +4208,105 @@ byId('daily-question').addEventListener('input', () => {
   if (!scheduleEditor || scheduleEditor.kind !== 'daily-watch') return;
   byId('daily-compiled-prompt').value = '';
   byId('daily-use-original').checked = false;
+  scheduleEditor.manualCompile = undefined;
+  byId('daily-optimize').textContent = '优化执行提示词';
+  byId('daily-optimize').disabled = false;
   byId('daily-compile-status').textContent = '原需求已修改，原来的提示词不能自动沿用。';
   syncDailyCompileFields();
+});
+type ManualCompileView = {
+  requestId: string;
+  status: 'compiled' | 'pending' | 'unconfirmed';
+  compiledPrompt?: string;
+};
+byId('daily-optimize').addEventListener('click', async () => {
+  const editor = scheduleEditor,
+    button = byId('daily-optimize'),
+    scope = state.workspace?.usageScope;
+  if (
+    !editor ||
+    editor.kind !== 'daily-watch' ||
+    button.disabled ||
+    !scope ||
+    !activeWorkspace().capabilities.includes('owner-schedule-compile')
+  )
+    return;
+  const question = byId('daily-question').value.trim();
+  if (!question) {
+    byId('daily-compile-status').textContent = '请先填写原始需求。';
+    return;
+  }
+  const current = () =>
+    scheduleEditor === editor &&
+    state.workspace?.usageScope === scope &&
+    byId('daily-question').value.trim() === question;
+  const previous = editor.manualCompile;
+  button.disabled = true;
+  try {
+    // Same owner, original text and compiler contract have one original request
+    // even after closing/reopening the form. No automatic re-dispatch on loss.
+    const bytes = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(
+        JSON.stringify(['owner-schedule-compiled@1', activeWorkspace().projectId, question])
+      )
+    );
+    if (!current()) return;
+    const requestId =
+      'p' +
+      Array.from(new Uint8Array(bytes), (x) => x.toString(16).padStart(2, '0'))
+        .join('')
+        .slice(0, 32);
+    editor.manualCompile = { requestId, question, pending: true };
+    byId('daily-compile-status').textContent = '正在优化执行提示词，不会创建任务。';
+    const read = () =>
+      api<ManualCompileView>('/api/daily-watch/compile/' + requestId, undefined, 8000, scope);
+    let view =
+      previous?.requestId === requestId
+        ? await read()
+        : await api<ManualCompileView>(
+            '/api/daily-watch/compile',
+            { requestId, question },
+            15000,
+            scope
+          );
+    for (let i = 0; i < 60 && current() && view.status === 'pending'; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (current()) view = await read();
+    }
+    if (!current()) return;
+    if (view.requestId !== requestId) throw Error('GUI_SCHEDULE_COMPILE_UNCONFIRMED');
+    editor.manualCompile.pending = view.status === 'pending';
+    if (
+      view.status === 'compiled' &&
+      typeof view.compiledPrompt === 'string' &&
+      view.compiledPrompt.trim()
+    ) {
+      byId('daily-compiled-prompt').value = view.compiledPrompt;
+      byId('daily-use-original').checked = false;
+      byId('daily-compile-status').textContent = '已优化执行提示词，核对后可保存。';
+      syncDailyCompileFields();
+    } else
+      byId('daily-compile-status').textContent =
+        view.status === 'pending'
+          ? '尚未确认完成。可核对原请求状态，或明确使用原需求。'
+          : '优化未确认；可编辑执行提示词，或明确使用原需求。';
+  } catch (error) {
+    if (current()) {
+      if (error instanceof Error && error.message === 'GUI_WORKER_BUSY') {
+        editor.manualCompile = undefined;
+        byId('daily-compile-status').textContent =
+          '工作台正在处理任务，未受理这次优化。完成后可重新发起。';
+      } else
+        byId('daily-compile-status').textContent =
+          '尚未确认优化结果。仅核对原请求，不自动重发；也可明确使用原需求。';
+    }
+  } finally {
+    if (current()) {
+      button.disabled = false;
+      button.textContent = editor.manualCompile ? '核对优化状态' : '优化执行提示词';
+    }
+  }
 });
 saveSchedule(dailyForm, 'daily-save', 'daily-watch', async (editor) => {
   if (!editor.id) dailyRequestId ??= 'w' + crypto.randomUUID().replaceAll('-', '').slice(0, 24);

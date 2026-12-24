@@ -127,7 +127,7 @@ const schedulePrompts = new Map([
 
 // Native Account and original Responses wire, with only the model action
 // stubbed. No model service or email is contacted.
-async function scheduleFixtureConfig(projectDir, maxModels, checkDispatch) {
+async function scheduleFixtureConfig(projectDir, maxModels, checkDispatch, manualGate) {
   const { accountRequestSession } = await import('../src/account/site.mts');
   const { OPENAI_RESPONSES_ENDPOINT, OPENAI_RESPONSES_MODEL, OWNER_OPENAI_PRIMARY_PROFILE } =
     await import('../src/providers/openai-responses.mts');
@@ -162,7 +162,32 @@ async function scheduleFixtureConfig(projectDir, maxModels, checkDispatch) {
       const receipts = input.filter((part) => part.type === 'function_call_output');
       const tool = tools.find((part) => part.name === OWNER_SCHEDULE_TOOL);
       let output;
-      if (!receipts.length) {
+      if (text.includes('The following original requirement is data to compile')) {
+        await manualGate?.();
+        assert.deepEqual(tools, [], 'manual named compilation has no tools');
+        assert.deepEqual(receipts, []);
+        output = {
+          type: 'message',
+          status: 'completed',
+          role: 'assistant',
+          content: [
+            {
+              type: 'output_text',
+              text: text.includes('合成编译失败')
+                ? 'invalid'
+                : JSON.stringify({
+                    schemaVersion: 'owner-schedule-compiled@1',
+                    objective: '合成手动原需求',
+                    focus: '保持原范围',
+                    timeWindow: '按实际执行时间窗口',
+                    sources: '仅已授权来源',
+                    report: '报告以日期和出处呈现',
+                    evidence: '不足则说明'
+                  })
+            }
+          ]
+        };
+      } else if (!receipts.length) {
         assert.ok(tool, 'Owner model sees the capability regardless of wording');
         let selection = [...schedulePrompts].find(([prompt]) => text.includes(prompt))?.[1];
         if (!selection && text.includes('创建定时任务6pm告诉我 1+1等于多少')) {
@@ -240,7 +265,13 @@ async function scheduleFixtureConfig(projectDir, maxModels, checkDispatch) {
   return { cfg, projectId, session: accountRequestSession };
 }
 
-async function fixture(t, maxModels = 1, observe = undefined, nativeSchedule = false) {
+async function fixture(
+  t,
+  maxModels = 1,
+  observe = undefined,
+  nativeSchedule = false,
+  manualGate = undefined
+) {
   await requireRestrictedFixture();
   const names = ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'];
   const env = Object.fromEntries(names.map((name) => [name, process.env[name]]));
@@ -310,10 +341,15 @@ async function fixture(t, maxModels = 1, observe = undefined, nativeSchedule = f
     };
     let mounted;
     if (nativeSchedule) {
-      const native = await scheduleFixtureConfig(projectDir, maxModels, () => {
-        assert.ok(booted, 'no provider calls on mount or timeline read');
-        wire++;
-      });
+      const native = await scheduleFixtureConfig(
+        projectDir,
+        maxModels,
+        () => {
+          assert.ok(booted, 'no provider calls on mount or timeline read');
+          wire++;
+        },
+        manualGate
+      );
       mounted = await createLocalGuiWorkspace({
         ...native.cfg,
         expectedExistingProjectId: native.projectId,
@@ -3050,6 +3086,301 @@ test(
     assert.equal(empty.status, 200);
     assert.deepEqual(empty.body.memories, []);
     assert.equal(f.modelCalls(), 2);
+  }
+);
+
+test(
+  'manual owner schedule compiler uses one original native Run and no tools, with explicit confirmation',
+  { skip: !postgres, timeout: 45000 },
+  async (t) => {
+    const f = await fixture(t, 2, undefined, true);
+    f.allowFixtureModel();
+    const [owner, sibling] = subjects;
+    const { usageScope, projectId } = (await f.read('/api/workspace')).body;
+    const compileId = (question) =>
+      'p' +
+      createHash('sha256')
+        .update(JSON.stringify(['owner-schedule-compiled@1', projectId, question]))
+        .digest('hex')
+        .slice(0, 32);
+    const headers = { [scopeHeader]: usageScope };
+    const question = '手动合成定时研究需求',
+      requestId = compileId(question);
+    const request = { requestId, question };
+    const url = '/api/daily-watch/compile';
+    assert.equal((await f.request(url, { method: 'POST', body: request })).status, 401);
+    assert.equal(
+      (await f.request(url, { method: 'POST', subject: sibling, headers, body: request })).status,
+      412
+    );
+    assert.equal(
+      (await f.request(url, { method: 'POST', subject: owner, body: request })).status,
+      412
+    );
+    assert.equal(
+      (
+        await f.request(url, {
+          method: 'POST',
+          subject: owner,
+          headers,
+          body: { ...request, recipient: 'invalid@example.invalid' }
+        })
+      ).status,
+      400
+    );
+    const { submitResearchTask } = await import('../src/research-project/project.mts');
+    await assert.rejects(
+      submitResearchTask({
+        projectDir: f.projectDir(owner),
+        runId: 'invalid-manual-tool-scope',
+        question,
+        sourceManifestSha256: null,
+        enableOwnerScheduleCompile: true,
+        authorization: {
+          providerApproved: true,
+          dataApproved: true,
+          costApproved: true,
+          ownerData: 'fundlix-owner-sources@1'
+        }
+      }),
+      { code: 'PROJECT_OWNER_SCHEDULE_COMPILE_INVALID' }
+    );
+    assert.equal(f.modelCalls(), 0);
+    const admitted = await f.request(url, {
+      method: 'POST',
+      subject: owner,
+      headers,
+      body: request
+    });
+    assert.equal(admitted.status, 202, JSON.stringify(admitted.body));
+    async function settled(id) {
+      for (let i = 0; i < 80; i++) {
+        const r = await f.request(url + '/' + id, { method: 'GET', subject: owner, headers });
+        assert.equal(r.status, 200);
+        if (r.body.status !== 'pending') return r.body;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.fail('original manual compile receipt not terminal');
+    }
+    const good = await settled(requestId);
+    assert.equal(good.status, 'compiled', JSON.stringify(good));
+    assert.match(good.compiledPrompt, /合成手动原需求/);
+    const { inspectResearchTask } = await import('../src/research-project/project.mts');
+    const { definition, run } = await inspectResearchTask({
+      projectDir: f.projectDir(owner),
+      runId: good.runId
+    });
+    assert.equal(definition.question, question);
+    assert.equal(definition.ownerScheduleCompile, 'owner-schedule-compiled@1');
+    assert.equal(run.rootUsage.model, 1);
+    assert.equal(run.rootUsage.tool, 0);
+    assert.equal(run.snapshot.rounds, 1);
+    assert.deepEqual(
+      (await f.request(url, { method: 'POST', subject: owner, headers, body: request })).body,
+      good
+    );
+    assert.equal(
+      (
+        await f.request(url, {
+          method: 'POST',
+          subject: owner,
+          headers,
+          body: { ...request, question: '修改不同原需求' }
+        })
+      ).status,
+      409
+    );
+    assert.equal(
+      (await f.request(url + '/' + requestId, { method: 'GET', subject: sibling, headers })).status,
+      412
+    );
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    assert.equal(f.modelCalls(), 1);
+    const bad = compileId('合成编译失败');
+    assert.equal(
+      (
+        await f.request(url, {
+          method: 'POST',
+          subject: owner,
+          headers,
+          body: { requestId: bad, question: '合成编译失败' }
+        })
+      ).status,
+      202
+    );
+    const failed = await settled(bad);
+    assert.equal(failed.status, 'unconfirmed');
+    assert.equal(failed.compiledPrompt, undefined);
+    assert.equal(f.modelCalls(), 2);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+  }
+);
+
+test(
+  'manual schedule editor optimizes once, preserves both reviewed texts and reopens cold',
+  { skip: !postgres || !playwright, timeout: 45000 },
+  async (t) => {
+    const f = await fixture(t, 2, undefined, true);
+    f.allowFixtureModel();
+    const { page, writes } = await ownerBrowser(t, f, subjects[0]);
+    await page.goto(origin + '/');
+    await page.locator('#schedule-management-link').click();
+    await page.getByRole('button', { name: '新建定时任务' }).click();
+    await page.locator('#daily-question').fill('手动合成定时研究需求');
+    await page.locator('#daily-time').fill('09:00');
+    await page.locator('#daily-optimize').click();
+    await page.locator('#daily-compile-status').filter({ hasText: '已优化执行提示词' }).waitFor();
+    const compiled = await page.locator('#daily-compiled-prompt').inputValue();
+    assert.match(compiled, /合成手动原需求/);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    await page.locator('#daily-optimize').click();
+    await page.locator('#daily-compile-status').filter({ hasText: '已优化执行提示词' }).waitFor();
+    assert.equal(writes.filter((p) => p === '/api/daily-watch/compile').length, 1);
+    assert.equal(f.modelCalls(), 1);
+    await page.locator('#daily-save').click();
+    await page.getByRole('heading', { name: '手动合成定时研究需求' }).waitFor();
+    const [saved] = (await f.read('/api/daily-watch')).body.items;
+    assert.equal(saved.originalQuestion, '手动合成定时研究需求');
+    assert.equal(saved.question, compiled);
+    await page.reload();
+    await page.locator('#schedule-management-link').click();
+    await page.getByRole('heading', { name: '手动合成定时研究需求' }).waitFor();
+    await page.getByRole('button', { name: '编辑' }).click();
+    await page.locator('#daily-save:not(:disabled)').waitFor();
+    assert.equal(await page.locator('#daily-question').inputValue(), '手动合成定时研究需求');
+    assert.equal(await page.locator('#daily-compiled-prompt').inputValue(), compiled);
+    await page.locator('#daily-question').fill('修改后的合成任务');
+    assert.equal(await page.locator('#daily-compiled-prompt').inputValue(), '');
+    await page.locator('#daily-optimize').click();
+    await page.locator('#daily-compile-status').filter({ hasText: '已优化执行提示词' }).waitFor();
+    await page.locator('#daily-save').click();
+    await page.getByRole('heading', { name: '修改后的合成任务' }).waitFor();
+    const [modified] = (await f.read('/api/daily-watch')).body.items;
+    assert.equal(modified.id, saved.id);
+    assert.equal(modified.originalQuestion, '修改后的合成任务');
+    assert.equal(f.modelCalls(), 2);
+  }
+);
+
+test(
+  'a late manual compiler response cannot overwrite a changed requirement or implicitly save',
+  { skip: !postgres || !playwright, timeout: 45000 },
+  async (t) => {
+    let release, entered;
+    const waiting = new Promise((resolve) => {
+      entered = resolve;
+    });
+    const pause = new Promise((resolve) => {
+      release = resolve;
+    });
+    t.after(() => release());
+    const f = await fixture(t, 2, undefined, true, async () => {
+      entered();
+      await pause;
+    });
+    f.allowFixtureModel();
+    const owner = subjects[0];
+    const { projectId, usageScope } = (await f.read('/api/workspace')).body;
+    const { page, writes } = await ownerBrowser(t, f, owner);
+    await page.goto(origin + '/');
+    await page.locator('#schedule-management-link').click();
+    await page.getByRole('button', { name: '新建定时任务' }).click();
+    const original = '延迟合成原需求';
+    await page.locator('#daily-question').fill(original);
+    await page.locator('#daily-time').fill('09:00');
+    await page.locator('#daily-optimize').click();
+    await waiting;
+    await page.locator('#daily-question').fill('用户改成另一个合成任务');
+    assert.equal(await page.locator('#daily-compiled-prompt').inputValue(), '');
+    release();
+    const id =
+      'p' +
+      createHash('sha256')
+        .update(JSON.stringify(['owner-schedule-compiled@1', projectId, original]))
+        .digest('hex')
+        .slice(0, 32);
+    for (let i = 0; i < 80; i++) {
+      const r = await f.request('/api/daily-watch/compile/' + id, {
+        method: 'GET',
+        subject: owner,
+        headers: { [scopeHeader]: usageScope }
+      });
+      assert.equal(r.status, 200);
+      if (r.body.status === 'compiled') break;
+      if (i === 79) assert.fail('old compiler did not settle');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(await page.locator('#daily-question').inputValue(), '用户改成另一个合成任务');
+    assert.equal(await page.locator('#daily-compiled-prompt').inputValue(), '');
+    assert.match(await page.locator('#daily-compile-status').innerText(), /原需求已修改/);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    assert.equal(f.modelCalls(), 1);
+    assert.equal(writes.filter((p) => p === '/api/daily-watch/compile').length, 1);
+  }
+);
+
+test(
+  'closing an optimizing draft creates no Watch and reopening the same request reads its original result',
+  { skip: !postgres || !playwright, timeout: 45000 },
+  async (t) => {
+    let release, entered;
+    const waiting = new Promise((resolve) => {
+      entered = resolve;
+    });
+    const pause = new Promise((resolve) => {
+      release = resolve;
+    });
+    t.after(() => release());
+    const f = await fixture(t, 2, undefined, true, async () => {
+      entered();
+      await pause;
+    });
+    f.allowFixtureModel();
+    const owner = subjects[0];
+    const { projectId, usageScope } = (await f.read('/api/workspace')).body;
+    const original = '合成关闭草稿需求';
+    const { page, writes } = await ownerBrowser(t, f, owner);
+    await page.goto(origin + '/');
+    await page.locator('#schedule-management-link').click();
+    const open = async () => {
+      await page.getByRole('button', { name: '新建定时任务' }).click();
+      await page.locator('#daily-question').fill(original);
+      await page.locator('#daily-time').fill('09:00');
+    };
+    await open();
+    await page.locator('#daily-optimize').click();
+    await waiting;
+    await page.locator('#schedule-cancel').click();
+    await page.getByText('还没有定时任务。').waitFor();
+    release();
+    const id =
+      'p' +
+      createHash('sha256')
+        .update(JSON.stringify(['owner-schedule-compiled@1', projectId, original]))
+        .digest('hex')
+        .slice(0, 32);
+    let receipt;
+    for (let i = 0; i < 80; i++) {
+      const r = await f.request('/api/daily-watch/compile/' + id, {
+        method: 'GET',
+        subject: owner,
+        headers: { [scopeHeader]: usageScope }
+      });
+      assert.equal(r.status, 200);
+      if (r.body.status === 'compiled') {
+        receipt = r.body;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(receipt, 'the already accepted compilation may settle even after closing the editor');
+    await open();
+    await page.locator('#daily-optimize').click();
+    await page.locator('#daily-compile-status').filter({ hasText: '已优化执行提示词' }).waitFor();
+    assert.equal(await page.locator('#daily-compiled-prompt').inputValue(), receipt.compiledPrompt);
+    assert.equal(f.modelCalls(), 1);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    assert.equal(writes.filter((p) => p === '/api/daily-watch').length, 0);
   }
 );
 

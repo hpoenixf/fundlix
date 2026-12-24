@@ -76,7 +76,7 @@ import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:
 import type { Dirent } from 'node:fs';
 import { createServer } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -104,6 +104,8 @@ import {
   dailyWatchConfigVersion,
   inspectResearchProject,
   inspectResearchTask,
+  submitResearchTask,
+  workResearchTask,
   maintainOwnerGuiAdmission,
   readProjectJson,
   supportsOwnerFreeform,
@@ -135,6 +137,7 @@ import {
 import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
 import { readOwnerScheduleProposal } from '../schedule/owner-proposal.mts';
+import { compileSchedulePrompt, SCHEDULE_COMPILATION } from '../schedule/compile-prompt.mts';
 import type { ScheduledWatchRunBinding } from './daily-scheduled-grant-binding.mts';
 import {
   dailyBriefDiagnostics,
@@ -2066,6 +2069,142 @@ async function openWorkspace(
       // Only the authenticated mount's own Project can satisfy it.
       if (requestedTimelineScope !== undefined && requestedTimelineScope !== timelineScope)
         return send(412, { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, undefined, timelineHeaders);
+      // A direct, one-round owner-requested prompt compiler is not a normal chat
+      // turn. Its own immutable Project Run is the only readback/usage authority.
+      const compileRequest = /^\/api\/daily-watch\/compile(?:\/(p[0-9a-f]{32}))?$/u.exec(target);
+      if (compileRequest) {
+        if (
+          !accountDaily ||
+          !primaryOwner ||
+          !live ||
+          processRole !== 'web' ||
+          !timelineScope ||
+          !(await accountOwnerSession?.(req)?.())
+        )
+          reject(404, 'NOT_FOUND');
+        if (requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+        const readCompile = async (requestId: string, question?: string) => {
+          let found;
+          try {
+            found = await inspectResearchTask({
+              projectDir,
+              runId: 'schedule-prompt-' + requestId
+            });
+          } catch (error) {
+            if (errorCode(error) === 'ENOENT') return null;
+            throw error;
+          }
+          const { definition, run } = found;
+          if (
+            definition.projectId !== demo.projectId ||
+            definition.ownerScheduleCompile !== SCHEDULE_COMPILATION ||
+            (question !== undefined && definition.question !== question)
+          )
+            reject(409, 'GUI_SCHEDULE_COMPILE_CONFLICT');
+          const settled =
+            !working.has('schedule-compile/' + requestId) &&
+            run?.snapshot.phase === 'terminal' &&
+            run.status === run.snapshot.status &&
+            ['completed', 'failed', 'cancelled'].includes(run.status);
+          const prompt =
+            settled &&
+            run?.status === 'completed' &&
+            run.snapshot.rounds === 1 &&
+            run.rootUsage.model === 1 &&
+            run.rootUsage.tool === 0
+              ? compileSchedulePrompt(run.snapshot.answer)
+              : null;
+          return {
+            requestId,
+            runId: definition.runId,
+            status: prompt
+              ? ('compiled' as const)
+              : settled
+                ? ('unconfirmed' as const)
+                : ('pending' as const),
+            ...(prompt ? { compiledPrompt: prompt } : {})
+          };
+        };
+        if (req.method === 'GET' && compileRequest[1]) {
+          const found = await readCompile(compileRequest[1]);
+          if (!found) reject(404, 'NOT_FOUND');
+          return send(200, found, undefined, timelineHeaders);
+        }
+        if (req.method !== 'POST' || compileRequest[1]) reject(405, 'METHOD_NOT_ALLOWED');
+        const input = await inputFor(req);
+        if (
+          !exact(input, ['question', 'requestId']) ||
+          typeof input.requestId !== 'string' ||
+          !/^p[0-9a-f]{32}$/u.test(input.requestId) ||
+          typeof input.question !== 'string' ||
+          !input.question ||
+          input.question !== input.question.trim() ||
+          input.question.length > 3000 ||
+          Buffer.byteLength(input.question) > 12000 ||
+          input.question.includes('\0') ||
+          Buffer.from(input.question).toString() !== input.question
+        )
+          reject(400, 'GUI_SCHEDULE_COMPILE_INVALID');
+        if (privateHoldingIntent(input.question)) reject(400, 'LOCAL_PORTFOLIO_QUERY_REQUIRED');
+        const { requestId, question } = input;
+        const expectedId =
+          'p' +
+          createHash('sha256')
+            .update(JSON.stringify([SCHEDULE_COMPILATION, demo.projectId, question]))
+            .digest('hex')
+            .slice(0, 32);
+        if (requestId !== expectedId) reject(409, 'GUI_SCHEDULE_COMPILE_CONFLICT');
+        const key = 'schedule-compile/' + requestId;
+        reserve(key);
+        try {
+          const prior = await readCompile(requestId, question);
+          if (prior) return send(200, prior, undefined, timelineHeaders);
+          if (
+            !isDeepStrictEqual(
+              (await inspectResearchProject({ projectDir })).config,
+              expectedConfig
+            )
+          )
+            reject(409, wrongProject);
+          const runId = 'schedule-prompt-' + requestId;
+          await submitResearchTask({
+            projectDir,
+            runId,
+            question,
+            sourceManifestSha256: null,
+            enableOwnerScheduleCompile: true,
+            requireUnusedRunId: true,
+            expectedConfigSha256: demo.configSha256,
+            expectedPostgresProjectId: demo.projectId,
+            authorization: { providerApproved: true, dataApproved: true, costApproved: true }
+          });
+          const after = await readCompile(requestId, question);
+          if (!after) reject(503, 'GUI_SCHEDULE_COMPILE_UNCONFIRMED');
+          if (after.status === 'pending') {
+            // Fresh admission only. A duplicate or lost acknowledgement may read
+            // the original Run but must never call workResearchTask a second time.
+            const task = Promise.resolve()
+              .then(() =>
+                workResearchTask({
+                  projectDir,
+                  runId,
+                  apiKey: live.apiKey,
+                  fetchImpl,
+                  ownerAdmission,
+                  expectedLiveConfigSha256: demo.configSha256,
+                  hostSignal: hostSignal.signal
+                })
+              )
+              .catch(() => {})
+              .finally(() => working.delete(key));
+            working.set(key, task);
+          }
+          return send(202, after, undefined, timelineHeaders);
+        } finally {
+          submitting.delete(key);
+        }
+      }
       if (pathname === '/api/owner-timeline') {
         if (!timelineScope) reject(404, 'NOT_FOUND');
         if (req.method !== 'GET' && req.method !== 'HEAD') reject(405, 'METHOD_NOT_ALLOWED');
@@ -2372,6 +2511,7 @@ async function openWorkspace(
               ...(acceptsPdf ? ['pdf-attachment'] : []),
               ...(materialPreflight ? ['research-material-preflight'] : []),
               ...(daily ? ['daily-watch'] : []),
+              ...(accountDaily && primaryOwner && live ? ['owner-schedule-compile'] : []),
               ...(freeform ? ['deep-research', 'research-intent'] : []),
               ...(chartAvailable ? ['financial-chart-skill'] : []),
               ...(chartAuto || agentChart ? ['financial-chart-auto'] : [])

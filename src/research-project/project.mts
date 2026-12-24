@@ -69,6 +69,7 @@ import {
 import { visibleResearchOutput, partialResearchOutput } from './output-view.mts';
 import { ON_DEMAND_TOOL_MENU, planResearchToolMenu } from '../tools/research-tool-menu.mts';
 import { OWNER_SCHEDULE_PROPOSAL, ownerScheduleProposalTool } from '../schedule/owner-proposal.mts';
+import { SCHEDULE_COMPILATION } from '../schedule/compile-prompt.mts';
 import {
   RESEARCH_DELIVERY,
   RESEARCH_DELIVERY_BINDING,
@@ -900,7 +901,11 @@ function validateMemorySelection({ memoryMode, memoryIntents, config, schedule }
     );
 }
 function projectMemoryEnabled(definition: FrozenChoice) {
-  return definition.memoryMode === undefined && definition.config.capabilities.includes('memory');
+  return (
+    definition.ownerScheduleCompile === undefined &&
+    definition.memoryMode === undefined &&
+    definition.config.capabilities.includes('memory')
+  );
 }
 function validateFrozenMemory(definition: FrozenTask) {
   validateMemorySelection(definition);
@@ -913,6 +918,61 @@ function validateFrozenMemory(definition: FrozenTask) {
   )
     fail('PROJECT_MEMORY_CHANGED');
 }
+// A named one-round operation compiles only the supplied, owner-reviewed text.
+// It cannot inherit another feature or a secondary model route.
+function validScheduleCompilation(d: FrozenChoice) {
+  return (
+    d.ownerScheduleCompile === SCHEDULE_COMPILATION &&
+    d.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
+    d.config.gateway.mode === 'live' &&
+    d.sourceManifestSha256 === null &&
+    supportsOwnerFreeform(d.config) &&
+    d.authorization?.providerApproved === true &&
+    d.authorization?.dataApproved === true &&
+    d.authorization?.costApproved === true &&
+    !d.authorization?.scheduledWatchRun &&
+    !d.authorization?.dailyOpenAIPrimary &&
+    !d.authorization?.openAIApproved &&
+    !d.ownerData &&
+    !d.ownerScheduleProposal &&
+    !d.ownerMemoryCaptureBinding &&
+    !d.ownerClarification &&
+    !d.memoryMode &&
+    !d.memoryLibraryId &&
+    !d.memoryIntents?.length &&
+    !d.memorySelection &&
+    !d.chatFirstHop &&
+    !d.dailyBriefBudget &&
+    !d.harness &&
+    !d.schedule &&
+    !d.visualPdf &&
+    !d.geminiPublicSha256 &&
+    !d.chartSkill &&
+    !d.ownerLinkedPdfRevision &&
+    !d.ownerWebExcerptRevision &&
+    !d.ownerEvidenceReadRevision &&
+    !d.reasoningEffort &&
+    !d.researchDepth &&
+    !d.researchControl &&
+    !d.skillId &&
+    !d.reportDelivery &&
+    !d.specialistSelection &&
+    !d.researchMethod &&
+    !d.knowledgeVectorEvidence &&
+    !d.config.capabilities.some((c) =>
+      ['child', 'knowledge', 'response', 'schedule', 'trusted-tools'].includes(c)
+    ) &&
+    !d.config.trustedPackages?.length &&
+    typeof d.question === 'string' &&
+    d.question.trim() === d.question &&
+    d.question.length > 0 &&
+    d.question.length <= 3000 &&
+    Buffer.byteLength(d.question) <= 12000 &&
+    !d.question.includes('\0') &&
+    Buffer.from(d.question).toString() === d.question
+  );
+}
+
 function validateScheduledWatchTask(d: FrozenTask) {
   const binding = d.authorization?.scheduledWatchRun;
   if (binding === undefined) return;
@@ -930,6 +990,7 @@ function validateScheduledWatchTask(d: FrozenTask) {
     d.geminiPublicSha256 ||
     d.ownerMemoryCaptureBinding ||
     d.ownerScheduleProposal ||
+    d.ownerScheduleCompile ||
     d.memorySelection ||
     d.schedule ||
     d.visualPdf ||
@@ -967,6 +1028,7 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
     d.memoryIntents?.length ? d.memoryIntents : undefined,
     d.ownerMemoryCaptureBinding,
     d.ownerScheduleProposal,
+    d.ownerScheduleCompile,
     d.ownerClarification,
     d.reportDelivery,
     d.schedule,
@@ -1023,6 +1085,8 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
       d.authorization?.costApproved !== true)
   )
     fail('PROJECT_OWNER_SCHEDULE_PROPOSAL_INVALID');
+  if (d.ownerScheduleCompile !== undefined && !validScheduleCompilation(d))
+    fail('PROJECT_OWNER_SCHEDULE_COMPILE_INVALID');
   validateGeminiConsent(record.definition);
   const project = await readProjectRecord(projectDir);
   if (record.definition.projectId !== project.projectId) fail('PROJECT_IDENTITY_CHANGED');
@@ -1366,6 +1430,9 @@ async function assemble(
   const config = definition.config,
     caps = config.capabilities,
     p = paths(projectDir, definition.runId);
+  const manualCompile = definition.ownerScheduleCompile === SCHEDULE_COMPILATION;
+  if (manualCompile && (!binding || !validScheduleCompilation(definition)))
+    fail('PROJECT_OWNER_SCHEDULE_COMPILE_INVALID');
   const freeform = definition.sourceManifestSha256 === null,
     textOnly = isOpenAITextOnly(config),
     publicSofr = config.openAIResponsesProfile === PUBLIC_SOFR_PROFILE;
@@ -1419,6 +1486,7 @@ async function assemble(
       definition.chartSkill ||
       definition.ownerMemoryCaptureBinding ||
       definition.ownerScheduleProposal ||
+      definition.ownerScheduleCompile ||
       definition.ownerData ||
       definition.authorization?.providerApproved !== true ||
       definition.authorization?.dataApproved !== true ||
@@ -1499,6 +1567,7 @@ async function assemble(
     const privateReference =
       dispatch &&
       freeform &&
+      !manualCompile &&
       !textOnly &&
       !publicSofr &&
       !definition.dailyBriefBudget &&
@@ -1724,6 +1793,7 @@ async function assemble(
     };
     const sameGroupFallback =
       dispatch &&
+      !manualCompile &&
       !definition.schedule &&
       !definition.reasoningEffort &&
       config.ownerGoMimoFallback === 'exact-go-model-not-found@1'
@@ -1757,7 +1827,13 @@ async function assemble(
         : undefined;
     const directResponses = frozenDirectAuthority(definition);
     let independentFallback, terraOwner: Writer | undefined;
-    if (directResponses && dispatch && typeof openAIKey === 'string' && openAIKey) {
+    if (
+      !manualCompile &&
+      directResponses &&
+      dispatch &&
+      typeof openAIKey === 'string' &&
+      openAIKey
+    ) {
       const spec = config.ownerOpenAIResponses!;
       const context = recentContextForTask(ownerRecentContext, definition, ownerAdmission);
       let sentTrial = false;
@@ -2047,8 +2123,9 @@ async function assemble(
       });
     }
     let workingInput, knowledgeQueryEffects;
-    const plugins = await loadProjectPlugins({ projectDir, config });
-    if (config.researchDelivery === RESEARCH_DELIVERY) {
+    const plugins = manualCompile ? [] : await loadProjectPlugins({ projectDir, config });
+    if (manualCompile) adapters.push({ id: 'owner-schedule-compile', version: '1' });
+    if (!manualCompile && config.researchDelivery === RESEARCH_DELIVERY) {
       extensions.push(
         createResearchDeliveryTool({
           store,
@@ -2142,7 +2219,7 @@ async function assemble(
       workingInput = { memoryLibrary: memory };
       defaultMemory = memory;
     }
-    if (caps.includes('compaction'))
+    if (!manualCompile && caps.includes('compaction'))
       workingInput = {
         ...workingInput,
         compaction: {
@@ -2263,7 +2340,7 @@ async function assemble(
         contentSha256: hash(definition.ownerData)
       });
     }
-    const connectivity = freeform ? config.ownerConnectivity : null;
+    const connectivity = freeform && !manualCompile ? config.ownerConnectivity : null;
     let pdfCellResolver;
     if (connectivity) {
       const web = openOwnerWeb({
@@ -2432,24 +2509,26 @@ async function assemble(
     // Only exact existing native Memory names are removed from the explicit
     // allowlist. Unknown ordinary tool names still fail the original validation.
     if (textOnly && (extensions.length || plugins.length)) fail('PROJECT_OPENAI_TEXT_ONLY_SCOPE');
-    const allowedTools = publicSofr
-      ? [PUBLIC_SOFR_TOOL]
-      : textOnly
-        ? []
-        : definition.visualPdf
-          ? ['read_pdf_page', 'save_report']
-          : freeform
-            ? [
-                ...extensions.map((x) => x.name),
-                ...(ownerClarification(definition) ? ['ask_response'] : [])
-              ]
-            : ((definition.memoryMode === TEMPORARY_MEMORY_MODE
-                ? config.allowedTools?.filter((name) => !isNativeMemoryTool(name))
-                : definition.memoryMode === SELECTED_MEMORY_MODE
-                  ? config.allowedTools?.filter(
-                      (name) => !isNativeMemoryTool(name) || available.includes(name)
-                    )
-                  : config.allowedTools) ?? available);
+    const allowedTools = manualCompile
+      ? []
+      : publicSofr
+        ? [PUBLIC_SOFR_TOOL]
+        : textOnly
+          ? []
+          : definition.visualPdf
+            ? ['read_pdf_page', 'save_report']
+            : freeform
+              ? [
+                  ...extensions.map((x) => x.name),
+                  ...(ownerClarification(definition) ? ['ask_response'] : [])
+                ]
+              : ((definition.memoryMode === TEMPORARY_MEMORY_MODE
+                  ? config.allowedTools?.filter((name) => !isNativeMemoryTool(name))
+                  : definition.memoryMode === SELECTED_MEMORY_MODE
+                    ? config.allowedTools?.filter(
+                        (name) => !isNativeMemoryTool(name) || available.includes(name)
+                      )
+                    : config.allowedTools) ?? available);
     // Existing PDF composition exposes only locally bounded evidence and methods.
     // Fail before provider dispatch if a future extension leaks external tools.
     if (
@@ -2484,7 +2563,7 @@ async function assemble(
     )
       fail('PROJECT_CHILD_TOOL_SCOPE');
     const toolMenu =
-      config.toolMenu === ON_DEMAND_TOOL_MENU
+      !manualCompile && config.toolMenu === ON_DEMAND_TOOL_MENU
         ? planResearchToolMenu({
             question: currentOwnerRequest(definition.question),
             localText: Boolean(sources.catalog),
@@ -2497,9 +2576,11 @@ async function assemble(
           })
         : undefined;
     const daily = definition.dailyBriefBudget === DAILY_BRIEF_BUDGET;
-    const limits = daily
-      ? { ...config.limits, maxTools: DAILY_TOOL_MAX, tool: DAILY_TOOL_MAX }
-      : config.limits;
+    const limits = manualCompile
+      ? { ...config.limits, maxRounds: 1, model: 1 }
+      : daily
+        ? { ...config.limits, maxTools: DAILY_TOOL_MAX, tool: DAILY_TOOL_MAX }
+        : config.limits;
     const options = {
       dailyBriefBudget: definition.dailyBriefBudget,
       dailyPublisherPass:
@@ -2508,7 +2589,9 @@ async function assemble(
           : undefined,
       question:
         originalQuestion +
-        (config.researchDelivery === RESEARCH_DELIVERY ? RESEARCH_DELIVERY_GUIDANCE : ''),
+        (!manualCompile && config.researchDelivery === RESEARCH_DELIVERY
+          ? RESEARCH_DELIVERY_GUIDANCE
+          : ''),
       ...(toolMenu ? { toolMenu } : {}),
       ...(directResponses ? { directResponses } : {}),
       chartPromptRevision: definition.chartPromptRevision,
@@ -2629,6 +2712,7 @@ export async function submitResearchTask({
   geminiPublicSha256,
   enableOwnerClarification,
   enableOwnerScheduleProposal,
+  enableOwnerScheduleCompile,
   ownerMemoryCapture,
   requireUnusedRunId
 }: SubmitTask) {
@@ -2652,6 +2736,37 @@ export async function submitResearchTask({
       !authorization?.costApproved)
   )
     fail('PROJECT_OWNER_SCHEDULE_PROPOSAL_INVALID');
+  if (
+    enableOwnerScheduleCompile !== undefined &&
+    (enableOwnerScheduleCompile !== true ||
+      sourceManifestSha256 !== null ||
+      enableOwnerScheduleProposal ||
+      enableOwnerClarification ||
+      ownerMemoryCapture ||
+      chatFirstHop ||
+      sendImagePage !== undefined ||
+      dailyBriefBudget ||
+      harness ||
+      memoryMode ||
+      memoryEntryIds ||
+      memoryIntents.length ||
+      schedule ||
+      specialistSelection ||
+      methodPreview ||
+      reportDelivery ||
+      knowledgeVectorEvidence ||
+      chartSkill ||
+      researchDepth ||
+      reasoningEffort ||
+      ownerLinkedPdfRevision ||
+      skillId ||
+      geminiPublicSha256 ||
+      authorization?.ownerData ||
+      authorization?.dailyOpenAIPrimary ||
+      authorization?.scheduledWatchRun ||
+      authorization?.openAIApproved)
+  )
+    fail('PROJECT_OWNER_SCHEDULE_COMPILE_INVALID');
   const captureBinding = ownerCaptureBinding(ownerMemoryCapture);
   if (
     ownerMemoryCapture !== undefined &&
@@ -2714,6 +2829,7 @@ export async function submitResearchTask({
     memoryIntents?.length ? memoryIntents : undefined,
     ownerMemoryCapture,
     enableOwnerScheduleProposal,
+    enableOwnerScheduleCompile,
     schedule,
     taskTime,
     reportDelivery,
@@ -2796,7 +2912,13 @@ export async function submitResearchTask({
       memorySelection = await freezeMemorySelection({ directory: join(projectDir, 'memory'), ids });
     memoryLibraryId = memorySelection!.libraryId;
   } else if (memoryEntryIds !== undefined) fail('PROJECT_MEMORY_SELECTION');
-  if (projectMemoryEnabled({ memoryMode, config })) {
+  if (
+    projectMemoryEnabled({
+      memoryMode,
+      config,
+      ...(enableOwnerScheduleCompile ? { ownerScheduleCompile: SCHEDULE_COMPILATION } : {})
+    })
+  ) {
     const lib = await openMemoryLibrary({ directory: join(projectDir, 'memory'), writable: true });
     memoryLibraryId = lib.libraryId;
     await lib.close();
@@ -2835,22 +2957,26 @@ export async function submitResearchTask({
       ? undefined
       : FINANCIAL_METHODS_REVISION;
   validateFinancialMethods({ skillId, financialMethodsRevision, schedule, config });
-  const ownerWebExcerptRevision = prior
-    ? prior.ownerWebExcerptRevision
-    : sourceManifestSha256 === null && config.ownerConnectivity?.web === true
-      ? [
-          OWNER_LINKED_PDF_LOCAL_MISS,
-          OWNER_LINKED_PDF_CELLS,
-          OWNER_LINKED_PDF_INDEXED_CELLS
-        ].includes(ownerLinkedPdfRevision!) && agentChartChoice(chartSkill)
-        ? OWNER_WEB_EXCERPTS_URL_MISS
-        : OWNER_WEB_EXCERPTS_REDIRECT_MISS
-      : undefined;
-  const ownerEvidenceReadRevision = prior
-    ? prior.ownerEvidenceReadRevision
-    : ownerWebExcerptRevision && ownerWebCapabilities(config).evidenceReadOutcomes
-      ? ORIGINAL_READ_OUTCOME
-      : undefined;
+  const ownerWebExcerptRevision = enableOwnerScheduleCompile
+    ? undefined
+    : prior
+      ? prior.ownerWebExcerptRevision
+      : sourceManifestSha256 === null && config.ownerConnectivity?.web === true
+        ? [
+            OWNER_LINKED_PDF_LOCAL_MISS,
+            OWNER_LINKED_PDF_CELLS,
+            OWNER_LINKED_PDF_INDEXED_CELLS
+          ].includes(ownerLinkedPdfRevision!) && agentChartChoice(chartSkill)
+          ? OWNER_WEB_EXCERPTS_URL_MISS
+          : OWNER_WEB_EXCERPTS_REDIRECT_MISS
+        : undefined;
+  const ownerEvidenceReadRevision = enableOwnerScheduleCompile
+    ? undefined
+    : prior
+      ? prior.ownerEvidenceReadRevision
+      : ownerWebExcerptRevision && ownerWebCapabilities(config).evidenceReadOutcomes
+        ? ORIGINAL_READ_OUTCOME
+        : undefined;
   validateOwnerWebExcerpts({
     config,
     sourceManifestSha256,
@@ -2899,6 +3025,13 @@ export async function submitResearchTask({
       (enableOwnerScheduleProposal === true)
   )
     fail('PROJECT_TASK_ALREADY_DEFINED');
+  if (
+    prior &&
+    (prior.ownerScheduleCompile === SCHEDULE_COMPILATION) !== (enableOwnerScheduleCompile === true)
+  )
+    fail('PROJECT_TASK_ALREADY_DEFINED');
+  if (enableOwnerScheduleCompile && !projectPostgres(project))
+    fail('PROJECT_OWNER_SCHEDULE_COMPILE_INVALID');
   if (enableOwnerScheduleProposal && (!projectPostgres(project) || !supportsOwnerFreeform(config)))
     fail('PROJECT_OWNER_SCHEDULE_PROPOSAL_INVALID');
   if (prior && ownerClarification(prior) !== (enableOwnerClarification === true))
@@ -2976,6 +3109,7 @@ export async function submitResearchTask({
     ...(enableOwnerScheduleProposal === true
       ? { ownerScheduleProposal: OWNER_SCHEDULE_PROPOSAL }
       : {}),
+    ...(enableOwnerScheduleCompile === true ? { ownerScheduleCompile: SCHEDULE_COMPILATION } : {}),
     ...(researchControl ? { researchControl } : {}),
     ...(geminiPublicSha256 === undefined ? {} : { geminiPublicSha256 }),
     ...(chartPromptRevision === undefined ? {} : { chartPromptRevision }),
@@ -3083,6 +3217,8 @@ export async function submitResearchTask({
   };
   if (ownerEvidenceReadRevision !== undefined)
     definition.ownerEvidenceReadRevision = ownerEvidenceReadRevision;
+  if (definition.ownerScheduleCompile !== undefined && !validScheduleCompilation(definition))
+    fail('PROJECT_OWNER_SCHEDULE_COMPILE_INVALID');
   validateScheduledWatchTask(definition);
   validateChatFirstHop(definition);
   validateScan(definition);
@@ -3149,7 +3285,8 @@ export async function submitResearchTask({
           skillId,
           geminiPublicSha256,
           enableOwnerClarification,
-          enableOwnerScheduleProposal
+          enableOwnerScheduleProposal,
+          enableOwnerScheduleCompile
         });
       }
     }
@@ -4372,6 +4509,7 @@ export async function resumeResearchTaskAdmission({
   projectDir = await safeDirectory(projectDir);
   const definition = await readTask(projectDir, runId);
   if (
+    definition.ownerScheduleCompile !== undefined ||
     definition.ownerMemoryCaptureBinding !== ownerCaptureBinding(ownerMemoryCapture) ||
     (definition.ownerScheduleProposal === OWNER_SCHEDULE_PROPOSAL) !==
       (enableOwnerScheduleProposal === true) ||
