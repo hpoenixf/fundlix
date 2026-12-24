@@ -225,7 +225,10 @@ type Controls = Record<
     | 'pdf-file',
     HTMLInputElement
   > &
-  Record<'daily-form' | 'daily-digest-form' | 'composer', HTMLFormElement> &
+  Record<
+    'daily-form' | 'daily-digest-form' | 'composer' | 'owner-direct-data-form',
+    HTMLFormElement
+  > &
   Record<
     | 'source'
     | 'chart-skill'
@@ -436,10 +439,13 @@ function configureDataPanel() {
   if (!dataSources?.length || !usageScope) return;
   section.hidden = false;
   disclosure.hidden = false;
-  byId('owner-direct-data-toggle').textContent =
-    '数据直查（不调用模型） · ' + dataSources.length + ' 项';
+  const trigger = byId('owner-direct-data-toggle');
+  const description = 'Fundlix Data 只读查询（不调用模型） · ' + dataSources.length + ' 项';
+  trigger.setAttribute('aria-label', description);
+  trigger.title = description;
   const select = make('select');
   select.setAttribute('aria-label', '数据来源');
+  select.setAttribute('form', 'owner-direct-data-form');
   for (const source of dataSources) {
     const option = make('option', source.title);
     option.value = source.handle;
@@ -452,13 +458,13 @@ function configureDataPanel() {
   result.setAttribute('role', 'status');
   const submit = make('button', '查询');
   submit.type = 'button';
+  submit.setAttribute('form', 'owner-direct-data-form');
   const clear = make('button', '清除结果', 'secondary');
   clear.type = 'button';
+  clear.setAttribute('form', 'owner-direct-data-form');
   const revealResult = () => {
-    const picker = byId('chart-skill-picker');
-    if (!picker.open || !disclosure.open || !result.isConnected) return;
-    const panel = picker.querySelector<HTMLElement>('.tool-catalog');
-    if (!panel) return;
+    if (!disclosure.open || !result.isConnected) return;
+    const panel = section;
     // Only scroll this open popover, not the workbench or the focused input.
     // Start at the result when it is clipped; lengthy responses remain scrollable.
     const bounds = panel.getBoundingClientRect();
@@ -486,14 +492,23 @@ function configureDataPanel() {
       input.type = type;
       input.dataset.field = key;
       input.autocomplete = 'off';
+      input.setAttribute('form', 'owner-direct-data-form');
+      input.enterKeyHint = 'search';
       const row = make('label', label);
       row.append(input);
       fields.append(row);
       input.oninput = reset;
+      let composing = false;
+      input.addEventListener('compositionstart', () => {
+        composing = true;
+      });
+      input.addEventListener('compositionend', () => {
+        composing = false;
+      });
       input.onkeydown = (event) => {
-        if (event.key === 'Enter') {
+        if (!composing && plainEnter(event)) {
           event.preventDefault();
-          submit.click();
+          if (!event.repeat) submit.click();
         }
       };
     };
@@ -636,7 +651,15 @@ function configureDataPanel() {
       submit.disabled = false;
     }
   };
-  section.append(make('h3', '选择数据源'), select, note, fields, submit, clear, result);
+  section.append(
+    make('h3', 'Fundlix Data · 只读查数'),
+    select,
+    note,
+    fields,
+    submit,
+    clear,
+    result
+  );
   configure();
 }
 
@@ -658,11 +681,13 @@ function configureToolCatalog() {
     })
   );
   byId('chat-tool-help').textContent =
-    catalog && !activeWorkspace().capabilities.includes('pdf-attachment')
-      ? '本工作区不支持上传本地 PDF。选好分析方式后可以继续提问。'
-      : '选好后继续输入问题；分析方式不会自行发起请求。';
+    '选择本轮分析方式后再发送问题。Agent 按需调用已授权的工具。' +
+    (catalog && !activeWorkspace().capabilities.includes('pdf-attachment')
+      ? ' 本工作区不支持上传本地 PDF。'
+      : '');
   const tools = catalog?.tools ?? [];
   byId('owner-tool-inventory').hidden = tools.length === 0;
+  byId('owner-tool-inventory-toggle').textContent = '本轮可用工具 · ' + tools.length + ' 项';
   byId('owner-tool-list').replaceChildren(
     ...tools.map(({ label, note }) => {
       const row = document.createElement('li'),
@@ -676,7 +701,7 @@ function configureToolCatalog() {
   );
   const chatAvailable = Boolean(catalog || supportsChart);
   byId('chat-tool-choice').hidden = !chatAvailable;
-  byId('chart-skill-picker').hidden = !chatAvailable && byId('owner-direct-data-disclosure').hidden;
+  byId('chart-skill-picker').hidden = !chatAvailable;
   byId('chart-skill-slot').hidden = byId('chart-skill-picker').hidden;
 }
 type MaterialChoice = { id: string; version: number };
@@ -1770,6 +1795,7 @@ function controls() {
     state.loadFailed ||
     working === true ||
     (!state.pending && (materialsEditing || (!!chosenMaterials && !materialsReady))) ||
+    (!state.pending && !byId('question').value.trim()) ||
     !state.workspace;
   send.title = state.sending
     ? '正在发送…'
@@ -1780,6 +1806,11 @@ function controls() {
         : '提交演练';
   send.setAttribute('aria-label', send.title);
   send.dataset.retry = String(Boolean(state.pending));
+  byId('composer-key-hint').textContent = state.submitting
+    ? '正在发送，避免重复提交。'
+    : state.pending
+      ? '原提交待确认 · 请使用重试按钮'
+      : 'Enter 发送 · Shift + Enter 换行';
   byId('question').disabled = !state.workspace;
   byId('question').readOnly = Boolean(state.submitting || state.pending);
   const materialBusy = Boolean(state.submitting || state.pending);
@@ -1909,9 +1940,29 @@ function setEvidenceOpen(open: boolean) {
 function fitComposerPanels() {
   const toolbar = byId('composer-actions');
   const viewport = window.visualViewport;
-  const spill = toolbar.getBoundingClientRect().top - (viewport?.offsetTop ?? 0);
-  // 6px for the panel-to-toolbar gap, 8px clear of the top of the visible page.
+  const bounds = toolbar.getBoundingClientRect();
+  const composerTop = byId('composer').getBoundingClientRect().top;
+  const spill = composerTop - (viewport?.offsetTop ?? 0);
+  // Open above the input, not on top of it. The user's draft stays clickable.
+  // Reserve 6px for the panel gap and 8px above the panel in the visible page.
   toolbar.style.setProperty('--composer-panel-room', Math.max(44, Math.floor(spill) - 14) + 'px');
+  toolbar.style.setProperty(
+    '--composer-panel-offset',
+    Math.max(0, bounds.top - composerTop) + 'px'
+  );
+  for (const id of composerOptions) {
+    const option = byId(id);
+    if (!option.open) continue;
+    const summary = option.querySelector('summary');
+    const panel = option.querySelector<HTMLElement>('.composer-panel');
+    if (!summary || !panel) continue;
+    const width = panel.getBoundingClientRect().width;
+    const left = Math.min(
+      Math.max(0, summary.getBoundingClientRect().left - bounds.left),
+      Math.max(0, bounds.width - width)
+    );
+    if (Number.isFinite(left)) panel.style.setProperty('--composer-panel-left', left + 'px');
+  }
 }
 function initWorkbench() {
   const historyMedia = window.matchMedia('(max-width:700px)');
@@ -3593,6 +3644,50 @@ byId('history-search').addEventListener('keydown', (event) => {
     clearHistoryFilter(true);
   }
 });
+function plainEnter(event: KeyboardEvent) {
+  // Some IMEs (including Safari's final composition keystroke) expose code 229
+  // rather than isComposing. Never turn that candidate choice into a write.
+  return (
+    event.key === 'Enter' &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.isComposing &&
+    event.keyCode !== 229 &&
+    !event.defaultPrevented
+  );
+}
+let questionComposing = false;
+byId('question').addEventListener('compositionstart', () => {
+  questionComposing = true;
+});
+byId('question').addEventListener('compositionend', () => {
+  questionComposing = false;
+});
+byId('question').addEventListener('keydown', (event) => {
+  if (!plainEnter(event) || questionComposing) return;
+  event.preventDefault();
+  const question = byId('question'),
+    send = byId('send');
+  // A pending original submission is retried only with its explicit existing
+  // retry action. This shortcut never constructs a second request.
+  if (
+    event.repeat ||
+    question.disabled ||
+    question.readOnly ||
+    !question.value.trim() ||
+    send.hidden ||
+    send.disabled ||
+    state.pending ||
+    state.submitting
+  )
+    return;
+  byId('composer').requestSubmit(send);
+});
+// Data controls are explicitly associated with a separate form, not the chat
+// composer. Implicit native submission (including an IME edge) is inert.
+byId('owner-direct-data-form').addEventListener('submit', (event) => event.preventDefault());
 byId('question').addEventListener('input', () => {
   homeChat = undefined;
   if (!state.pending) {
@@ -3604,7 +3699,8 @@ byId('pdf-file').addEventListener('change', () => {
   syncHome();
   const file = byId('pdf-file').files?.[0];
   const toggle = byId('pdf-toggle');
-  toggle.textContent = file ? '已附 PDF' : '＋ PDF';
+  byId('pdf-label').textContent = file ? '已附 PDF' : 'PDF';
+  toggle.setAttribute('aria-label', file ? '已附 PDF' : '添加 PDF');
   controls();
   toggle.dataset.active = String(Boolean(file));
   if (file) toggle.title = file.name;
@@ -3615,12 +3711,15 @@ function updateChartSkillLabel() {
   const field = byId('chart-skill'),
     hasSkill = Boolean(field.value);
   const trigger = byId('chart-skill-toggle');
-  trigger.textContent = hasSkill
+  const label = hasSkill
     ? (
         field.selectedOptions?.[0]?.textContent ??
-        (field.value === 'financial-chart@1' ? '金融图表' : '已选 Skill')
+        (field.value === 'financial-chart@1' ? '金融图表' : '已选分析方式')
       ).split('（')[0]
-    : '选工具';
+    : '分析方式';
+  byId('chart-skill-label').textContent = label;
+  trigger.setAttribute('aria-label', '分析方式：' + (hasSkill ? label : '自动'));
+  trigger.title = '选择本轮分析方式（' + (hasSkill ? label : '自动') + '）';
   trigger.dataset.active = String(hasSkill);
   byId('chart-skill-clear').hidden = !hasSkill;
 }
@@ -3631,12 +3730,25 @@ function updateSettingsLabel() {
     (!byId('research-depth-picker').hidden && byId('research-depth').value !== 'auto') ||
     (!byId('reasoning-effort-picker').hidden && Boolean(byId('reasoning-effort').value));
   const trigger = byId('research-settings-toggle');
-  trigger.title = active ? '设置（已选研究选项）' : '设置';
+  const depth = byId('research-depth-picker').hidden
+    ? null
+    : (({ standard: '标准研究', deep: '深度研究' } as Record<string, string>)[
+        byId('research-depth').value
+      ] ?? '自动研究');
+  const effort = byId('reasoning-effort-picker').hidden
+    ? null
+    : (effortLabels.get(byId('reasoning-effort').value) ?? '默认');
+  byId('research-settings-label').textContent =
+    depth ?? (effort === '默认' ? '思考强度' : '思考 · ' + effort);
+  trigger.title = [depth && '研究模式：' + depth, effort && '模型思考强度：' + effort]
+    .filter(Boolean)
+    .join('；');
   trigger.setAttribute('aria-label', trigger.title);
   trigger.dataset.active = String(active);
 }
 const composerOptions = [
   'chart-skill-picker',
+  'owner-direct-data-disclosure',
   'pdf-picker',
   'research-settings',
   'mode-disclosure'
@@ -3662,6 +3774,14 @@ for (const id of composerOptions) {
     panel.querySelector('summary')?.focus({ preventScroll: true });
   });
 }
+window.addEventListener('pointerdown', (event) => {
+  const target = event.target;
+  if (!(target instanceof Node)) return;
+  for (const id of composerOptions) {
+    const panel = byId(id);
+    if (panel.open && !panel.contains(target)) panel.open = false;
+  }
+});
 byId('chart-skill-clear').addEventListener('click', () => {
   if (state.pending || state.submitting) return;
   byId('chart-skill').value = '';

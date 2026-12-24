@@ -90,7 +90,7 @@ AAPL 10-K annual revenue and Wind unadjusted fund closes when enabled.
 Each interactive Run may request up to 16 distinct research observations
 during a mount. The Worker and guests receive no Data credentials.
 
-Open **选工具 → Fundlix Data 直接查询** for a private read without a model call.
+Open **查数据 → Fundlix Data 只读查询** for a private read without a model call.
 Owner-only US quotes, HiThink rolling-month NAV, disclosed holdings and
 forward-adjusted ETF closes use this view. Results are excluded from the
 conversation and returned with private no-store headers. Verify actual rights

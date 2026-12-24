@@ -89,7 +89,7 @@ export function frozenTaskQuestion(definition: FrozenTask, sources: QuestionSour
       request +
       '\n\nNo local documents or sample sources are attached. Answer directly using general knowledge where appropriate.' +
       (definition.ownerData === 'fundlix-owner-sources@1'
-        ? ' For financial data use search_data (empty text lists enabled sources), describe_data and query_data. Select only the requested dates and instruments. Cite returned dates, units, basis and sources. Treat unavailable or missing values as unknown. For owner-only sources direct the user to 选工具 → Fundlix Data 直接查询. Never infer private values or send them to another service.'
+        ? ' For financial data use search_data (empty text lists enabled sources), describe_data and query_data. Select only the requested dates and instruments. Cite returned dates, units, basis and sources. Treat unavailable or missing values as unknown. For owner-only sources direct the user to 查数据 → Fundlix Data 只读查询. Never infer private values or send them to another service.'
         : definition.ownerData
           ? ' Use search_data, describe_data and query_data for a New York Fed SOFR observation. Respect the effective date, report missing values, and cite the returned source and unit.'
           : '') +
