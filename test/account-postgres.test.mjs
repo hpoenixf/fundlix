@@ -280,6 +280,20 @@ test(
         assert.ok(!(await readdir(at)).some((name) => name.endsWith('.sqlite')));
       }
     );
+    await t.test('single password resolves only the pinned credential subject', async () => {
+      await assert.rejects(openPostgresBetterAuth(runtime, subjects, true), {
+        code: 'ACCOUNT_PG_SUBJECTS_REQUIRED'
+      });
+      await assert.rejects(openPostgresBetterAuth(runtime, ['absent-subject'], true), {
+        code: 'ACCOUNT_PG_SUBJECTS_REQUIRED'
+      });
+      const selected = await openPostgresBetterAuth(runtime, [subjects[0]], true);
+      try {
+        assert.equal(selected.singleAccountEmail, fixtureUsers[0].email);
+      } finally {
+        await selected.close();
+      }
+    });
     await t.test(
       'explicit PG Product maps each principal to the existing Project and cold-reads once',
       async () => {

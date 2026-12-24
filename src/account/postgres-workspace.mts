@@ -38,6 +38,7 @@ interface PostgresAccountSiteOptions extends PostgresAccountDatabaseOptions {
   readonly projectRoot: string;
   readonly port: number;
   readonly owners: readonly Owner[];
+  readonly loginMode?: 'single-password';
   readonly ownerOpenAI?: LiveOwner;
   readonly ownerData?: OwnerData;
 }
@@ -57,6 +58,7 @@ function parse(value: unknown): PostgresAccountSiteOptions {
         'projectRoot',
         'secretFile',
         'storeId',
+        ...(Object.hasOwn(value, 'loginMode') ? ['loginMode'] : []),
         ...(Object.hasOwn(value, 'ownerOpenAI') ? ['ownerOpenAI'] : []),
         ...(Object.hasOwn(value, 'ownerData') ? ['ownerData'] : [])
       ]
@@ -74,7 +76,9 @@ function parse(value: unknown): PostgresAccountSiteOptions {
     value.port > 65535 ||
     !Array.isArray(value.owners) ||
     value.owners.length < 1 ||
-    value.owners.length > MAX_ACCOUNT_WORKSPACES
+    value.owners.length > MAX_ACCOUNT_WORKSPACES ||
+    (Object.hasOwn(value, 'loginMode') &&
+      (value.loginMode !== 'single-password' || value.owners.length !== 1))
   )
     fail('ACCOUNT_PG_SITE_CONFIG');
   let ownerOpenAI: LiveOwner | undefined;
@@ -150,6 +154,7 @@ function parse(value: unknown): PostgresAccountSiteOptions {
     storeId: value.storeId,
     port: value.port,
     owners,
+    ...(value.loginMode === 'single-password' ? { loginMode: value.loginMode } : {}),
     ...(ownerOpenAI ? { ownerOpenAI } : {}),
     ...(ownerData ? { ownerData } : {})
   };
@@ -275,7 +280,8 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
   if (!connectionString) fail('ACCOUNT_PG_RUNTIME_REQUIRED');
   const auth = await openPostgresBetterAuth(
     config,
-    config.owners.map(({ subject }) => subject)
+    config.owners.map(({ subject }) => subject),
+    config.loginMode === 'single-password'
   );
   const workspaces = new Map<string, AccountWorkspace>();
   try {
@@ -309,6 +315,9 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
       origin: config.origin,
       port: config.port,
       auth,
+      ...(auth.singleAccountEmail !== undefined
+        ? { singleAccountEmail: auth.singleAccountEmail }
+        : {}),
       preparedWorkspaces: workspaces,
       // The existing live Stage configuration pins exactly one mounted owner.
       // A separate deployment must still authorize and mount any operator app.

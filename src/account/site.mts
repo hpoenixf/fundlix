@@ -28,6 +28,8 @@ export interface AccountSiteOptions {
   origin: string;
   auth: AccountAuth;
   port?: number;
+  // Private, server-resolved address of the sole configured credential account.
+  singleAccountEmail?: string;
   // Trusted composition supplies already-mounted Workspaces indexed by the
   // account subject hash. HTTP never creates, migrates, or chooses a store.
   preparedWorkspaces: ReadonlyMap<string, AccountWorkspace>;
@@ -197,7 +199,7 @@ async function readJson(req: IncomingMessage, limit: number) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw err(400, 'ACCOUNT_INPUT');
   return value;
 }
-async function authBody(req: IncomingMessage, action: AuthAction) {
+async function authBody(req: IncomingMessage, action: AuthAction, singleAccountEmail?: string) {
   const value = await readJson(req, 4096);
   const keys = Object.keys(value).sort().join(',');
   if (action === 'sign-out') {
@@ -205,18 +207,24 @@ async function authBody(req: IncomingMessage, action: AuthAction) {
     return '{}';
   }
   if (
-    keys !== 'email,password' ||
-    !('email' in value) ||
-    typeof value.email !== 'string' ||
-    !value.email ||
-    value.email.length > 254 ||
+    (singleAccountEmail !== undefined
+      ? keys !== 'password'
+      : keys !== 'email,password' ||
+        !('email' in value) ||
+        typeof value.email !== 'string' ||
+        !value.email ||
+        value.email.length > 254) ||
     !('password' in value) ||
     typeof value.password !== 'string' ||
     !value.password ||
     value.password.length > 128
   )
     throw err(400, 'ACCOUNT_INPUT');
-  return JSON.stringify({ email: value.email, password: value.password, rememberMe: false });
+  return JSON.stringify({
+    email: singleAccountEmail ?? ('email' in value ? value.email : undefined),
+    password: value.password,
+    rememberMe: false
+  });
 }
 function authHeaders(req: IncomingMessage, canonical: URL) {
   const headers = new Headers({
@@ -261,7 +269,14 @@ const loginAssets = new Map<string, [string, string]>([
 ]);
 export async function startAccountSite(options: AccountSiteOptions) {
   const canonical = canonicalAccountOrigin(options?.origin);
-  const { auth, port = 0, preparedWorkspaces, familyReview, operatorOwner } = options;
+  const {
+    auth,
+    port = 0,
+    preparedWorkspaces,
+    familyReview,
+    operatorOwner,
+    singleAccountEmail
+  } = options;
   if (
     !Number.isInteger(port) ||
     port < 0 ||
@@ -273,6 +288,11 @@ export async function startAccountSite(options: AccountSiteOptions) {
     !Number.isInteger(preparedWorkspaces.size) ||
     preparedWorkspaces.size < 1 ||
     preparedWorkspaces.size > MAX_ACCOUNT_WORKSPACES ||
+    (singleAccountEmail !== undefined &&
+      (preparedWorkspaces.size !== 1 ||
+        typeof singleAccountEmail !== 'string' ||
+        !singleAccountEmail ||
+        singleAccountEmail.length > 254)) ||
     typeof preparedWorkspaces[Symbol.iterator] !== 'function'
   )
     throw err(400, 'ACCOUNT_SITE_CONFIG');
@@ -337,7 +357,11 @@ export async function startAccountSite(options: AccountSiteOptions) {
         const presented = chosen.get('cookie');
         if (presented !== null) headers.set('cookie', presented);
         const response = await auth.handler(
-          new Request(url, { method: 'POST', headers, body: await authBody(req, action) })
+          new Request(url, {
+            method: 'POST',
+            headers,
+            body: await authBody(req, action, singleAccountEmail)
+          })
         );
         const cookies = response.headers.getSetCookie();
         const issued = cookies.find((c) => c.startsWith(SESSION_COOKIE + '='));
@@ -405,7 +429,10 @@ export async function startAccountSite(options: AccountSiteOptions) {
         return;
       }
       if (url.pathname === '/api/account/status' && req.method === 'GET' && !url.search) {
-        json(res, 200, { authenticated: !!selected });
+        json(res, 200, {
+          authenticated: !!selected,
+          ...(singleAccountEmail !== undefined ? { loginMode: 'single-password' } : {})
+        });
         return;
       }
       if (!selected) {

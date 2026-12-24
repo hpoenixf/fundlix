@@ -241,10 +241,13 @@ async function open(options: PostgresAccountDatabaseOptions, provision: boolean)
 
 export async function openPostgresBetterAuth(
   options: PostgresAccountDatabaseOptions,
-  expectedSubjects?: readonly string[]
-): Promise<AccountAuth & { close(): Promise<void> }> {
+  expectedSubjects?: readonly string[],
+  singlePassword = false
+): Promise<AccountAuth & { singleAccountEmail?: string; close(): Promise<void> }> {
   const { db, auth } = await open(options, false);
+  let singleAccountEmail: string | undefined;
   try {
+    if (singlePassword && expectedSubjects?.length !== 1) fail('ACCOUNT_PG_SUBJECTS_REQUIRED');
     if (expectedSubjects !== undefined) {
       if (
         !Array.isArray(expectedSubjects) ||
@@ -254,20 +257,30 @@ export async function openPostgresBetterAuth(
         new Set(expectedSubjects).size !== expectedSubjects.length
       )
         fail('ACCOUNT_PG_SUBJECTS_REQUIRED');
-      const { rows } = await db.query<{ id: string }>(
-        `SELECT u.id FROM open_etf_account."user" u WHERE u.id = ANY($1::text[]) AND EXISTS (
+      const { rows } = await db.query<{ id: string; email: string }>(
+        `SELECT u.id, u.email FROM open_etf_account."user" u WHERE u.id = ANY($1::text[]) AND EXISTS (
            SELECT 1 FROM open_etf_account.account a WHERE a."userId" = u.id
              AND a."providerId" = 'credential' AND a.password IS NOT NULL
          )`,
         [expectedSubjects]
       );
       if (rows.length !== expectedSubjects.length) fail('ACCOUNT_PG_SUBJECTS_REQUIRED');
+      if (singlePassword) {
+        singleAccountEmail = rows[0].email;
+        if (
+          typeof singleAccountEmail !== 'string' ||
+          !singleAccountEmail ||
+          singleAccountEmail.length > 254
+        )
+          fail('ACCOUNT_PG_SUBJECTS_REQUIRED');
+      }
     }
   } catch (e) {
     await db.end().catch(() => {});
     knownOrUnavailable(e);
   }
   return {
+    ...(singleAccountEmail !== undefined ? { singleAccountEmail } : {}),
     handler: (request) => auth.handler(request),
     getSession: (headers) => auth.api.getSession({ headers }),
     close: () => db.end()
