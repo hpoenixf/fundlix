@@ -6,6 +6,12 @@ file concurrency at 1 because several CLI tests rebuild the shared `dist/`
 tree. The `runtime` check succeeds only when every shard succeeds. Ordinary
 `npm test` remains serial and unchanged.
 
+The synthetic owner browser and runtime tests, including the no-skips check,
+are release gates. Only the optional PNG/TAP diagnostic upload is bounded and
+non-blocking; it runs after the tests and emits a warning if unavailable. It is
+not the immutable candidate package, release-install receipt, or original Eval
+evidence. Do not soften those required artifacts or any behavioral test.
+
 The weight file contains observed wall time per file, rounded in milliseconds.
 Slow files are assigned first to the lightest shard. New files still run using
 a fallback weight. Deleted files' weights do not schedule a test.

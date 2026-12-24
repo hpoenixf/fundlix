@@ -94,8 +94,15 @@ jobs:
           node --test --test-reporter=tap --test-concurrency=1 test/owner-workspace-browser.test.mjs test/owner-memory-gui.test.mjs test/schedule-browser.test.mjs | tee "$RUNNER_TEMP/owner-ui-browser.tap"
           grep -Eq '^# tests [1-9][0-9]*$' "$RUNNER_TEMP/owner-ui-browser.tap"
           grep -Fx '# skipped 0' "$RUNNER_TEMP/owner-ui-browser.tap"
+      - name: Run one isolated runtime shard
+        env:
+          SHARD_INDEX: ${{ matrix.index }}
+        run: node scripts/ci/runtime-suite.mjs "$SHARD_INDEX" 8
       - name: Preserve synthetic owner viewport evidence
-        if: always() && matrix.index == 1
+        if: always() && !cancelled() && matrix.index == 1
+        id: owner_ui_evidence
+        continue-on-error: true
+        timeout-minutes: 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: owner-ui-browser-evidence-${{ github.run_id }}-${{ github.run_attempt }}
@@ -104,10 +111,9 @@ jobs:
             ${{ runner.temp }}/owner-ui-browser.tap
           if-no-files-found: ignore
           retention-days: 14
-      - name: Run one isolated runtime shard
-        env:
-          SHARD_INDEX: ${{ matrix.index }}
-        run: node scripts/ci/runtime-suite.mjs "$SHARD_INDEX" 8
+      - name: Report missing optional owner viewport evidence
+        if: always() && !cancelled() && matrix.index == 1 && steps.owner_ui_evidence.outcome == 'failure'
+        run: echo '::warning title=Optional browser diagnostics unavailable::Owner browser and runtime test outcomes remain authoritative.'
 
   runtime:
     # Keep the existing branch-protection check name; a skipped/failed shard must not appear green.

@@ -53,7 +53,19 @@ test('only main and release branch intent pushes, all four successful same-commi
     assert.ok(yaml.includes('needs.' + job + ".result == 'success'"));
     const called = workflow(file);
     assert.match(called, /^  workflow_call:/m);
-    assert.doesNotMatch(called, /contents: write|secrets: inherit|continue-on-error:/);
+    assert.doesNotMatch(called, /contents: write|secrets: inherit/);
+    // Only the bounded, synthetic diagnostic archive may fail independently.
+    const diagnostic = called
+      .split('name: Preserve synthetic owner viewport evidence')[1]
+      ?.split('name: Report missing optional owner viewport evidence')[0];
+    if (file === 'verify') {
+      assert.ok(diagnostic);
+      assert.match(diagnostic, /continue-on-error: true/);
+      assert.doesNotMatch(
+        called.replace(diagnostic, diagnostic.replace('continue-on-error: true', '')),
+        /continue-on-error:/
+      );
+    } else assert.doesNotMatch(called, /continue-on-error:/);
     for (const [, ref] of called.matchAll(/uses: ([^\s]+)/g)) assert.match(ref, /@[0-9a-f]{40}$/);
   }
   assert.match(yaml, /full_qualification: true/);

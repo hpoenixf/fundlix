@@ -81,7 +81,7 @@ test('Verify requires real synthetic owner browser coverage on one existing shar
   );
   const step = workflow
     .split('name: Qualify synthetic owner workspace in real Chrome')[1]
-    .split('name: Preserve synthetic owner viewport evidence')[0];
+    .split('name: Run one isolated runtime shard')[0];
   assert.match(step, /if: matrix\.index == 1/u);
   assert.match(step, /shell: bash/u);
   assert.match(step, /puppeteer-core@\d+\.\d+\.\d+/u);
@@ -94,4 +94,18 @@ test('Verify requires real synthetic owner browser coverage on one existing shar
     assert.ok(step.includes('test/' + file + '.test.mjs'));
   assert.ok(step.includes("grep -Fx '# skipped 0'"));
   assert.doesNotMatch(step, /continue-on-error|\|\| true/u);
+  const beforeArchive = workflow.split('name: Preserve synthetic owner viewport evidence')[0];
+  const archive = workflow
+    .split('name: Preserve synthetic owner viewport evidence')[1]
+    .split('name: Report missing optional owner viewport evidence')[0];
+  assert.match(beforeArchive, /name: Run one isolated runtime shard[\s\S]*runtime-suite\.mjs/u);
+  assert.match(archive, /uses: actions\/upload-artifact@[a-f0-9]{40}/u);
+  assert.match(archive, /continue-on-error: true/u);
+  assert.match(archive, /timeout-minutes: 1/u);
+  assert.match(archive, /if: always\(\) && !cancelled\(\) && matrix\.index == 1/u);
+  assert.match(archive, /owner-ui-browser-evidence-/u);
+  assert.match(archive, /if-no-files-found: ignore/u);
+  assert.doesNotMatch(archive, /run:|release-archive|stage-eval/u);
+  assert.match(workflow, /steps\.owner_ui_evidence\.outcome == 'failure'/u);
+  assert.match(workflow, /::warning title=Optional browser diagnostics unavailable/u);
 });
