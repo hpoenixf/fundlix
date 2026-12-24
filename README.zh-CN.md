@@ -8,12 +8,12 @@
 
 暂停储蓄三个月，手头的现金还够付生活费吗？**[免安装试算自己的备用金](https://hpoenixf.com/fundlix/zh-CN/try/#household-trial)**。不用登录或配置模型密钥，数字留在当前浏览器。这是试算，不是线上 Agent 会话。
 
-[核对基金对比示例](https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark) · [自部署工作台](#try-workspace) · [产品指南](https://hpoenixf.com/fundlix/zh-CN/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest)
+[核对基金对比示例](https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark) · [自部署工作台](#try-workspace) · [产品指南](https://hpoenixf.com/fundlix/zh-CN/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest) · [查找新人任务](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)
 
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
 
-**一份基金净值是哪天的，又是哪天披露的？** 在空目录运行下面的命令。它读取随包的**离线合成示例，不是实时行情**。首次下载需要 npm；运行不需要账号、模型密钥或数据库。
+**一份基金净值是哪天的，又是哪天披露的？** 装好[受支持的 Node.js 和 npm](packages/cli/README.md) 后，在空目录运行下面的命令。它读取随包的**离线合成示例，不是实时行情**。首次下载需要联网；示例不需要账号、模型密钥或数据库。
 
 ```sh
 npx --yes --ignore-scripts @fundlix/cli@2.0.2 data
@@ -168,7 +168,7 @@ npm run agent -- --case document-compare
 
 ### 反馈与参与
 
-1. **新人任务：**先看是否有人认领或已开 PR；单独留言 `/claim`，等确认后再动手。每人同时认领一项。
+1. **新人任务：**从[未分配的候选任务](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)开始，先看认领规则、留言和关联 PR；符合条件就单独留言 `claim`，收到指派再动手，同时只认领一项。
 2. **普通任务：**无需认领，可直接提 PR。沿用 GitHub 编号（`#123` 就是 `FLX-123`）；只做一部分写 `Refs #123`，合入默认分支即可完整解决才写 `Closes #123`。
 3. **提交评审：**附验证命令、结果和未测范围。欢迎用 AI 辅助，人和 AI 提交按同一标准审查。
 
