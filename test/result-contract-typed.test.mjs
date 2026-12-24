@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import * as publicApi from '../src/artifacts/result-store.mts';
 import * as typed from '../src/artifacts/result-contract.mts';
-import { readFixturePage } from '../src/tools/host.mts';
+import { readFixturePage } from '../src/artifacts/source.mts';
 
 test('existing result descriptor and reference APIs are the typed implementation', () => {
   assert.deepEqual(Object.keys(publicApi), [

@@ -42,7 +42,6 @@
     ["src/composition/runtime.mts","dynamic","src/research-project/filing-answer-finalizer.mts"],
     ["src/composition/runtime.mts","static","src/runtime/driver.mts"],
     ["src/cooperation-demo.mjs","static","src/child/runner.mts"],
-    ["src/cooperation-demo.mjs","static","src/tools/host.mts"],
     ["src/memory-recall-demo.mjs","static","src/composition/runtime.mts"],
     ["src/runtime/driver.mts","static","src/admission/owner.mts"],
     ["src/runtime/driver.mts","static","src/child/execution.mts"],

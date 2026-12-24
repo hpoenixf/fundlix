@@ -65,12 +65,9 @@ import { createTaskTime, projectTaskTime } from './temporal.mts';
 import { mkdtemp, open } from 'node:fs/promises';
 import { resolve, join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import {
-  createToolHost as openToolHost,
-  ensureSafeDirectory,
-  assertHostSnapshotVersion,
-  assertWorkingInputToolSelection
-} from '../tools/host.mts';
+import { createToolHost as openToolHost, assertHostSnapshotVersion } from '../tools/host.mts';
+import { ensureSafeDirectory } from '../storage/files.mts';
+import { assertWorkingInputToolSelection } from '../tools/host-input.mts';
 import { createRootBudget } from './cooperation.mts';
 import { compactWorkingView } from './compaction.mts';
 import { projectMemory } from '../memory/projection.mts';

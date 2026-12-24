@@ -1,6 +1,6 @@
 import { createRootBudget, batchRead } from './runtime/cooperation.mts';
 import { createHookChain } from './tools/hooks.mts';
-import { readFixturePage } from './tools/host.mts';
+import { readFixturePage } from './artifacts/source.mts';
 import { runReadOnlyChild } from './child/runner.mts';
 import { readChildSources } from './artifacts/child-results.mts';
 const tasks = [
