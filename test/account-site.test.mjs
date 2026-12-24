@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { request } from 'node:http';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { accountProjectBasename, startAccountSite } from '../src/account/site.mts';
 import { sha256 } from '../src/artifacts/source.mts';
+import { readBrowserAsset } from '../src/gui-host/browser-assets.mts';
 import { startPreparedAccountFixture } from './fixtures/account-site-fixture.mjs';
 
 const origin = 'https://agent.example.test',
@@ -162,6 +163,23 @@ test('auth is a mandatory backend boundary; only intended public paths are expos
   assert.equal(css.status, 200);
   assert.match(css.headers['content-type'], /^text\/css/);
   assert.match(css.text, /min-height: 44px/);
+  // Temporary compatibility pins: the earlier public release artifact's
+  // generated JS and unchanged old HTML/CSS sources, not a runtime version gate.
+  assert.equal(
+    sha256(login.text),
+    'c5bb6906862354ff80404a58c225a0e17d543bfbc6f42032ab6017ca9a54b34f'
+  );
+  assert.equal(
+    sha256(css.text),
+    'abff6addfee2cb5c7d102f00f6b7abd3003621898fadffe5d714f98ed0d29750'
+  );
+  const loginScript = await send(app, '/account/login.mjs');
+  assert.equal(loginScript.status, 200);
+  assert.equal(
+    sha256(loginScript.text),
+    '7470da60c6f8bd9e4f3c36b79ecd3db8f7f43149a3defaf564dd6d8e80265d8d'
+  );
+  assert.equal((await send(app, '/account/login-native.mjs')).status, 401);
   for (const path of [
     '/api/workspace',
     '/gui.mjs',
@@ -513,6 +531,23 @@ test('single-password is exclusively mapped server-side to the existing account 
   t.after(() => app.close());
   const read = await send(app, '/api/account/status');
   assert.deepEqual(read.value, { authenticated: false, loginMode: 'single-password' });
+  const nativeHtml = await readFile(
+    new URL('../src/account-ui/login-native.html', import.meta.url),
+    'utf8'
+  );
+  const nativeCss = await readFile(
+    new URL('../src/account-ui/login-native.css', import.meta.url),
+    'utf8'
+  );
+  const nativeScript = (await readBrowserAsset('login-native.mjs')).toString();
+  for (const endpoint of ['/account/login', '/account/', '/account']) {
+    const response = await send(app, endpoint);
+    assert.equal(response.status, 200);
+    assert.equal(response.text, nativeHtml);
+  }
+  assert.equal((await send(app, '/account/login.css')).text, nativeCss);
+  assert.equal((await send(app, '/account/login.mjs')).text, nativeScript);
+  assert.equal((await send(app, '/account/login-native.mjs')).status, 401);
   for (const endpoint of ['/account/login', '/account/login.mjs', '/api/account/status']) {
     const result = await send(app, endpoint);
     assert.equal(result.status, 200);
@@ -523,6 +558,11 @@ test('single-password is exclusively mapped server-side to the existing account 
     mutation(app, '/api/auth/sign-in/email', body, undefined, headers);
   for (const body of [creds[0], creds[1], { password: creds[0].password, subject: 'fixture-1' }])
     assert.equal((await login(body)).status, 400);
+  // The compatibility UI never adds a second public AccountSite sign-in route.
+  const legacyRoute = await mutation(app, '/api/auth/sign-in/password', {
+    password: creds[0].password
+  });
+  assert.equal(legacyRoute.status, 404);
   assert.equal(auth.seen.length, 0);
   const wrong = await login({ password: creds[1].password });
   assert.equal(wrong.status, 401);

@@ -9,22 +9,16 @@
 </head>
 <body>
 <main class="login-layout">
-  <div class="login-shell">
   <header class="login-brand">
-    <div class="brand-lockup">
-      <span class="brand-mark" aria-hidden="true">F</span>
-      <span>Fundlix</span>
-    </div>
-    <p class="brand-kicker">你的私人财富工作台</p>
-    <p class="brand-value">让投资研究与家庭财富规划更有条理。</p>
-    <p class="brand-detail">从了解持仓、查找资料，到梳理长期目标，都在一个工作台完成。</p>
+    <div class="brand-mark" aria-hidden="true">F</div>
+    <span>Fundlix</span>
   </header>
   <section class="login-card" aria-labelledby="login-heading">
-    <p class="eyebrow">账号登录</p>
+    <p class="eyebrow">私人财富工作台</p>
     <h1 id="login-heading">欢迎回来</h1>
     <p id="login-help" class="muted">使用已经开通的账号登录，继续你的研究与财富规划。</p>
-    <form id="login" hidden aria-describedby="login-help status">
-      <label id="email-label" for="email">账号邮箱</label>
+    <form id="login" aria-describedby="login-help status">
+      <label for="email">账号邮箱</label>
       <input id="email" type="email" required autocomplete="username" placeholder="name@example.com">
       <label for="password">密码</label>
       <input id="password" type="password" required autocomplete="current-password">
@@ -36,9 +30,8 @@
       <button type="button" id="logout">退出登录</button>
     </section>
     <p id="status" role="status" aria-live="polite"></p>
-    <p class="login-note"><span class="note-icon" aria-hidden="true">i</span><span>当前不开放自助注册。如需开通或恢复账号，请联系管理员。</span></p>
+    <p class="login-note">工作台不开放自行注册。如需开通或恢复账号，请联系管理员。</p>
   </section>
-  </div>
 </main>
 </body>
 </html>

@@ -1812,7 +1812,9 @@ test(
           }
           if (request.method() !== 'GET' && !path.startsWith('/api/auth/')) {
             writes.push(path);
-            return send({ error: 'UNEXPECTED_WRITE' }, 405);
+            return path.endsWith('/messages')
+              ? send({ error: 'FIXTURE_RECEIPT_UNAVAILABLE' }, 503)
+              : send({ error: 'UNEXPECTED_WRITE' }, 405);
           }
           return request.continue();
         });
@@ -1825,9 +1827,9 @@ test(
           (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
         )
           await page.click('#history-toggle');
-        await page.click('[data-conversation="' + older + '"]');
-        const selected = () =>
-          page.waitForFunction(
+        await page.locator('[data-conversation="' + older + '"]').click();
+        const selected = async () => {
+          await page.waitForFunction(
             (id) =>
               document
                 .querySelector('[data-conversation="' + id + '"]')
@@ -1835,6 +1837,9 @@ test(
             {},
             older
           );
+          await page.waitForSelector('[data-turn-id="' + messageId + '"]');
+          await page.waitForSelector('#question:not([disabled])');
+        };
         const timeline = async () => {
           if (
             (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
@@ -1844,6 +1849,45 @@ test(
           await page.waitForSelector('#timeline-items > li');
         };
         await selected();
+        // Browser Back/Forward must restore both the selected conversation and its
+        // actual transcript, not just mutate the address of the unrelated chat.
+        if (
+          (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
+        )
+          await page.click('#history-toggle');
+        await page.locator('[data-conversation="' + newest + '"]').click();
+        await page.waitForFunction(
+          (id) =>
+            document
+              .querySelector('[data-conversation="' + id + '"]')
+              ?.getAttribute('aria-current') === 'true',
+          {},
+          newest
+        );
+        await page.waitForSelector('#question:not([disabled])');
+        await page.goBack();
+        await selected();
+        await page.waitForFunction(
+          (q) => document.querySelector('#transcript').textContent.includes(q),
+          {},
+          question
+        );
+        assert.equal(new URL(page.url()).hash, '#' + older);
+        await page.goForward();
+        await page.waitForFunction(
+          (id) =>
+            document
+              .querySelector('[data-conversation="' + id + '"]')
+              ?.getAttribute('aria-current') === 'true' &&
+            !document.querySelector('#transcript').textContent.includes('合成的历史问题'),
+          {},
+          newest
+        );
+        assert.equal(new URL(page.url()).hash, '#' + newest);
+        // Return to the older conversation for the already-qualified timeline roundtrip.
+        await page.goBack();
+        await selected();
+        await page.waitForSelector('[data-turn-id="' + messageId + '"]');
         // A bare conversation anchor must not be replaced by the latest chat.
         await timeline();
         assert.equal(reads.at(-1), a);
@@ -1862,15 +1906,34 @@ test(
         assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), pinned);
         await page.click('#timeline-return');
         await selected();
+        await page.waitForSelector('[data-turn-id="' + messageId + '"]');
+        await page.waitForSelector('#question:not([disabled])');
         assert.equal(page.url(), app.origin + pinned);
         // A stale original Workspace must clear the return target; a refresh
         // obtains the new authorized timeline but never the old conversation.
         const stale = '/timeline#return=' + older + '&workspace=' + a;
         scope = b;
-        await page.goto(app.origin + stale);
-        await page.waitForFunction(() =>
-          document.querySelector('#timeline-status').textContent.includes('工作台已切换')
-        );
+        const staleUrl = app.origin + stale;
+        const readsBeforeStale = reads.length;
+        try {
+          await page.goto(staleUrl);
+        } catch (error) {
+          // The actual page can replace the stale address before Chrome settles
+          // this navigation. No other navigation or browser error is accepted.
+          if (!(error instanceof Error) || error.message !== 'net::ERR_ABORTED at ' + staleUrl)
+            throw error;
+        }
+        await page.waitForFunction(() => {
+          const status = document.querySelector('#timeline-status');
+          return (
+            location.pathname === '/timeline' &&
+            location.hash === '#workspace-changed' &&
+            !!status?.getClientRects().length &&
+            status.textContent.includes('工作台已切换')
+          );
+        });
+        assert.equal(page.url(), app.origin + '/timeline#workspace-changed');
+        assert.deepEqual(reads.slice(readsBeforeStale), [a]);
         assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), '/');
         assert.equal((await page.$$('#timeline-items > li')).length, 0);
         await page.click('#timeline-reset');
@@ -1883,6 +1946,62 @@ test(
         await page.waitForSelector('#timeline-items > li');
         assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), '/');
         assert.deepEqual(writes, []);
+        // A failed submission leaves an unknown original request. Browser
+        // history must not select another conversation or silently dispatch it.
+        await page.goto(app.origin + '/');
+        await page.waitForSelector('#question:not([disabled])');
+        if (
+          (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
+        )
+          await page.click('#history-toggle');
+        await page.locator('[data-conversation="' + older + '"]').click();
+        await selected();
+        await page.waitForSelector('[data-turn-id="' + messageId + '"]');
+        await page.waitForSelector('#question:not([disabled])');
+        if (
+          (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
+        )
+          await page.click('#history-toggle');
+        await page.locator('[data-conversation="' + newest + '"]').click();
+        await page.waitForFunction(
+          (id) =>
+            document
+              .querySelector('[data-conversation="' + id + '"]')
+              ?.getAttribute('aria-current') === 'true',
+          {},
+          newest
+        );
+        await page.waitForSelector('#question:not([disabled])');
+        await page.type('#question', '合成的结果未知问题');
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(
+          () =>
+            document.querySelector('#send').dataset.retry === 'true' &&
+            !document.querySelector('#send').disabled
+        );
+        await page.evaluate(() => {
+          const events = [];
+          window.addEventListener('hashchange', (event) => events.push(new URL(event.newURL).hash));
+          window.fixtureNavigationEvents = events;
+        });
+        await page.goBack();
+        await page.waitForFunction(
+          (target, current) =>
+            window.fixtureNavigationEvents.includes('#' + target) &&
+            location.hash === '#' + current,
+          {},
+          older,
+          newest
+        );
+        assert.equal(
+          await page.$eval('[data-conversation="' + newest + '"]', (e) =>
+            e.getAttribute('aria-current')
+          ),
+          'true'
+        );
+        assert.equal(await page.$eval('#send', (e) => e.dataset.retry), 'true');
+        assert.equal(await page.$eval('#question', (e) => e.value), '合成的结果未知问题');
+        assert.deepEqual(writes, ['/api/conversations/' + newest + '/messages']);
         assert.deepEqual(faults, []);
       } finally {
         await context.close();

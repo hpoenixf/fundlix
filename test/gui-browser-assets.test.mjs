@@ -40,6 +40,7 @@ test('only browser-only authors are excluded; compiled output matches every name
     'gui.mts',
     'home-recommendations.mts',
     'household-entry.mts',
+    'login-native.mts',
     'login.mts',
     'owner-memory.mts',
     'owner-timeline.mts',
@@ -63,6 +64,7 @@ test('only browser-only authors are excluded; compiled output matches every name
     'household-entry',
     'gui',
     'login',
+    'login-native',
     'markdown',
     'owner-memory',
     'owner-timeline',
@@ -74,15 +76,16 @@ test('only browser-only authors are excluded; compiled output matches every name
     'public-pdf-navigation',
     'workspace-action-card'
   ]) {
+    const accountAsset = name === 'login' || name === 'login-native';
     const source = await readFile(
-      guiFile(name === 'login' ? '../account-ui/login.mts' : name + '.mts'),
+      guiFile(accountAsset ? '../account-ui/' + name + '.mts' : name + '.mts'),
       'utf8'
     );
     const obsolete =
       name === 'guest'
         ? '../guest-ui/guest.mjs'
-        : name === 'login'
-          ? '../account-ui/login.mjs'
+        : accountAsset
+          ? '../account-ui/' + name + '.mjs'
           : name + '.mjs';
     await assert.rejects(access(guiFile(obsolete)), { code: 'ENOENT' });
     const output = new URL(name + '.mjs', browserOutput);

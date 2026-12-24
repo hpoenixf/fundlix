@@ -317,13 +317,20 @@ export async function startAccountSite(options: AccountSiteOptions) {
   )
     throw err(400, 'ACCOUNT_SITE_CONFIG');
   const assets = new Map<string, [Buffer, string]>();
-  for (const [route, [file, type]] of loginAssets)
+  // The default presentation is the immutable previously released one while
+  // existing managed installations still use its password proxy. Only the
+  // already validated native Owner mode chooses the new internal assets.
+  // Keep the public paths, auth handler, session and transport checks unchanged.
+  for (const [route, [file, type]] of loginAssets) {
+    const selected =
+      singleAccountEmail === undefined ? file : file.replace('login.', 'login-native.');
     assets.set(route, [
-      await (file.endsWith('.mjs')
-        ? readBrowserAsset(file)
-        : readFile(new URL('../account-ui/' + file, import.meta.url))),
+      await (selected.endsWith('.mjs')
+        ? readBrowserAsset(selected)
+        : readFile(new URL('../account-ui/' + selected, import.meta.url))),
       type
     ]);
+  }
   let closing: Promise<void> | undefined;
   async function handle(req: IncomingMessage, res: ServerResponse) {
     try {

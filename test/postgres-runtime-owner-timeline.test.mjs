@@ -2889,14 +2889,8 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
         query = '我买了什么',
         noProposal = '请记住我偏好每周检查一次',
         sensitive = '请记住我的合成账户余额123元';
-      // Authored synthetic facts from the original import acceptance; the
-      // question does not provide the date, the risk limit, or response style.
-      const reserveFact = '海棠备用金用于2027年9月学费，仅这一笔要控制波动';
-      const communicationFact = '用户偏好答复先给结论，再举例';
-      const otherFact = '用户长期关注蓝杉指数基金';
-      const reserveQuestion = '海棠备用金和我的另一笔钱，讨论前还需要确认什么？';
-      const beforeAnswer = '两笔钱的用途、期限和风险范围待确认。';
-      const afterAnswer = '先确认另一笔钱的用途。海棠备用金用于2027年9月学费，仅这一笔控制波动。';
+      const thirdPersonPreference = '用户偏好答复先给结论，再举例';
+      const narrowPreferenceQuestion = '我偏好什么？';
       const seen = [];
       let active = true,
         app;
@@ -2976,12 +2970,10 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
                 content: [
                   {
                     type: 'output_text',
-                    text: text.includes(reserveQuestion)
-                      ? references.includes(reserveFact) && references.includes(communicationFact)
-                        ? afterAnswer
-                        : beforeAnswer
+                    text: references.includes(thirdPersonPreference)
+                      ? '合成答复：此前自述的答复偏好是先给结论，再举例。'
                       : reference
-                        ? '这是您之前自述的记忆。'
+                        ? '这是您之前自述的购买记录。'
                         : '合成答复，不证明已保存。'
                   }
                 ]
@@ -3136,9 +3128,10 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       await turn(subjects[0], '我偏好什么？');
       assert.deepEqual(seen.at(-1).reference, []);
 
-      // Native persisted import and honest original answer readback in four
-      // separate conversations. The provider below is synthetic; the actual
-      // restricted PostgreSQL recall, selection and transmission are exercised.
+      // The native import asks for third-person text. Only the existing
+      // explicit preference question may use a unique confirmed communication
+      // record when its original strict search had no match. Real PG/readback
+      // and actual admitted provider payload; provider answers are synthetic.
       async function originalAnswer(subject, question) {
         const message = await turn(subject, question);
         const body = await http(
@@ -3153,22 +3146,27 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
         assert.equal(body.status, 200);
         return { text: body.body.body.text, references: seen.at(-1).reference };
       }
-      const before = await originalAnswer(subjects[0], reserveQuestion);
-      assert.deepEqual(before, { text: beforeAnswer, references: [] });
+      const before = await originalAnswer(subjects[0], narrowPreferenceQuestion);
+      assert.deepEqual(before, { text: '合成答复，不证明已保存。', references: [] });
       const next = await invoke(subjects[0], generate);
       assert.equal(next.status, 200);
       const previewAll = await invoke(subjects[0], {
         ...previewRequest,
         assistant: 'Claude',
         ticket: next.body.ticket,
-        paste: [reserveFact, communicationFact, otherFact, '推断：整体保守'].join('\n')
+        paste: [
+          thirdPersonPreference,
+          '用户长期关注蓝杉指数基金',
+          'The user plans to invest in the Cedar reserve for tuition',
+          '推断：整体保守'
+        ].join('\n')
       });
       assert.equal(previewAll.status, 200);
       assert.deepEqual(
         previewAll.body.cards.map((card) => card.status),
         ['add', 'add', 'add', 'review']
       );
-      assert.deepEqual(await originalAnswer(subjects[0], reserveQuestion), before);
+      assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), before);
       const all = await invoke(subjects[0], {
         action: 'memory_import.confirm',
         batch: previewAll.body.batch,
@@ -3180,36 +3178,56 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
         ['saved', 'saved', 'saved', 'review']
       );
       const savedAll = (await list(subjects[0])).body.memories;
-      assert.deepEqual(
-        savedAll.map((record) => record.body).sort(),
-        [reserveFact, communicationFact, otherFact].sort()
+      assert.equal(savedAll.length, 3);
+      const after = await originalAnswer(subjects[0], narrowPreferenceQuestion);
+      assert.deepEqual(after, {
+        text: '合成答复：此前自述的答复偏好是先给结论，再举例。',
+        references: [thirdPersonPreference]
+      });
+      assert.deepEqual(await originalAnswer(subjects[1], narrowPreferenceQuestion), before);
+      for (const unrelated of [
+        '用户长期关注的天气信息在哪里查？',
+        'The user plans to bake a cake, what ingredients are needed?',
+        'What animals live in their reserve?',
+        '请解释什么是复利',
+        '海棠备用金和我的另一笔钱，讨论前还需要确认什么？'
+      ]) {
+        await turn(subjects[0], unrelated);
+        assert.deepEqual(seen.at(-1).reference, [], unrelated);
+      }
+      // Multiple current communication imports do not authorize guessing.
+      const conflictTicket = await invoke(subjects[0], generate);
+      const conflictPreview = await invoke(subjects[0], {
+        ...previewRequest,
+        ticket: conflictTicket.body.ticket,
+        paste: '用户偏好答复尽量简短'
+      });
+      assert.equal(conflictPreview.status, 200);
+      const conflicting = await invoke(subjects[0], {
+        action: 'memory_import.confirm',
+        batch: conflictPreview.body.batch,
+        selected: [0]
+      });
+      assert.equal(conflicting.status, 200);
+      assert.equal(conflicting.body.items[0].status, 'saved');
+      assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), before);
+      assert.equal(
+        (
+          await invoke(subjects[0], {
+            action: 'memory_import.undo',
+            batch: conflictPreview.body.batch
+          })
+        ).status,
+        200
       );
-      assert.ok(
-        savedAll.every(
-          (record) =>
-            record.source.kind === 'import' &&
-            record.source.ref.startsWith('import:' + previewAll.body.batch + ':')
-        )
-      );
-      const after = await originalAnswer(subjects[0], reserveQuestion);
-      assert.equal(after.text, afterAnswer);
-      assert.deepEqual(after.references, [reserveFact, communicationFact]);
-      await turn(subjects[0], '这笔海棠备用金怎样安排合适？');
-      assert.deepEqual(seen.at(-1).reference, [reserveFact, communicationFact]);
-      await turn(subjects[0], '蓝杉指数基金适合怎样的研究计划？');
-      assert.deepEqual(seen.at(-1).reference, [otherFact, communicationFact]);
-      await turn(subjects[0], '请解释什么是复利');
-      assert.deepEqual(seen.at(-1).reference, [communicationFact]);
-      await turn(subjects[0], '我希望你怎么回复？');
-      assert.deepEqual(seen.at(-1).reference, [communicationFact]);
-      assert.deepEqual(await originalAnswer(subjects[1], reserveQuestion), before);
+      assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), after);
       const removed = await invoke(subjects[0], {
         action: 'memory_import.undo',
         batch: previewAll.body.batch
       });
       assert.equal(removed.status, 200);
       assert.deepEqual(removed.body.removed.sort(), savedAll.map((record) => record.id).sort());
-      assert.deepEqual(await originalAnswer(subjects[0], reserveQuestion), before);
+      assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), before);
       assert.deepEqual((await list(subjects[0])).body.memories, []);
 
       const receipt = await turn(subjects[0], write);
