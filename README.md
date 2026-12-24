@@ -106,9 +106,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v2.2.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.2.1) · Natural research tools, owner-scoped memory, authorized linked originals and clearer scheduled intent.** [Scope and verification](docs/handoffs/v2.2.1-release-preflight.md)
 - **[v2.2.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.2.0) · Plan household cash flow and retirement changes, recover original research actions and trace authorized evidence.** [Scope and verification](docs/handoffs/v2.2.0-release-preflight.md)
 - **[v2.1.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.2) · Freeze risk-based 10/20/30-question evaluation plans and preserve exact release evidence.** [Scope and verification](docs/handoffs/v2.1.2-release-preflight.md)
-- **[v2.1.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.1.1) · Compare account and investor returns, replay cash dividends and check which QDII valuations were available on a given date.** [Scope and verification](docs/handoffs/v2.1.1-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
