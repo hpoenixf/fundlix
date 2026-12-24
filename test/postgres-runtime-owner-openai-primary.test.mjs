@@ -34,6 +34,8 @@ import {
 import { runDueScheduledTasks } from '../src/schedule/tasks.mts';
 import { openPostgresDailyWatch } from '../src/gui-host/daily-postgres.mts';
 import { dailyWatchConfigVersion } from '../src/research-project/project.mts';
+import { mockWebNetwork } from './fixtures/web-network.mjs';
+import { multiPagePdf } from './fixtures/native-table-pdf.mjs';
 
 const testPostgres = process.env.OPEN_ETF_TEST_POSTGRES_URL;
 const key = 'synthetic-do-not-use-as-credential';
@@ -817,12 +819,33 @@ test(
         if (value === undefined) delete process.env[name];
         else process.env[name] = value;
     });
-    const liveConfig = { ...config, connectivity: { web: true, linkedPdf: true } };
+    const liveConfig = { ...config, connectivity: { web: true } };
     const approved = prepareGuiLiveConfig(liveConfig, noGo()).config;
     const project = await createResearchProject({ directory: projectDir, config: approved });
     await initializeEmptyDaily(projectDir);
     const stableBytes = await readFile(join(projectDir, 'project.json'));
     const calls = [];
+    const originalUrl = 'https://native-owner-public.example.com/release';
+    const linkedUrl = 'https://native-owner-public.example.com/annual.pdf';
+    const publicNetwork = mockWebNetwork(t, {
+      passthroughLoopback: true,
+      routes: {
+        'https://native-owner-public.example.com/robots.txt': {
+          body: 'User-agent: *\nAllow: /\n'
+        },
+        [originalUrl]: {
+          body:
+            '<html><body><p>Synthetic public release.</p><a href="' +
+            linkedUrl +
+            '">Public annual PDF</a></body></html>',
+          headers: { 'content-type': 'text/html' }
+        },
+        [linkedUrl]: {
+          body: multiPagePdf([[[740, [50, 'Synthetic public linked PDF page one.']]]]),
+          headers: { 'content-type': 'application/pdf' }
+        }
+      }
+    });
     const opts = {
       projectDir,
       expectedExistingProjectId: project.projectId,
@@ -887,18 +910,59 @@ test(
           });
         }
 
+        assert.ok(
+          body.input.some(
+            (item) => item.role === 'user' && String(item.content).includes('Ordinary new turn')
+          )
+        );
+        const results = body.input.filter((item) => item.type === 'function_call_output');
+        const tool = (callId, name, args) => ({
+          type: 'function_call',
+          status: 'completed',
+          call_id: callId,
+          name,
+          arguments: JSON.stringify(args)
+        });
+        let output;
+        if (!results.length) {
+          assert.ok(body.tools.some(({ name }) => name === 'public_web_read'));
+          assert.ok(body.tools.some(({ name }) => name === 'public_web_linked_pdf_page'));
+          output = tool('call_public_html', 'public_web_read', { url: originalUrl });
+        } else if (results.length === 1) {
+          const html = JSON.parse(results[0].output).value;
+          assert.equal(html.readOutcome.status, 'verified');
+          output = tool('call_public_pdf', 'public_web_linked_pdf_page', {
+            linkId: html.pdfLinks.links[0].id,
+            page: 1
+          });
+        } else {
+          const html = JSON.parse(results[0].output).value;
+          const pdf = JSON.parse(results[1].output).value;
+          assert.match(pdf.text, /Synthetic public linked PDF page one/);
+          assert.equal(pdf.readOutcome.status, 'verified');
+          output = {
+            type: 'message',
+            role: 'assistant',
+            status: 'completed',
+            content: [
+              {
+                type: 'output_text',
+                text:
+                  'Synthetic public release. [[WEB:' +
+                  html.manifestSha256 +
+                  ':1]]\n\n' +
+                  'Linked PDF page one. [[PDF:' +
+                  pdf.sourceRef +
+                  ']]'
+              }
+            ]
+          };
+        }
         return Response.json({
           object: 'response',
           model: OPENAI_RESPONSES_MODEL,
           status: 'completed',
-          output: [
-            {
-              type: 'message',
-              role: 'assistant',
-              status: 'completed',
-              content: [{ type: 'output_text', text: 'Ordinary synthetic answer.' }]
-            }
-          ]
+          output: [output]
         });
       }
     };
@@ -1065,19 +1129,51 @@ test(
     await send(path + '/messages', pdfInput, 202);
     assert.equal(calls.length, 3, 'accepted PDF replay must not dispatch');
     await send(path + '/messages', { messageId: 'after-pdf', question: 'Ordinary new turn' }, 202);
-    for (let n = 0; n < 150; n++) {
+    for (let n = 0; n < 250; n++) {
       const { messages } = await send(path);
       const m = messages.find(({ id }) => id === 'after-pdf');
       if (m && !m.working && m.status === 'completed') break;
-      if (n === 149) assert.fail('ordinary turn after attachment did not settle');
+      if (n === 249 || m?.status === 'failed')
+        assert.fail('ordinary turn after attachment did not settle');
       await sleep(25);
     }
-    const wire = JSON.stringify(calls.at(-1));
-    assert.ok(calls.at(-1).tools.some(({ name }) => name === 'public_web_read'));
+    const wire = JSON.stringify(calls.slice(3));
+    assert.ok(calls[3].tools.some(({ name }) => name === 'public_web_read'));
+    assert.ok(calls[3].tools.some(({ name }) => name === 'public_web_linked_pdf_page'));
+    const { messages: ordinaryMessages } = await send(path);
+    const ordinary = ordinaryMessages.find(({ id }) => id === 'after-pdf');
+    const { definition } = await (
+      await import('../src/research-project/project.mts')
+    ).inspectResearchTask({ projectDir, runId: ordinary.runId });
+    const { ORIGINAL_READ_OUTCOME } = await import('../src/web/original-read-outcome.mts');
+    assert.equal(definition.ownerEvidenceReadRevision, ORIGINAL_READ_OUTCOME);
+    assert.equal(definition.config.ownerConnectivity.linkedPdf, undefined);
+    assert.equal(definition.config.ownerConnectivity.evidenceReadOutcomes, undefined);
     assert.ok(!wire.includes(completedPdf.output.sources[0].text.trim()));
     assert.ok(!wire.includes(pdfInput.question));
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, 6);
+    assert.deepEqual(
+      publicNetwork.calls.map((row) => row.url),
+      [
+        'https://native-owner-public.example.com/robots.txt',
+        originalUrl,
+        'https://native-owner-public.example.com/robots.txt',
+        linkedUrl
+      ]
+    );
 
+    const beforeRead = publicNetwork.calls.length;
+    const sources = await send(path + '/messages/after-pdf/sources');
+    assert.ok(
+      sources.readSources.some(
+        (row) =>
+          row.kind === 'web-pdf-original-page' &&
+          row.url === linkedUrl &&
+          row.cited === true &&
+          row.readOutcome.status === 'verified'
+      )
+    );
+    assert.equal(publicNetwork.calls.length, beforeRead, 'cold evidence reads never fetch again');
     assert.deepEqual(await readFile(join(projectDir, 'project.json')), stableBytes);
   }
 );

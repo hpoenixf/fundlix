@@ -1,3 +1,4 @@
+import { ownerWebCapabilities } from '../research-project/config.mts';
 import {
   PROFILE as PUBLIC_SOFR_PROFILE,
   readPublicSofrEvidence
@@ -946,8 +947,8 @@ export async function submitConversationMessage({
       !authorization?.providerApproved ||
       !authorization?.dataApproved ||
       !authorization?.costApproved ||
-      (await inspectResearchProject({ projectDir: loc.projectDir })).config.ownerConnectivity
-        ?.linkedPdf !== true)
+      !ownerWebCapabilities((await inspectResearchProject({ projectDir: loc.projectDir })).config)
+        .linkedPdf)
   )
     fail('CONVERSATION_LINKED_PDF_UNAVAILABLE');
   const geminiPublicSha256 = approveGeminiPublic === true ? sha256(text) : undefined;

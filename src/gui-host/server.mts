@@ -1,3 +1,4 @@
+import { ownerWebCapabilities } from '../research-project/config.mts';
 import { scheduledIdleTask } from './scheduled-idle.mts';
 import { accountMemory } from '../owner-memory/account.mts';
 import { readScheduleManagement } from './schedule-management-read.mts';
@@ -643,7 +644,12 @@ async function openWorkspace(
     workerCapacity = ownerAdmission ? 5 : 1;
   const needsConsent = live && !freeform;
   const reasoningEffort = offerReasoningEffort(expectedConfig);
-  const connectivity = expectedConfig.ownerConnectivity ?? {};
+  const webCapabilities = ownerWebCapabilities(expectedConfig);
+  const connectivity = {
+    ...expectedConfig.ownerConnectivity,
+    ...(webCapabilities.linkedPdf ? { linkedPdf: true } : {}),
+    ...(webCapabilities.evidenceReadOutcomes ? { evidenceReadOutcomes: true } : {})
+  };
   const chartAvailable = freeform;
   // The managed Owner Web already has one authenticated, Project-bound live
   // route. Its local chart capabilities need no second feature opt-in or

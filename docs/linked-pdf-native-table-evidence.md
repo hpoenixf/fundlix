@@ -29,8 +29,10 @@ A URL or matching number alone does not prove the selected row/column or
 justify rendering a chart as verified.
 
 ## Interactive chain
-For the managed, authenticated Owner account Web, authorized linked public
-PDF plus available controlled chart compute is sufficient. Legacy local
+For the managed, authenticated Owner account Web, existing authorized public
+web access includes bounded linked PDF reading. No separate linked-PDF or
+original-evidence feature switch is required on new Runs; chart-table operations
+still require the existing local compute to be available. Legacy local
 preview routes retain their explicit `ETF_GUI_PDF_CHART_CHAIN=1` policy.
 In either case, a new interactive Run
 pins linked-PDF adapter 4 and chart compute profile 4. Older Runs keep
