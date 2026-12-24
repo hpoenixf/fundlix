@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
 import { createOwnerMemoryHandler } from './http.mts';
 import { createOwnerMemoryStore } from './pg.mts';
+import type { ImportHost } from './import.mts';
 
 // A local lexical index for owner-entered and conversational text. Never mix these features
 // with a semantic encoder, or send the user's memory to a model on save.
@@ -41,21 +42,55 @@ export function accountMemory(connectionString: string, trustedOrigin: string, p
   const scope = createHash('sha256')
     .update(JSON.stringify(['account-memory@1', projectId]))
     .digest('hex');
-  const store = createOwnerMemoryStore({
-    db: {
-      query: (sql, values) =>
-        withPostgresRuntimeScope(connectionString, { scope }, (tx) => tx.query(sql, values))
-    },
-    dimensions,
-    embeddingSpace: 'account-char-bigram@1',
-    embed: encode,
-    captureEmbedLocal: encode,
-    conversationAnchors: selfReportAnchors
+  // One encoding space and store implementation for hand-entered, captured,
+  // imported and recalled preferences. The native restricted runtime owns the
+  // transaction and its existing per-scope lock; no additional pool or schema.
+  const makeStore = (db: Parameters<typeof createOwnerMemoryStore>[0]['db']) =>
+    createOwnerMemoryStore({
+      db,
+      dimensions,
+      embeddingSpace: 'account-char-bigram@1',
+      embed: encode,
+      captureEmbedLocal: encode,
+      conversationAnchors: selfReportAnchors
+    });
+  const store = makeStore({
+    query: (sql, values) =>
+      withPostgresRuntimeScope(connectionString, { scope }, (tx) => tx.query(sql, values))
   });
-  const handle = createOwnerMemoryHandler({
+  const memoryImport: ImportHost = {
+    // The management action is already an explicit, validated invocation of
+    // exactly one deterministic template tool. There is no private-text or
+    // paid-provider call needed to choose that template.
+    chooseTool: async ({ tool }) => tool,
+    withStore(workspace, work) {
+      if (workspace !== scope) throw Error('OWNER_MEMORY_SCOPE_CHANGED');
+      // Commit only confirmed SQL effects. If any SQL statement fails, the
+      // existing native transaction rolls back and the handler fails closed.
+      return withPostgresRuntimeScope(connectionString, { scope }, (tx) => work(makeStore(tx)));
+    }
+  };
+  // The account router selected this exact workspace. Only the server's
+  // existing revalidation callback, never a Request header or body, can prove
+  // that it is a currently authenticated, non-temporary import session.
+  const sessions = new WeakMap<Request, () => Promise<boolean>>();
+  const handler = createOwnerMemoryHandler({
     trustedOrigin,
     store,
-    resolveSession: () => ({ role: 'owner', workspaceId: scope })
+    memoryImport,
+    async resolveSession(request) {
+      const current = sessions.get(request);
+      if (!current) return { role: 'owner', workspaceId: scope };
+      return (await current()) ? { role: 'owner', workspaceId: scope, temporary: false } : null;
+    }
   });
+  async function handle(request: Request, current?: () => Promise<boolean>) {
+    if (current) sessions.set(request, current);
+    try {
+      return await handler(request);
+    } finally {
+      sessions.delete(request);
+    }
+  }
   return { handle, store, scope };
 }

@@ -184,6 +184,8 @@ test('auth is a mandatory backend boundary; only intended public paths are expos
     '/api/workspace',
     '/gui.mjs',
     '/gui.css',
+    '/workspace-card.mjs',
+    '/workspace-action-card.mjs',
     '/markdown.mjs',
     '/markdown-citations.mjs',
     '/vendor/marked-16.4.2.mjs',
@@ -268,6 +270,8 @@ test('two accounts have distinct durable Projects and old cookies cannot replay 
     '/vendor/marked-16.4.2.mjs',
     '/financial-chart-view.mjs',
     '/owner-memory.mjs',
+    '/workspace-card.mjs',
+    '/workspace-action-card.mjs',
     '/home-recommendations.mjs',
     '/schedule-management-page.mjs'
   ]) {

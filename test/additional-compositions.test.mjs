@@ -249,7 +249,14 @@ test('Skill and actual stdio MCP compose Worker reconnect after safe stop with o
         connect
       });
     prepared = await assemble();
-    store = await openSession({ directory: join(dir, 'session'), leaseMs: 5000 });
+    // This checks safe stop and reconnect, not wall-clock lease expiry (covered separately).
+    // A slow runner must not turn the original, correctly fenced work into a stale writer.
+    const leaseClock = Date.now();
+    store = await openSession({
+      directory: join(dir, 'session'),
+      clock: () => leaseClock,
+      leaseMs: 5000
+    });
     const stop = new AbortController();
     const options = {
       question: 'Read the enabled Skill then acquire the original MCP page.',
@@ -288,6 +295,10 @@ test('Skill and actual stdio MCP compose Worker reconnect after safe stop with o
     assert.equal(calls, 0);
     const paused = await workRun({ ...options, hostSignal: stop.signal });
     assert.equal(paused.workerStatus, 'interrupted');
+    assert.equal(paused.run.status, 'active');
+    assert.deepEqual(paused.interruption, { effectsStopped: true, leaseReleased: true });
+    assert.equal(paused.run.owner, null);
+    assert.equal(paused.run.leaseUntil, 0);
     assert.equal(calls, 1);
     await prepared.close();
     assert.throws(() => process.kill(pids[0], 0), { code: 'ESRCH' });
@@ -298,10 +309,17 @@ test('Skill and actual stdio MCP compose Worker reconnect after safe stop with o
       durable: { ...options.durable, onCheckpoint: undefined }
     };
     const done = await workRun(resumed);
-    assert.equal(done.run.status, 'completed');
+    assert.equal(done.run.status, 'completed', `${done.workerStatus}/${done.observationCode}`);
+    assert.equal(done.workerStatus, 'settled');
+    assert.equal(done.run.fence, paused.run.fence + 1);
+    assert.equal(done.run.owner, null);
+    assert.equal(done.run.leaseUntil, 0);
     assert.ok(done.publication);
     assert.equal(calls, 4);
-    await workRun(resumed);
+    const reopened = await workRun(resumed);
+    assert.equal(reopened.run.status, 'completed');
+    assert.equal(reopened.run.fence, done.run.fence);
+    assert.deepEqual(reopened.publication, done.publication);
     assert.equal(calls, 4);
   } finally {
     await prepared?.close();

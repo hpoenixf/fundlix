@@ -222,6 +222,16 @@ test(
       throw err;
     }
     await waitCard('已保存记忆');
+    const receipt = await page.evaluate(
+      async () =>
+        (await (await fetch('/api/conversations/' + location.hash.slice(1))).json()).messages[0]
+    );
+    assert.equal(receipt.actionCards[0].schemaVersion, 'workspace-action-card@1');
+    assert.equal(receipt.actionCards[0].status, 'succeeded');
+    assert.deepEqual(receipt.actionCards[0].receipt, {
+      id: receipt.memoryCapture.id,
+      version: receipt.memoryCapture.version
+    });
     assert.deepEqual(captured, [{ body: '我更喜欢先看结论', confirmed: false }]);
     await page.reload();
     await waitCard('已保存记忆');

@@ -700,14 +700,20 @@ test(
         await page.locator('#owner-timeline-link:not([hidden])').waitFor({ state: 'attached' });
         if (width === 390 && !(await page.locator('#owner-timeline-link').isVisible()))
           await page.locator('#history-toggle').click();
+        const entry = await page.locator('#owner-timeline-link').getAttribute('href');
+        const returnScope = entry.includes('&workspace=') ? ownerBinding : undefined;
         await page.locator('#owner-timeline-link').click();
-        await page.waitForURL(origin + '/timeline');
+        await page.waitForURL(origin + entry);
         await page.locator('#timeline-items > li').nth(19).waitFor();
         const calls = () => requests.filter((req) => req.path.startsWith('/api/owner-timeline'));
         const bodyCalls = () =>
           requests.filter((req) => req.path.endsWith('/body')).map((req) => req.path);
         assert.equal(calls().length, 1, 'one initial list');
-        assert.equal(calls()[0].binding, undefined, 'the initial marker is server-issued');
+        assert.equal(
+          calls()[0].binding,
+          returnScope,
+          'the prior Workspace marker is bound only when returning'
+        );
         assert.deepEqual(bodyCalls(), [], 'no eager body reads');
         assert.equal(await page.locator('#timeline-items > li').count(), 20);
         assert.equal(await page.getByText('Sibling browser fixture.', { exact: true }).count(), 0);
@@ -3033,10 +3039,105 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
         }
         assert.fail('account memory turn did not complete');
       }
-      assert.equal((await list(subjects[0])).body.memories.length, 0);
+      // The previous external preview host advertised import even though the
+      // native Account mount did not. Exercise the actual signed-in route,
+      // its existing scope/transaction, and the same subsequent recall path.
+      const nativeList = await list(subjects[0]);
+      assert.equal(nativeList.status, 200);
+      assert.equal(nativeList.body.memoryImport, true);
+      assert.deepEqual(nativeList.body.memories, []);
+      const invoke = (subject, data, binding = workspace[subject]?.usageScope) =>
+        http(app, '/api/owner/memories/import', {
+          subject,
+          method: 'POST',
+          body: data,
+          headers: binding ? { [scopeHeader]: binding } : {}
+        });
+      const beforeImport = seen.length;
+      const generate = {
+        action: 'memory_import.generate_prompt',
+        scopes: ['investment', 'communication'],
+        intent: '生成记忆提示词'
+      };
+      assert.equal((await invoke(undefined, generate)).status, 401);
+      assert.equal(
+        (await invoke(subjects[1], generate, workspace[subjects[0]].usageScope)).status,
+        412
+      );
+      const generated = await invoke(subjects[0], generate);
+      assert.equal(generated.status, 200);
+      assert.match(generated.body.prompt, /第三人称/);
+      const importedFact = '我偏好答复先给结论，再举例';
+      const previewRequest = {
+        action: 'memory_import.preview',
+        assistant: 'ChatGPT',
+        ticket: generated.body.ticket,
+        paste: [
+          importedFact + '。',
+          '海棠备用金用于2027年9月学费，仅这一笔要控制波动',
+          '推断：整体保守',
+          '密码 SYNTHETIC_FIXTURE'
+        ].join('\n')
+      };
+      assert.equal((await invoke(subjects[1], previewRequest)).status, 400);
+      const preview = await invoke(subjects[0], previewRequest);
+      assert.equal(preview.status, 200);
+      assert.deepEqual(
+        preview.body.cards.map((card) => card.status),
+        ['add', 'add', 'review', 'skip']
+      );
+      assert.doesNotMatch(JSON.stringify(preview.body), /SYNTHETIC_FIXTURE/);
+      assert.deepEqual((await list(subjects[0])).body.memories, []);
+      const confirm = {
+        action: 'memory_import.confirm',
+        batch: preview.body.batch,
+        selected: [0]
+      };
+      assert.equal((await invoke(subjects[1], confirm)).status, 400);
+      const confirmed = await Promise.all([
+        invoke(subjects[0], confirm),
+        invoke(subjects[0], confirm)
+      ]);
+      assert.ok(confirmed.every((r) => r.status === 200));
+      assert.equal(confirmed.filter((r) => r.body.replay).length, 1);
+      assert.deepEqual(
+        confirmed.find((r) => r.body.items).body.items.map((i) => i.status),
+        ['saved', 'skipped', 'review', 'skipped']
+      );
+      const persisted = (await list(subjects[0])).body.memories;
+      assert.equal(persisted.length, 1);
+      assert.equal(persisted[0].body, importedFact);
+      assert.equal(persisted[0].source.kind, 'import');
+      assert.equal(persisted[0].source.ref, 'import:' + preview.body.batch + ':0');
+      assert.deepEqual((await list(subjects[1])).body.memories, []);
+      assert.equal(seen.length, beforeImport, 'import must not call a model');
+      await turn(subjects[0], '我偏好什么？');
+      assert.deepEqual(seen.at(-1).reference, [importedFact]);
+      await turn(subjects[1], '我偏好什么？');
+      assert.deepEqual(seen.at(-1).reference, []);
+      const undo = { action: 'memory_import.undo', batch: preview.body.batch };
+      assert.equal((await invoke(subjects[1], undo)).status, 400);
+      const undone = await invoke(subjects[0], undo);
+      assert.equal(undone.status, 200);
+      assert.deepEqual(undone.body.removed, [persisted[0].id]);
+      assert.deepEqual((await list(subjects[0])).body.memories, []);
+      await turn(subjects[0], '我偏好什么？');
+      assert.deepEqual(seen.at(-1).reference, []);
+
       const receipt = await turn(subjects[0], write);
       assert.equal(receipt.memoryCapture?.status, 'saved');
       assert.equal(receipt.memoryCapture.body, fact);
+      assert.deepEqual(receipt.actionCards, [
+        {
+          schemaVersion: 'workspace-action-card@1',
+          type: 'memory-update',
+          status: 'succeeded',
+          object: { type: 'owner-memory', id: receipt.memoryCapture.id },
+          decision: receipt.memoryCapture.decision,
+          body: fact,
+          receipt: { id: receipt.memoryCapture.id, version: receipt.memoryCapture.version }
+        }
+      ]);
       const first = (await list(subjects[0])).body.memories;
       assert.equal(first.length, 1);
       assert.equal(first[0].body, fact);

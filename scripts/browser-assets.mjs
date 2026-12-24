@@ -10,6 +10,7 @@ const browserAssets = new Map(
     'answer-sources',
     'answer-feedback',
     'answer-controls',
+    'workspace-action-card',
     'clarification',
     'answer-image',
     'markdown',
@@ -49,6 +50,10 @@ browserAssets.set('markdown-citations', {
   typed: new URL('../src/markdown/markdown-citations.mts', import.meta.url),
   legacy: new URL('../src/gui/markdown-citations.mjs', import.meta.url)
 });
+browserAssets.set('workspace-card', {
+  typed: new URL('../src/actions/workspace-card.mts', import.meta.url),
+  legacy: new URL('../src/gui/workspace-card.mjs', import.meta.url)
+});
 const dist = new URL('../dist/', import.meta.url);
 export const browserOutput = new URL('./browser/', dist);
 const vendor = 'vendor/marked-16.4.2.mjs';
@@ -59,7 +64,10 @@ export const browserOnlyTypeSources = new Set(
   [...browserAssets]
     .filter(
       ([name]) =>
-        name !== 'markdown' && name !== 'markdown-citations' && name !== 'portfolio-intent'
+        name !== 'markdown' &&
+        name !== 'markdown-citations' &&
+        name !== 'portfolio-intent' &&
+        name !== 'workspace-card'
     )
     .map(([, { typed }]) => fileURLToPath(typed))
 );

@@ -69,7 +69,7 @@ const markup = `
 <p data-memory="status" role="status" class="muted memory-status"></p>
 <p data-memory="overview" class="memory-overview" hidden></p>
 <div data-memory="empty" class="memory-empty" hidden><h2>让 Fundlix 记住你的长期偏好</h2><p>例如：日报先写重要变化，或者投资研究优先查原文。点击上方“新增记忆”即可保存；你可以随时停用或修改。</p></div>
-<button type="button" class="secondary" data-import="launch" hidden>发起记忆迁移</button>
+<button type="button" class="secondary" data-import="launch" hidden>导入记忆</button>
 <section data-import="panel" aria-label="记忆迁移" hidden>
   <fieldset data-import="controls">
     <legend>从其他助手带来长期偏好</legend>
@@ -80,7 +80,7 @@ const markup = `
       <label><input type="checkbox" value="career"> 职业与学习</label>
       <label><input type="checkbox" value="life"> 生活与家庭规划</label>
       <label>请求<textarea data-import="intent" rows="2" maxlength="160"></textarea></label>
-      <button type="button" data-import="send">发送请求</button>
+      <button type="button" data-import="send">生成提取提示词</button>
     </fieldset>
     <div data-import="prompt-card" hidden>
       <label>提取提示词<textarea data-import="prompt" rows="5" readonly></textarea></label>
