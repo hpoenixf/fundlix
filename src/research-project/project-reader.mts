@@ -6,14 +6,18 @@ import { sha256 } from '../artifacts/source.mts';
 import { OWNER_OPENAI_PRIMARY_PROFILE } from '../providers/openai-responses.mts';
 import { safeDirectory } from '../storage/files.mts';
 import { validateResearchConfig } from './config.mts';
-import type { Group, ProjectConfig, ProjectRecord, ProjectRef } from './contracts.mts';
+import {
+  PROJECT_V2,
+  type Group,
+  type ProjectConfig,
+  type ProjectRecord,
+  type ProjectRef
+} from './contracts.mts';
 import { projectPostgres } from './persistence.mts';
 import { readProjectJson } from './project-json.mts';
 import { canonical, fail, keys } from './record-shape.mts';
 
 export type ProjectBinding = NonNullable<ReturnType<typeof projectPostgres>> | null;
-export const PROJECT_V1 = 'research-project-record@1',
-  PROJECT_V2 = 'research-project-record@2';
 export const projectValueHash = (v: unknown) => sha256(canonical(v));
 
 export async function postgresBinding(projectDir: string) {
@@ -28,8 +32,6 @@ export async function postgresBinding(projectDir: string) {
 
 // Project locates the existing Admission owner. It never settles its tickets.
 export function capacityBinding(config: ProjectConfig, projectVersion: string) {
-  if (projectVersion === PROJECT_V1)
-    return { policy: 'gateway-config@1', groupId: projectValueHash(config.gateway) };
   if (projectVersion !== PROJECT_V2) fail('PROJECT_CONFIG_VERSION');
   // URL.hash/search are empty for bare delimiters, but href retains them. A
   // fragment never reaches HTTP; it must not mint another capacity identity.
@@ -48,7 +50,7 @@ export async function requireCapacityRegistration(
   group: Group,
   binding?: ProjectBinding
 ) {
-  if (group.policy === 'gateway-config@1') return;
+  if (group.policy !== 'project-endpoint-capacity@1') fail('PROJECT_CAPACITY_BINDING_CHANGED');
   let record;
   try {
     record = await readProjectJson(
@@ -85,11 +87,8 @@ export async function readProjectRecord(projectDir: string): Promise<ProjectReco
   projectDir = await safeDirectory(projectDir);
   const record = await readProjectJson<ProjectRecord>(join(projectDir, 'project.json'));
   keys(record, ['schemaVersion', 'projectId', 'config', 'configSha256', 'persistence']);
-  if (
-    ![PROJECT_V1, PROJECT_V2].includes(record.schemaVersion) ||
-    projectValueHash(record.config) !== record.configSha256
-  )
-    fail('PROJECT_CONFIG_CHANGED');
+  if (record.schemaVersion !== PROJECT_V2) fail('PROJECT_CONFIG_VERSION');
+  if (projectValueHash(record.config) !== record.configSha256) fail('PROJECT_CONFIG_CHANGED');
   validateResearchConfig(record.config);
   projectPostgres(record);
   if (

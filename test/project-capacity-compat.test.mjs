@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
   createResearchProject,
@@ -12,8 +12,7 @@ import {
   submitResearchTask,
   inspectResearchTask,
   inspectResearchCapacity,
-  workResearchTask,
-  validateResearchConfig
+  workResearchTask
 } from '../src/research-project/project.mts';
 import { importProjectSources } from '../src/research-project/sources.mts';
 
@@ -48,22 +47,9 @@ async function directory(t) {
   t.after(() => rm(root, { recursive: true, force: true }));
   return root;
 }
-async function setup(t, { legacy = false, cfg = config() } = {}) {
+async function setup(t, { cfg = config() } = {}) {
   const root = await directory(t);
-  let project;
-  // A legacy-format fixture, not a claim that this test executed the old binary.
-  if (legacy) {
-    const normalized = validateResearchConfig(cfg);
-    project = {
-      schemaVersion: 'research-project-record@1',
-      projectId: randomUUID(),
-      config: normalized,
-      configSha256: hash(normalized)
-    };
-    await writeFile(join(root, '.gitignore'), '*\n!.gitignore\n');
-    await writeFile(join(root, 'project.json'), canonical(project) + '\n');
-    await mkdir(join(root, 'tasks'));
-  } else project = await createResearchProject({ directory: root, config: cfg });
+  const project = await createResearchProject({ directory: root, config: cfg });
   const selected = join(root, 'selected.md');
   await writeFile(selected, 'Synthetic original source.');
   const source = await importProjectSources({ projectDir: root, files: [selected] });
@@ -149,52 +135,55 @@ test('capacity binding tampering fails before any provider dispatch or alternate
   assert.deepEqual((await inspectResearchTask(f.request)).definition, original.definition);
 });
 
-test('legacy format keeps original unknown ticket and gateway-hash owner; gateway revision is refused', async (t) => {
-  const f = await setup(t, { legacy: true }),
-    task = await inspectResearchTask(f.request),
-    beforeTask = await readFile(join(f.root, 'tasks', 'original.json'));
+test('retired local project formats fail closed and leave existing storage and work untouched', async (t) => {
+  const f = await setup(t),
+    group = await inspectResearchCapacity(f.request);
+  // Synthetic old record; no real historical user database is opened.
+  const projectPath = join(f.root, 'project.json'),
+    taskPath = join(f.root, 'tasks', 'original.json'),
+    dbPath = join(f.root, 'admission', group.groupId, 'admission.sqlite'),
+    dbBytes = await readFile(dbPath);
+  const oldProject = { ...f.project, schemaVersion: 'research-project-record@1' };
+  const { definition } = JSON.parse(await readFile(taskPath, 'utf8'));
+  delete definition.admission;
+  definition.schemaVersion = 'research-task@1';
+  await writeFile(projectPath, canonical(oldProject) + '\n');
+  await writeFile(taskPath, canonical({ definition, definitionSha256: hash(definition) }) + '\n');
+
+  const projectBytes = await readFile(projectPath),
+    taskBytes = await readFile(taskPath),
+    entries = await readdir(f.root),
+    owners = await readdir(join(f.root, 'admission'));
   let calls = 0;
-  assert.equal(task.definition.schemaVersion, 'research-task@1');
-  assert.equal(task.definition.admission, undefined);
-  await workResearchTask({
-    ...f.request,
-    apiKey: 'synthetic-placeholder',
-    fetchImpl() {
-      calls++;
-      throw Error('synthetic uncertain transport');
-    }
-  });
-  const before = await inspectResearchCapacity(f.request);
-  assert.equal(before.policy, 'gateway-config@1');
-  assert.equal(before.groupId, hash(f.project.config.gateway));
-  assert.equal(before.requests.length, 1);
-  assert.equal(before.requests[0].state, 'unknown');
-  assert.equal(calls, 1);
-  const dbPath = join(f.root, 'admission', before.groupId, 'admission.sqlite'),
-    dbBytes = await readFile(dbPath),
-    dirs = await readdir(join(f.root, 'admission'));
-  await assert.rejects(
-    updateResearchProject({
-      projectDir: f.root,
-      config: { ...config(), gateway: { ...config().gateway, model: 'two' } },
-      expectedConfigSha256: f.project.configSha256
-    }),
-    reason('PROJECT_LEGACY_CAPACITY_REVISION_UNSUPPORTED')
-  );
-  assert.equal(
-    (await inspectResearchProject({ projectDir: f.root })).configSha256,
-    f.project.configSha256
-  );
-  const next = await updateResearchProject({
-    projectDir: f.root,
-    config: { ...config(), capabilities: ['report', 'calculation'] },
-    expectedConfigSha256: f.project.configSha256
-  });
-  assert.equal(next.schemaVersion, 'research-project-record@1');
-  assert.deepEqual(await inspectResearchCapacity(f.request), before);
-  assert.deepEqual(await readFile(dbPath), dbBytes);
-  assert.deepEqual(await readFile(join(f.root, 'tasks', 'original.json')), beforeTask);
-  assert.deepEqual(await readdir(join(f.root, 'admission')), dirs);
+  for (const operation of [
+    () => inspectResearchProject({ projectDir: f.root }),
+    () => inspectResearchTask(f.request),
+    () => inspectResearchCapacity(f.request),
+    () => submitResearchTask({ ...f.request, runId: 'blocked-new' }),
+    () =>
+      updateResearchProject({
+        projectDir: f.root,
+        config: config(),
+        expectedConfigSha256: f.project.configSha256
+      }),
+    () =>
+      workResearchTask({
+        ...f.request,
+        apiKey: 'synthetic-placeholder',
+        fetchImpl() {
+          calls++;
+          throw Error('must not dispatch');
+        }
+      })
+  ]) {
+    await assert.rejects(operation(), reason('PROJECT_CONFIG_VERSION'));
+    assert.deepEqual(await readFile(projectPath), projectBytes);
+    assert.deepEqual(await readFile(taskPath), taskBytes);
+    assert.deepEqual(await readFile(dbPath), dbBytes);
+    assert.deepEqual(await readdir(f.root), entries);
+    assert.deepEqual(await readdir(join(f.root, 'admission')), owners);
+  }
+  assert.equal(calls, 0);
 });
 
 test('read-only capacity inspection neither recreates a missing owner nor repairs a corrupt group', async (t) => {
@@ -352,7 +341,7 @@ test('a previously selected endpoint cannot become a new owner if both its regis
   assert.deepEqual(await inspectResearchCapacity({ ...f.request, runId: 'second' }), group);
 });
 
-test('bare fragment/query delimiters cannot split a new endpoint owner and legacy originals remain readable', async (t) => {
+test('bare fragment/query delimiters cannot split a current endpoint owner', async (t) => {
   const f = await setup(t);
   let calls = 0;
   await workResearchTask({
@@ -386,10 +375,6 @@ test('bare fragment/query delimiters cannot split a new endpoint owner and legac
       reason('PROJECT_GATEWAY_CONFIG')
     );
     await assert.rejects(readFile(join(empty, 'project.json')), reason('ENOENT'));
-    const legacy = await setup(t, { legacy: true, cfg: invalid });
-    const kept = await inspectResearchCapacity(legacy.request);
-    assert.equal(kept.policy, 'gateway-config@1');
-    assert.equal(kept.groupId, hash(legacy.project.config.gateway));
   }
   assert.equal(calls, 1);
   assert.equal(original.requests[0].state, 'unknown');

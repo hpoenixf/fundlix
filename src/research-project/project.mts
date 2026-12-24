@@ -15,8 +15,6 @@ import {
   capacityBinding,
   inspectResearchProject,
   postgresBinding,
-  PROJECT_V1,
-  PROJECT_V2,
   projectValueHash as hash,
   readProjectRecord,
   requireCapacityRegistration,
@@ -33,6 +31,7 @@ import { recentContextForTask } from '../recent-context/dispatch.mts';
 import type { ScheduleReference, ControlFact, ControlOptions } from '../session/contracts.mts';
 import type { ReportReceipt } from '../artifacts/report.mts';
 import type { Input as RuntimeInput } from '../runtime/prepare.mts';
+import { PROJECT_V2 } from './contracts.mts';
 import type {
   ProjectRef,
   TaskRef,
@@ -503,21 +502,19 @@ const id = (v: unknown) => {
 const TEMPORARY_MEMORY_MODE = 'temporary',
   SELECTED_MEMORY_MODE = 'selected',
   EXPLICIT_MEMORY_TASK = 'research-task@3';
-function projectTaskSchema(version: string, memoryMode?: string) {
+function projectTaskSchema(memoryMode?: string) {
   if ([TEMPORARY_MEMORY_MODE, SELECTED_MEMORY_MODE].includes(memoryMode!))
     return EXPLICIT_MEMORY_TASK;
-  return version === PROJECT_V2 ? 'research-task@2' : 'research-task@1';
+  return 'research-task@2';
 }
 function taskCapacity(definition: FrozenTask, project: ProjectRecord) {
   const binding = capacityBinding(definition.config, project.schemaVersion);
   // Older readers reject the explicit Memory task schema before assembling a Memory
   // owner. The shared capacity identity itself stays in the original owner.
-  if (definition.schemaVersion !== projectTaskSchema(project.schemaVersion, definition.memoryMode))
+  if (definition.schemaVersion !== projectTaskSchema(definition.memoryMode))
     fail('PROJECT_CAPACITY_BINDING_CHANGED');
-  if (project.schemaVersion === PROJECT_V2) {
-    if (canonical(definition.admission) !== canonical(binding))
-      fail('PROJECT_CAPACITY_BINDING_CHANGED');
-  } else if (Object.hasOwn(definition, 'admission')) fail('PROJECT_CAPACITY_BINDING_CHANGED');
+  if (canonical(definition.admission) !== canonical(binding))
+    fail('PROJECT_CAPACITY_BINDING_CHANGED');
   return binding;
 }
 async function historicalCapacityGroup(projectDir: string, group: Group) {
@@ -808,11 +805,6 @@ export async function updateResearchProject({
       previous.config.openAIResponsesProfile !== config.openAIResponsesProfile
     )
       fail('PROJECT_OWNER_OPENAI_MIGRATION_REQUIRED');
-    if (
-      previous.schemaVersion === PROJECT_V1 &&
-      hash(previous.config.gateway) !== hash(config.gateway)
-    )
-      fail('PROJECT_LEGACY_CAPACITY_REVISION_UNSUPPORTED');
     const next = {
       schemaVersion: previous.schemaVersion,
       projectId: previous.projectId,
@@ -821,7 +813,7 @@ export async function updateResearchProject({
       ...(previous.persistence ? { persistence: previous.persistence } : {})
     };
     if (next.configSha256 === previous.configSha256) return previous;
-    if (previous.schemaVersion === PROJECT_V2) await initializeProjectCapacity(projectDir, config);
+    await initializeProjectCapacity(projectDir, config);
     const revisions = join(projectDir, 'config-revisions');
     for (const record of [previous, next]) {
       try {
@@ -1607,7 +1599,7 @@ async function assemble(
       projectDir,
       group.groupId,
       {
-        existingOnly: group.policy === 'project-endpoint-capacity@1',
+        existingOnly: true,
         queueTimeoutMs: Math.min(
           config.limits.timeoutMs,
           config.childExecution?.schemaVersion === 'child-execution@2' ? 300000 : 30000
@@ -2958,10 +2950,8 @@ export async function submitResearchTask({
             ? LOCAL_QUERY_GUIDANCE_PROFILE
             : REPORT_GUIDANCE_PROFILE
         }),
-    schemaVersion: projectTaskSchema(project.schemaVersion, memoryMode),
-    ...(project.schemaVersion === PROJECT_V2
-      ? { admission: capacityBinding(config, project.schemaVersion) }
-      : {}),
+    schemaVersion: projectTaskSchema(memoryMode),
+    admission: capacityBinding(config, project.schemaVersion),
     runId,
     projectId: project.projectId,
     config,

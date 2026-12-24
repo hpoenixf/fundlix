@@ -1,4 +1,4 @@
-import type { ProjectRecord } from './contracts.mts';
+import { PROJECT_V2, type ProjectRecord } from './contracts.mts';
 import { runtimeStoreSelection, type RuntimeSettings } from '../postgres/runtime-selection.mts';
 
 type PersistenceRecord = Pick<ProjectRecord, 'schemaVersion' | 'projectId' | 'persistence'>;
@@ -44,6 +44,7 @@ export function configuredProjectPostgresUrl(env: RuntimeSettings = process.env)
 }
 
 export function projectPostgres(record: PersistenceRecord, env: RuntimeSettings = process.env) {
+  if (record.schemaVersion !== PROJECT_V2) fail('PROJECT_CONFIG_VERSION');
   const required = configuredProfile(env);
   if (record.persistence === undefined) {
     if (required || runtimeStoreSelection(env).databaseUrl !== undefined) {
@@ -53,7 +54,6 @@ export function projectPostgres(record: PersistenceRecord, env: RuntimeSettings 
   }
   if (
     record.persistence !== PG_PROFILE ||
-    record.schemaVersion !== 'research-project-record@2' ||
     typeof record.projectId !== 'string' ||
     !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(record.projectId)
   ) {

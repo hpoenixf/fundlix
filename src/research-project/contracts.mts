@@ -102,6 +102,7 @@ export type ConfigInput = Omit<ProjectConfig, 'limits' | 'interaction'> & {
   limits?: Partial<Limits>;
   interaction?: { maxQuestions?: number };
 };
+export const PROJECT_V2 = 'research-project-record@2';
 export type ProjectRecord = {
   schemaVersion: string;
   config: ProjectConfig;
