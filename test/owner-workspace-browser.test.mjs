@@ -150,12 +150,33 @@ test(
         assert.equal(await page.evaluate(() => document.activeElement.id), 'email');
       await viewportFits('login at ' + width);
       assert.equal(await page.title(), 'Fundlix · 工作台登录');
-      assert.equal(
-        await page.$eval('.login-card', (node) => getComputedStyle(node).borderTopLeftRadius),
-        '16px'
+      assert.ok(
+        await page.$eval('.login-card', (node) => {
+          const rect = node.getBoundingClientRect();
+          const radius = Number.parseFloat(getComputedStyle(node).borderTopLeftRadius);
+          const heading = node.querySelector('h1');
+          return (
+            rect.left >= 0 &&
+            rect.right <= innerWidth + 1 &&
+            rect.top >= 0 &&
+            rect.bottom <= innerHeight + 1 &&
+            node.scrollWidth <= node.clientWidth + 1 &&
+            radius <= Math.min(rect.width, rect.height) / 8 &&
+            heading?.checkVisibility() &&
+            heading.getBoundingClientRect().width > 0
+          );
+        }),
+        'login card is readable, contained, and not a pill-shaped control at ' + width
       );
       for (const control of ['#email', '#password', '#login button']) {
         assert.ok(await visiblePrimary(control), 'login control must be visible and at least 44px');
+        assert.ok(
+          await page.$eval(
+            control,
+            (node) => Number.parseFloat(getComputedStyle(node).fontSize) >= 16
+          ),
+          'login control text must remain readable without mobile input zoom'
+        );
       }
       await page.type('#email', app.signIn.email);
       await page.type('#password', 'incorrect fixture password');
