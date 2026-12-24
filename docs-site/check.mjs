@@ -4,6 +4,7 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copy, navOrder, packages, slugs } from './content.mjs';
+import { householdRoute } from './household-trial.mjs';
 import { readingPilot } from './reading-pilot.mjs';
 import { checkedIvvDisclosure, ivvEvidenceId, ivvRoute } from './ivv-disclosure.mjs';
 import { cases, csi300Fees, examples, feeRoute, samplePathMetrics, trialRoute } from './trial-cases.mjs';
@@ -11,7 +12,7 @@ import { cases, csi300Fees, examples, feeRoute, samplePathMetrics, trialRoute } 
 const root = fileURLToPath(new URL('public/', import.meta.url));
 const build = fileURLToPath(new URL('build.mjs', import.meta.url));
 execFileSync(process.execPath, [build, '--check'], { stdio: 'inherit' });
-execFileSync(process.execPath, ['--test', fileURLToPath(new URL('sync-package-versions.test.mjs', import.meta.url))], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--test', ...['sync-package-versions.test.mjs', 'local-address.test.mjs', 'household-trial.test.mjs', 'analytics.test.mjs'].map(name => fileURLToPath(new URL(name, import.meta.url)))], { stdio: 'inherit' });
 const base = 'https://hpoenixf.com/fundlix/';
 const zh = 'zh-CN/';
 const files = ['llms.txt', 'analytics.js', 'local-address.js', 'assets/fundlix-logo.svg', 'assets/xiaoling.png', 'docs.css', 'sitemap.xml', 'overview.txt', zh + 'overview.txt'];
@@ -39,6 +40,7 @@ for (const [lang, prefix] of [['en', ''], ['zh', zh]]) {
     assert.ok(docs.get(prefix + 'try/').includes('id="' + id + '"'));
   }
   assert.ok(indexTargets.includes(base + prefix + 'overview.txt'));
+  assert.ok(indexTargets.includes(base + prefix + 'try/#' + householdRoute));
   assert.match(docs.get(prefix), /href="(?:\.\.\/)?llms\.txt"/, 'homepage links to index');
 }
 for (const target of ['fundlix', 'fundlix-data', 'fundlix-eval', 'fundlix-suite', 'fundlix-devops', 'fundlix/blob/main/LICENSE'])
@@ -80,6 +82,12 @@ for (const [page, html] of docs) {
     const firstCase = html.indexOf('id="' + trialRoute + '"');
     const command = html.indexOf('docker compose up --build --wait');
     const address = html.indexOf('id="workspace-url" type="text" readonly');
+    const trialAt = html.indexOf('id="' + householdRoute + '"');
+    assert.ok(trialAt > 0 && trialAt < firstCase, label + ' the interactive calculation precedes examples');
+    const trial = html.slice(trialAt, html.indexOf('</section>', trialAt));
+    assert.doesNotMatch(trial, /<(?:form|script|iframe)\b|<input[^>]*\bname=/, label + ' household numbers cannot submit or be named form fields');
+    assert.equal((trial.match(/<input[^>]*autocomplete="off"/g) ?? []).length, 4);
+    assert.ok(trial.includes('id="household-controls" hidden') && trial.includes('id="household-fallback"'));
     assert.ok(firstCase > 0 && command > firstCase && address > command, label + ' local setup follows the no-install demo');
     assert.match(html, /id="workspace-url"[^>]*value="http:\/\/127\.0\.0\.1:19876"/);
     assert.match(html, /<label for="workspace-url">/);
@@ -406,7 +414,11 @@ for (const [home, trial, readme] of [
   }
   const partial = trialHtml.split('class="proof-panel proof-partial"')[1].split("</article>")[0];
   assert.ok(!partial.includes("80%") && partial.includes("20 − 10 = 10"));
-  assert.ok(homeHtml.includes('href="#investing-questions" class="button primary"'));
+  const firstAction = homeHtml.match(/<div class="actions"><a href="([^"]+)" class="button primary"/)?.[1];
+  assert.equal(new URL(firstAction, base + home).href, base + trial + '#' + householdRoute, 'hero directly links to the localized interactive trial');
+  assert.ok(homeHtml.includes('href="#investing-questions"'));
+  assert.ok(homeHtml.includes('id="availability"'));
+  assert.match(homeHtml, /good%20first%20issue[\s\S]*?\/section>/);
   assert.ok(homeHtml.includes(trial + '#' + trialRoute));
   for (const label of ['+20%', '−10%', '−20%', '¥240,000', '¥276,000', '¥14,000'])
     assert.ok(homeHtml.includes(label) || (label === '¥14,000' && homeHtml.includes('14,000 元')), home + label);
@@ -416,6 +428,7 @@ for (const [home, trial, readme] of [
   const localizedCases = cases[home ? 'zh' : 'en'];
   const homeCards = homeHtml.match(/id="investing-questions">([\s\S]*?)<\/section>/)?.[1];
   assert.ok(homeCards);
+  assert.ok(homeCards.includes(trial + '#' + householdRoute), home + ' scenario area links to the live browser calculator');
   assert.equal((homeCards.match(/<article class="scene"/g) ?? []).length, 4);
   assert.doesNotMatch(homeHtml, /\bIVV\b|href="[^"]*#proof"/i, home + ' home does not direct newcomers to the archived fee example');
   assert.ok(homeCards.includes(trial + '#' + feeRoute), home + ' links to the localized CSI 300 fee disclosure');
@@ -423,7 +436,7 @@ for (const [home, trial, readme] of [
   assert.ok(archiveAt > trialHtml.indexOf('id="limits"'), trial + ' advanced reference comes after the beginner experience');
   const beginner = trialHtml.slice(0, archiveAt);
   const jump = beginner.match(/<nav class="jump"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
-  assert.ok(jump?.startsWith('<a href="#' + trialRoute + '"') && jump.includes('href="#' + feeRoute + '"'), trial + ' leads with the fund comparison and local fees');
+  assert.ok(jump?.startsWith('<a href="#' + householdRoute + '"') && jump.includes('href="#' + trialRoute + '"') && jump.includes('href="#' + feeRoute + '"'), trial + ' leads with the calculator, fund comparison and local fees');
   assert.doesNotMatch(beginner, /\bIVV\b|href="#proof"/i, trial + ' no US ticker as a beginner entry');
   assert.ok(trialHtml.slice(archiveAt).includes('id="' + ivvRoute + '"'), trial + ' historical filing remains addressable in the advanced reference');
   const trialSections = localizedCases.map(([id]) => {

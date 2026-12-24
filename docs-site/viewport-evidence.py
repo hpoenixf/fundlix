@@ -198,6 +198,60 @@ nonblank:masks.every(mask=>/[1-9]/.test(mask))};
                             finally:
                                 cdp('Emulation.setScriptExecutionDisabled', {'value': False})
                         if path.endswith('/try/'):
+                            post('/url', {'url': origin + path + '#household-trial'})
+                            if not js("return !document.getElementById('household-controls').hidden"):
+                                raise ValueError('the household calculator did not initialize')
+                            # Use the public controls: native keyboard Enter and input events.
+                            result = js("""
+const calc=document.getElementById('household-trial');
+const initial=location.href, storage=[localStorage.length,sessionStorage.length];
+const count=performance.getEntriesByType('resource').length;
+const set=(id,val)=>{const input=document.getElementById('household-'+id);input.value=val;input.dispatchEvent(new Event('input',{bubbles:true}));};
+const amounts=()=>['missed','spent','remaining','unfunded'].map(id=>document.getElementById('household-'+id).textContent);
+set('savings','2000');set('months','3');set('expense','4000');set('reserve','20000');
+const scenario=amounts();set('reserve','');const empty=amounts();
+set('reserve','20000');set('months','0');const zero=amounts();set('months','6');const shortage=amounts();
+document.getElementById('household-reset').click();const reset=amounts();
+document.getElementById('household-reserve').focus();
+const controls=[...calc.querySelectorAll('input,button')].map(e=>e.getBoundingClientRect());
+return {scenario,empty,zero,shortage,reset,initial,storage,count,
+  formFields:calc.querySelectorAll('form,input[name]').length,
+  controlsFit:controls.every(r=>r.height>=44&&r.left>=0&&r.right<=innerWidth)};
+""")
+                            key('Enter')
+                            if (result['scenario'] != ['¥6,000','¥12,000','¥8,000','¥0'] or
+                                result['empty'] != ['—']*4 or result['zero'] != ['¥0','¥0','¥20,000','¥0'] or
+                                result['shortage'] != ['¥12,000','¥24,000','¥0','¥4,000'] or
+                                result['reset'] != ['¥18,000','¥54,000','¥6,000','¥0'] or result['formFields'] or not result['controlsFit']):
+                                raise ValueError('household trial values or mobile controls failed')
+                            final_state = js("return {url:location.href,storage:[localStorage.length,sessionStorage.length],count:performance.getEntriesByType('resource').length}")
+                            if final_state != {'url':result['initial'],'storage':result['storage'],'count':result['count']}:
+                                raise ValueError('household input/Enter changed navigation, storage or resource count')
+                            js("const x=document.getElementById('household-reserve');x.value='54321.12';x.dispatchEvent(new Event('input',{bubbles:true}));")
+                            post('/refresh', {})
+                            if js("return document.getElementById('household-reserve').value") != '60000':
+                                raise ValueError('household values survived a refresh')
+                            result['refreshResets'] = True
+                            cdp('Emulation.setScriptExecutionDisabled', {'value': True})
+                            try:
+                                # Fresh navigation is required; changing only a fragment
+                                # does not undo an already executed script.
+                                post('/url', {'url': origin + path.removesuffix('try/')})
+                                post('/url', {'url': origin + path + '#household-trial'})
+                                root = cdp('DOM.getDocument', {'depth': 0})['root']['nodeId']
+                                for selector, hidden in (('#household-controls', True), ('#household-fallback', False), ('#fund-vs-benchmark', False)):
+                                    node = cdp('DOM.querySelector', {'nodeId': root, 'selector': selector})['nodeId']
+                                    if not node:
+                                        raise ValueError('missing no-script fallback: ' + selector)
+                                    attrs = cdp('DOM.getAttributes', {'nodeId': node})['attributes']
+                                    if ('hidden' in attrs[::2]) != hidden:
+                                        raise ValueError('incorrect no-script fallback: ' + selector)
+                                result['noScriptFallback'] = True
+                            finally:
+                                cdp('Emulation.setScriptExecutionDisabled', {'value': False})
+                            row['householdTrial'] = result
+                            post('/url', {'url': origin + path.removesuffix('try/')})
+                            post('/url', {'url': origin + path})
                             row['tabsToExample'] = tab_to('a[href$="#fund-vs-benchmark"]')
                             row['exampleLinkText'] = js('return document.activeElement.innerText.trim()')
                             key('Enter')

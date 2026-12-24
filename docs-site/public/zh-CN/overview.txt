@@ -1,6 +1,6 @@
-Fundlix · 你的 24 小时 AI 私人家办
+Fundlix · 你的家庭财富，算得明白
 
-基金买重了多少？晚两年退休，资金缺口能少多少？用 Fundlix 比较方案，沿着报告里的引用核对原始资料。
+暂停储蓄几个月，备用金还够吗？用自己的数字试算，也能核对基金重叠与退休方案。每个结果都有可核对的依据。
 
 拿到报告，至少能做这三件事
 - 打开一次已完成的研究报告。
@@ -9,6 +9,7 @@ Fundlix · 你的 24 小时 AI 私人家办
 
 投资、退休和家庭保障，在浏览器里直接试。不用密钥、登录或上传个人资料。
 自带例子用合成数据，不下单、不读线上账户、不发邮件。结果用于研究和学习，不是投资建议。
+家庭现金试算 · 输入不上传 https://hpoenixf.com/fundlix/zh-CN/try/#household-trial
 如果我有一年不存钱呢？ https://hpoenixf.com/fundlix/zh-CN/try/#retirement
 基金涨了，为什么还跑输指数？ https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark
 沪深300和科创50，怎么比才公平？ https://hpoenixf.com/fundlix/zh-CN/try/#csi300-vs-star50

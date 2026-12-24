@@ -1,4 +1,5 @@
 // One CNY month-end scenario; cents stay exact throughout the computation.
+import { CASH_FLOOR_MONTHS, cents, money, projectMonthlyBalances } from './cashfloor-core.mjs';
 type RecordValue = Record<string, unknown>;
 function record(value: unknown): RecordValue {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -9,19 +10,6 @@ function record(value: unknown): RecordValue {
 function exactKeys(obj: RecordValue, keys: string[]) {
   for (const key of Object.keys(obj))
     if (!keys.includes(key)) throw new Error('Unknown field: ' + key);
-}
-function cents(value: unknown, name: string, signed = false): bigint {
-  if (typeof value !== 'string' || !/^-?(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(value)) {
-    throw new Error(name + ' must be a decimal CNY amount as a string, at most two decimal places');
-  }
-  if (!signed && value.startsWith('-')) throw new Error(name + ' must be nonnegative');
-  const [whole, decimal = ''] = value.replace(/^-/, '').split('.');
-  const n = BigInt(whole) * 100n + BigInt(decimal.padEnd(2, '0'));
-  return value.startsWith('-') ? -n : n;
-}
-function money(n: bigint): string {
-  const a = n < 0n ? -n : n;
-  return (n < 0n ? '-' : '') + String(a / 100n) + '.' + String(a % 100n).padStart(2, '0');
 }
 function date(value: unknown, name: string) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000'))
@@ -120,36 +108,35 @@ export function cashfloor(raw: unknown) {
     throw new Error('events must be an array (use [] for no cash flows)');
   const seen = new Set<string>();
   const ignored: string[] = [];
-  const events = x.events.map((item) => {
-    const e = record(item);
-    exactKeys(e, ['id', 'month', 'amount', 'status']);
-    const id = e.id,
-      month = e.month,
-      status = e.status;
-    if (typeof id !== 'string' || !id.trim() || seen.has(id))
-      throw new Error('Missing or duplicate event ID');
-    seen.add(id);
-    if (!(
-      month === 'monthly' ||
-      (typeof month === 'number' && Number.isInteger(month) && month >= 1 && month <= 12)
-    ))
-      throw new Error('month must be monthly or 1–12');
-    if (status !== 'confirmed' && status !== 'assumed' && status !== 'unconfirmed')
-      throw new Error('status must be confirmed, assumed or unconfirmed');
-    const amount = cents(e.amount, 'event.amount', true);
-    if (status === 'unconfirmed' && amount < 0n)
-      throw new Error('Resolve uncertain expenses or mark them as scenario assumptions');
-    if (status === 'unconfirmed') ignored.push(id);
-    return { id, month, status, amount };
-  });
-  let cash = opening;
+  const events = x.events.map(
+    (item): { id: string; month: number | 'monthly'; status: string; amount: bigint } => {
+      const e = record(item);
+      exactKeys(e, ['id', 'month', 'amount', 'status']);
+      const id = e.id,
+        month = e.month,
+        status = e.status;
+      if (typeof id !== 'string' || !id.trim() || seen.has(id))
+        throw new Error('Missing or duplicate event ID');
+      seen.add(id);
+      if (!(
+        month === 'monthly' ||
+        (typeof month === 'number' &&
+          Number.isInteger(month) &&
+          month >= 1 &&
+          month <= CASH_FLOOR_MONTHS)
+      ))
+        throw new Error('month must be monthly or 1–12');
+      if (status !== 'confirmed' && status !== 'assumed' && status !== 'unconfirmed')
+        throw new Error('status must be confirmed, assumed or unconfirmed');
+      const amount = cents(e.amount, 'event.amount', true);
+      if (status === 'unconfirmed' && amount < 0n)
+        throw new Error('Resolve uncertain expenses or mark them as scenario assumptions');
+      if (status === 'unconfirmed') ignored.push(id);
+      return { id, month, status, amount };
+    }
+  );
   let tightest: { month: number; excess: bigint } | undefined;
-  const months = Array.from({ length: 12 }, (_, i) => {
-    const month = i + 1;
-    const active = events.filter(
-      (e) => e.status !== 'unconfirmed' && (e.month === 'monthly' || e.month === month)
-    );
-    for (const e of active) cash += e.amount;
+  const months = projectMonthlyBalances(opening, events).map(({ month, cash, active }) => {
     const excess = cash - floor;
     // Compare exact ratios, keeping the earliest month on a true tie.
     if (!tightest || excess * BigInt(tightest.month) < tightest.excess * BigInt(month))
@@ -166,7 +153,7 @@ export function cashfloor(raw: unknown) {
     binding.excess > 0n && openingShort === 0n ? binding.excess / BigInt(binding.month) : 0n;
   return {
     currency: 'CNY',
-    horizonMonths: 12,
+    horizonMonths: CASH_FLOOR_MONTHS,
     timing: 'month-end',
     openingLiquidCash: money(opening),
     floor: money(floor),

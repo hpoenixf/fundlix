@@ -1,6 +1,6 @@
-Fundlix · Your 24/7 AI family office
+Fundlix · Your money. Clearer decisions.
 
-See where your funds overlap, compare retirement plans and trace each finding back to its source. Run Fundlix on your own machine.
+How long can your cash last if you stop saving? Try your own numbers, compare funds and explore retirement plans with checkable results.
 
 What you should be able to check
 - Open a report from a completed run.
@@ -9,6 +9,7 @@ What you should be able to check
 
 Try investing, retirement and household protection examples right in the browser. No key, account or personal data needed.
 The bundled example uses synthetic data. It does not place trades, access a hosted account or send mail. The result is for research and education, not investment advice.
+Household cash calculator · inputs stay in the browser https://hpoenixf.com/fundlix/try/#household-trial
 What if I pause saving for a year? https://hpoenixf.com/fundlix/try/#retirement
 My fund went up. Why did it lag the index? https://hpoenixf.com/fundlix/try/#fund-vs-benchmark
 How do you compare the CSI 300 and STAR 50 fairly? https://hpoenixf.com/fundlix/try/#csi300-vs-star50

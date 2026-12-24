@@ -353,3 +353,18 @@ thead th{font-size:.88rem}
 .proof-panel a,.proof-panel summary{color:var(--leaf);cursor:pointer;text-decoration:underline;text-underline-offset:4px}
 .proof-panel code{overflow-wrap:anywhere;white-space:normal}
 @media(max-width:660px){.proof-pair{grid-template-columns:1fr}.proof-pair>div{padding:14px}.proof-box nav a{padding:8px;font-size:13px}}
+
+/* Trial inputs are ordinary controls, not the hidden radio-driven example tabs. */
+.household-fields,.household-results dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.household-fields>div{display:grid;gap:.4rem;align-content:start;min-width:0}
+.household-fields label{font-weight:650}
+.household-fields input{font:inherit;font-variant-numeric:tabular-nums;width:100%;min-height:44px;padding:.6rem .75rem;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--ink)}
+.household-fields input[aria-invalid=true]{border-color:#a33238;outline:2px solid #a33238}
+.household-fields input:focus-visible{outline:3px solid var(--leaf);outline-offset:2px}
+.household-results dl{margin:1rem 0}
+.household-results dl>div{min-width:0;background:var(--sky);border-radius:12px;padding:.85rem 1rem}
+.household-results dt{font-size:.85rem}
+.household-results dd{margin:.35rem 0 0;font-weight:700;font-size:clamp(1.3rem,3vw,1.7rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#household-reset{min-height:44px}
+.household [hidden]{display:none}
+@media(max-width:520px){.household-fields,.household-results dl{gap:.65rem}.household-results dl>div{padding:.7rem}.household-fields input{box-sizing:border-box}}

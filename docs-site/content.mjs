@@ -27,8 +27,8 @@ export const copy = {
     ],
     headings: [
       [
-        'Your 24/7 AI family office',
-        'See where your funds overlap, compare retirement plans and trace each finding back to its source. Run Fundlix on your own machine.',
+        'Your money. Clearer decisions.',
+        'How long can your cash last if you stop saving? Try your own numbers, compare funds and explore retirement plans with checkable results.',
         'Investment research workspace'
       ],
       [
@@ -38,7 +38,7 @@ export const copy = {
       ],
       [
         'Follow the numbers behind a decision.',
-        'Explore examples here or try the local workspace and CLI. Synthetic demos need no model key.',
+        'Calculate your own cash buffer in this browser, inspect examples or try the self-hosted workspace and CLI. Browser trials need no account or model key.',
         'Fundlix trial and docs'
       ],
       [
@@ -282,8 +282,8 @@ export const copy = {
     ],
     headings: [
       [
-        '你的 24 小时 AI 私人家办',
-        '基金买重了多少？晚两年退休，资金缺口能少多少？用 Fundlix 比较方案，沿着报告里的引用核对原始资料。',
+        '你的家庭财富，算得明白',
+        '暂停储蓄几个月，备用金还够吗？用自己的数字试算，也能核对基金重叠与退休方案。每个结果都有可核对的依据。',
         '投资研究工作台'
       ],
       [
@@ -293,7 +293,7 @@ export const copy = {
       ],
       [
         '选一个问题，看看怎么算。',
-        '先在浏览器里看案例，或在本机启动工作台与命令行。合成演示无需模型密钥。',
+        '先在浏览器试算自己的备用金，再看基金与养老示例；也可在本机启动工作台与命令行。浏览器试算无需账号或模型密钥。',
         'Fundlix 试用与文档'
       ],
       [
