@@ -178,7 +178,10 @@ test('native password and legacy transform each submit once and sign out', async
       afterLogout: status(false)
     });
     assert.deepEqual(result.paths, ['/']);
-    assert.deepEqual(result.writes, [[route, { password: 'fixture' }], ['/api/auth/sign-out', {}]]);
+    assert.deepEqual(result.writes, [
+      [route, { password: 'fixture' }],
+      ['/api/auth/sign-out', {}]
+    ]);
     assert.equal(result.sessionHidden, true);
     assert.equal(result.passwordFocused, true);
     if (single) {
