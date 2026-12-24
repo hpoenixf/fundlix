@@ -8,7 +8,9 @@
 
 **A self-hosted personal finance workspace for comparing household decisions and tracing investment research back to its sources.**
 
-[Try in the browser](https://hpoenixf.com/fundlix/try/#fund-vs-benchmark) · [Self-host the Workspace](#try-workspace) · [Product guide](https://hpoenixf.com/fundlix/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest)
+If you paused saving for three months, would your cash cover living costs? **[Calculate your own cash buffer](https://hpoenixf.com/fundlix/try/#household-trial)**. No installation, account or model key. Your numbers stay in the browser; this is a calculation, not a hosted Agent session.
+
+[Inspect a fund comparison](https://hpoenixf.com/fundlix/try/#fund-vs-benchmark) · [Self-host the Workspace](#try-workspace) · [Product guide](https://hpoenixf.com/fundlix/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest)
 
 <a id="quickstart"></a>
 ## Quickstart
