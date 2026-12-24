@@ -4,21 +4,21 @@ Paste the task type and appropriate Claiming block at the **top** of each new is
 
 ## Easy and intermediate
 
-> **Claiming / 认领**: First-time Fundlix contributors only until **`YYYY-MM-DD HH:mm Asia/Shanghai (UTC+08:00)`**. A first-time contributor has no PR previously merged into Fundlix. If this issue is still unclaimed at the deadline, anyone may claim it. Comment before working and wait for a maintainer to confirm; one active claim per person.
+> **Claiming / 认领**: First-time Fundlix contributors only until **`YYYY-MM-DD HH:mm Asia/Shanghai (UTC+08:00)`**. A first-time contributor has no PR previously merged into Fundlix. If this issue is still unclaimed at the deadline, anyone may claim it. Post `claim` before working. Start when your name appears under Assignees; one active claim per person.
 >
-> **新人优先**：以上北京时间前优先从未在 Fundlix 合过 PR 的贡献者。到期仍无人认领才对所有人开放。请先留言，等维护者确认；每人同时一项。
+> **新人优先**：以上北京时间前优先从未在 Fundlix 合过 PR 的贡献者。到期仍无人认领才对所有人开放。请先单独留言 `claim`，看到 Assignees 中有自己的名字再开发；每人同时一项。
 
 Use the planned issue publication time plus 48 hours for the timestamp. Apply `good first issue` and, when available, `first-time-priority`. The timestamp in the issue controls eligibility; the label is a visible cue, not an access control. Remove the priority label when the deadline passes. Do not cancel a confirmed claim just because the deadline passed.
 
 ## Build / actual feature
 
-> **Claiming / 认领**: Open to everyone from publication. Comment before working and wait for a maintainer to confirm; one active claim per person.
+> **Claiming / 认领**: Open to everyone from publication. Post `claim` before working. Start when your name appears under Assignees; one active claim per person.
 >
-> **功能题**：从发布起对所有人开放，请先留言并等维护者确认；每人同时一项。
+> **功能题**：从发布起对所有人开放，请先单独留言 `claim`，看到 Assignees 中有自己的名字再开发；每人同时一项。
 
 ## Track the claim
 
-When a maintainer confirms a claim, record its confirmation time in the issue and track the 72-hour deadline. A linked open PR keeps the claim active; substantive visible progress renews it. If neither is present at expiry, release the claim without closing an issue or rejecting a PR. Do not start a second claim while an existing confirmed claim is active. A comment like `/claim` is a request, not automatic assignment.
+When a maintainer confirms a claim, record its confirmation time in the issue and track the 72-hour deadline. A linked open PR keeps the claim active; substantive visible progress renews it. If neither is present at expiry, release the claim without closing an issue or rejecting a PR. Do not start a second claim while an existing confirmed claim is active. A `claim` comment requests assignment; the bot can approve eligible, conflict-free `good first issue` requests without a second opt-in label. Visible assignment is confirmation. Requests needing review keep their original comment and wait for the maintainer.
 
 ## Below the block
 

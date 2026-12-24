@@ -428,7 +428,12 @@ for (const [home, trial, readme] of [
   assert.equal(new URL(firstAction, base + home).href, base + trial + '#' + householdRoute, 'hero directly links to the localized interactive trial');
   assert.ok(homeHtml.includes('href="#investing-questions"'));
   assert.ok(homeHtml.includes('id="availability"'));
-  assert.match(homeHtml, /good%20first%20issue[\s\S]*?\/section>/);
+  const contributorEntry = homeHtml.match(/<section class="community" id="operate">([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(contributorEntry, home + ' community entry');
+  const unassigned = 'https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee';
+  assert.ok(contributorEntry.includes('href="' + unassigned + '"'), home + ' contributor entry opens unassigned starter candidates');
+  for (const guide of ['CONTRIBUTING.md', 'docs/contributor-checklist.md'])
+    assert.ok(readFileSync(new URL('../' + guide, import.meta.url), 'utf8').includes(unassigned), guide + ' points to the same candidates');
   assert.ok(homeHtml.includes(trial + '#' + trialRoute));
   for (const label of ['+20%', '−10%', '−20%', '¥240,000', '¥276,000', '¥14,000'])
     assert.ok(homeHtml.includes(label) || (label === '¥14,000' && homeHtml.includes('14,000 元')), home + label);
