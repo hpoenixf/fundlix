@@ -1,4 +1,5 @@
 import type { projectRequestUsage } from '../gui-host/owner-request-usage.mts';
+import { answerControl } from './answer-controls.mts';
 
 type Usage = ReturnType<typeof projectRequestUsage>;
 const names = {
@@ -23,9 +24,16 @@ function counts(tokens: Usage['groups'][number]['tokens']) {
 
 export function requestUsage(load: () => Promise<Response>) {
   const box = document.createElement('details');
-  const title = document.createElement('summary');
-  title.textContent = '模型用量';
+  box.className = 'answer-usage';
+  const title = answerControl(
+    document.createElement('summary'),
+    'usage',
+    '模型用量',
+    '查看本轮模型请求与用量回执',
+    true
+  );
   const content = document.createElement('div');
+  content.className = 'answer-detail-body';
   content.setAttribute('aria-live', 'polite');
   box.append(title, content);
   let busy = false;

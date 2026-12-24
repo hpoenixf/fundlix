@@ -1,4 +1,5 @@
 import { publicPdfNavigationQuery } from './public-pdf-navigation.mts';
+import { answerControl } from './answer-controls.mts';
 export type InlineCitation = [HTMLSpanElement, string, number];
 type SourcesEntry = {
   project: string | undefined;
@@ -65,6 +66,8 @@ export function createAnswerSources({
   const entries = new Map<string, SourcesEntry>();
   function readSourcesContent(target: HTMLElement, value?: ReadSourceReply) {
     target.replaceChildren();
+    target.append(make('p', '已读记录不等于已引用或独立核验。', 'muted source-disclaimer'));
+    const before = target.childElementCount;
     if (!value) {
       target.append(make('p', '正在读取这条回答已保存的网页记录。', 'muted'));
       return;
@@ -154,7 +157,7 @@ export function createAnswerSources({
       excerpt.append(make('pre', source.text, 'web-source-text'));
       parent.append(excerpt);
     }
-    if (!target.childElementCount)
+    if (target.childElementCount === before)
       target.append(make('p', '暂时无法核对已读取的网页摘录。', 'muted'));
   }
   function isCurrent(entry: SourcesEntry) {
@@ -254,9 +257,12 @@ export function createAnswerSources({
       if (!entry.value) void loadReadSources(entry);
     }
     details.append(
-      make(
-        'summary',
-        current.linkedPdf ? '已读网页与 PDF（不等于已引用）' : '已读网页（不等于已引用）'
+      answerControl(
+        make('summary', '已读来源'),
+        'sources',
+        '已读来源',
+        current.linkedPdf ? '已读网页与 PDF（不等于已引用）' : '已读网页（不等于已引用）',
+        true
       ),
       content
     );

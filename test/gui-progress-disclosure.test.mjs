@@ -2,12 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
+import { answerControl } from '../dist/browser/answer-controls.mjs';
 
 const gui = await readFile(new URL('../dist/browser/gui.mjs', import.meta.url), 'utf8');
 function node(tag, text) {
-  return {
+  const element = {
     tag,
+    tagName: tag.toUpperCase(),
     text,
+    dataset: {},
+    attrs: {},
+    classList: { add() {} },
+    setAttribute(name, value) {
+      this.attrs[name] = value;
+    },
     open: false,
     children: [],
     isConnected: true,
@@ -19,18 +27,22 @@ function node(tag, text) {
     },
     addEventListener() {}
   };
+  element.ownerDocument = { createElement: node, createElementNS: (_ns, name) => node(name) };
+  return element;
 }
 const steps = (label) => ({ status: 'available', steps: [{ label }] });
 const first = (target, tag) => target.children.find((el) => el.tag === tag);
 
 test('technical steps preserve explicit expansion and collapse across poll, missing data and transcript rebuild', () => {
-  const context = { make: node, state: { conversation: 'c1', progress: new Map() } };
+  const context = { make: node, answerControl, state: { conversation: 'c1', progress: new Map() } };
   runInNewContext(
     gui.slice(gui.indexOf('function progressContent('), gui.indexOf('let chartFramePending')),
     context
   );
   const m = { id: 'a' };
-  const outer = context.progressDetails(m, node('context'));
+  const outer = context.progressDetails(m, node('context'), true);
+  assert.equal(first(outer, 'summary').attrs['aria-label'], '研究进度');
+  assert.equal(first(first(outer, 'summary'), 'svg').attrs['aria-hidden'], 'true');
   outer.open = true;
   const entry = context.state.progress.get(m.id);
   const content = entry.content;
@@ -47,19 +59,19 @@ test('technical steps preserve explicit expansion and collapse across poll, miss
   assert.equal(first(content, 'details').open, true);
   entry.data = steps('settled');
   entry.cachedTerminal = true;
-  const replacement = context.progressDetails(m, node('context'));
+  const replacement = context.progressDetails(m, node('context'), true);
   assert.equal(replacement.open, true);
   assert.equal(first(entry.content, 'details').open, true);
-  const other = context.progressDetails({ id: 'b' }, node('context'));
+  const other = context.progressDetails({ id: 'b' }, node('context'), true);
   assert.equal(other.open, false);
   const independent = context.state.progress.get('b');
   context.progressContent(independent.content, steps('other'), independent);
   assert.equal(first(independent.content, 'details').open, false);
   first(entry.content, 'details').open = false;
-  context.progressDetails(m, node('context'));
+  context.progressDetails(m, node('context'), true);
   assert.equal(first(entry.content, 'details').open, false);
   context.state.progress.clear();
-  assert.equal(context.progressDetails(m, node('context')).open, false);
+  assert.equal(context.progressDetails(m, node('context'), true).open, false);
 });
 
 test('a disconnected disclosure keeps its cursor, applies one delta, replaces on reset and falls back to polling an older host', async () => {
@@ -86,6 +98,7 @@ test('a disconnected disclosure keeps its cursor, applies one delta, replaces on
   };
   const context = {
     make: node,
+    answerControl,
     state,
     async api(path) {
       paths.push(path);
@@ -99,7 +112,7 @@ test('a disconnected disclosure keeps its cursor, applies one delta, replaces on
     context
   );
   const turn = { id: 'turn', status: 'active', working: true };
-  context.progressDetails(turn, node('context'));
+  context.progressDetails(turn, node('context'), true);
   const entry = state.progress.get(turn.id);
   const poll = () => context.loadProgress('c1', entry, turn);
   const labels = () => first(first(entry.content, 'details'), 'ol').children.map((x) => x.text);

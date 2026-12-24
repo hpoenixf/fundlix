@@ -477,7 +477,13 @@ for (const [home, trial, readme] of [
   assert.match(fundFees, /(?:托管费|Custody fee)<\/th><td>0\.05%<\/td>/);
   assert.doesNotMatch(fundFees, /0\.20%/);
   assert.ok(trialHtml.includes('href="#' + ivvRoute + '"'), trial + ' keeps the advanced IVV entry');
-  const readmeIntro = readFileSync(new URL('../' + readme, import.meta.url), 'utf8').split(/^## /m)[0];
+  const readmeText = readFileSync(new URL('../' + readme, import.meta.url), 'utf8');
+  const readmeIntro = readmeText.split(/^## /m)[0];
+  assert.ok(readmeIntro.includes('](' + unassigned + ')'), readme + ' offers the same unassigned starter candidates at the first visit');
+  const quickstart = readmeText.split('id="quickstart"></a>')[1]?.split('<details>')[0];
+  const commandAt = quickstart?.indexOf('```sh') ?? -1;
+  assert.ok(commandAt >= 0 && quickstart.slice(0, commandAt).includes('](packages/cli/README.md)'),
+    readme + ' links to supported Node and npm requirements before the first CLI command');
   const firstWebTrial = readmeIntro.match(/\]\((https:\/\/hpoenixf\.com\/fundlix\/[^)]+)\)/)?.[1];
   assert.equal(firstWebTrial, base + trial + '#' + householdRoute, readme + ' opens the interactive personal calculator first');
   assert.ok(readmeIntro.includes('](' + base + trial + '#' + trialRoute + ')'), readme + ' preserves the localized beginner fund comparison');

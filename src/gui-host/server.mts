@@ -389,6 +389,7 @@ const assets = new Map([
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],
   ['/clarification.mjs', ['clarification.mjs', 'text/javascript']],
   ['/answer-feedback.mjs', ['answer-feedback.mjs', 'text/javascript']],
+  ['/answer-controls.mjs', ['answer-controls.mjs', 'text/javascript']],
   ['/request-usage.mjs', ['request-usage.mjs', 'text/javascript']],
   ['/answer-image.mjs', ['answer-image.mjs', 'text/javascript']],
   ['/brand-mark.mjs', ['brand-mark.mjs', 'text/javascript']],
@@ -2290,6 +2291,9 @@ async function openWorkspace(
                           connectivity: {
                             web: connectivity.web === true,
                             ...(connectivity.linkedPdf === true ? { linkedPdf: true } : {}),
+                            ...(connectivity.evidenceReadOutcomes === true
+                              ? { evidenceReadOutcomes: true }
+                              : {}),
                             search: !!connectivity.search,
                             ...(connectivity.search ? { searchProvider: connectivity.search } : {}),
                             ...(connectivity.searchAlternates

@@ -514,6 +514,8 @@ test(
     });
     const webConfig = { ...config, connectivity: { web: true } };
     const approved = prepareGuiLiveConfig(webConfig, noGo()).config;
+    assert.equal(approved.ownerConnectivity.linkedPdf, undefined);
+    assert.equal(approved.ownerConnectivity.evidenceReadOutcomes, undefined);
     const project = await createResearchProject({ directory: projectDir, config: approved });
     await initializeEmptyDaily(projectDir);
     await assert.rejects(
@@ -705,6 +707,9 @@ test(
       false
     );
     const workspace = await send('/api/workspace');
+    assert.equal(workspace.liveNotice.connectivity.linkedPdf, true);
+    assert.equal(workspace.liveNotice.connectivity.evidenceReadOutcomes, true);
+    assert.equal(calls.length, 0, 'workspace capability read must not dispatch a model');
     assert.ok(workspace.capabilities.includes('pdf-attachment'));
     assert.ok(workspace.toolCatalog.tools.some(({ id }) => id === 'pdf-attachment'));
     assert.ok(workspace.toolCatalog.tools.some(({ id }) => id === 'web-read'));
