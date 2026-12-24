@@ -1293,3 +1293,205 @@ test(
     }
   }
 );
+
+test(
+  'cross-conversation history returns to the exact previously selected chat without loading a different Workspace',
+  { skip: !process.env.GUI_OWNER_PREVIEW_PUPPETEER, timeout: 60000 },
+  async (t) => {
+    const { readFile } = await import('node:fs/promises');
+    const { launch } = await import(process.env.GUI_OWNER_PREVIEW_PUPPETEER);
+    const app = await launchOwnerWorkspacePreview();
+    t.after(() => app.close());
+    const browser = await launch({
+      executablePath: process.env.GUI_OWNER_PREVIEW_CHROMIUM,
+      headless: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage']
+    });
+    t.after(() => browser.close());
+    const a = 'a'.repeat(64),
+      b = 'b'.repeat(64);
+    const older = 'fixture-older',
+      newest = 'fixture-newer',
+      messageId = 'fixture-message';
+    const question = '合成的历史问题';
+    const original = {
+      conversationId: older,
+      messageId,
+      submittedAt: '2026-12-01T01:00:00Z',
+      question,
+      status: 'completed',
+      working: false,
+      detailHref: '/api/conversations/' + older + '?turns=50&through=' + messageId,
+      answerHref: '/api/conversations/' + older + '/messages/' + messageId + '/body'
+    };
+    for (const width of [390, 1280]) {
+      const context = await browser.createBrowserContext();
+      try {
+        const page = await context.newPage();
+        page.setDefaultTimeout(6500);
+        await page.setViewport({
+          width,
+          height: 844,
+          isMobile: width === 390,
+          hasTouch: width === 390
+        });
+        const reads = [],
+          writes = [],
+          faults = [];
+        let scope = a;
+        page.on('pageerror', (error) => faults.push(error.message));
+        await page.setRequestInterception(true);
+        page.on('request', async (request) => {
+          const url = new URL(request.url()),
+            path = url.pathname;
+          if (url.origin !== app.origin) return request.abort();
+          const binding = request.headers()['x-owner-timeline-workspace'];
+          const send = (body, status = 200, headers = {}) =>
+            request.respond({
+              status,
+              headers,
+              contentType: 'application/json',
+              body: JSON.stringify(body)
+            });
+          const file = async (path, contentType) =>
+            request.respond({
+              status: 200,
+              contentType,
+              body: await readFile(new URL(path, import.meta.url))
+            });
+          if (
+            path === '/timeline' ||
+            path === '/owner-timeline.css' ||
+            path === '/owner-timeline.mjs'
+          )
+            return path === '/timeline'
+              ? file('../src/gui/owner-timeline.html', 'text/html')
+              : path.endsWith('.css')
+                ? file('../src/gui/owner-timeline.css', 'text/css')
+                : file('../dist/browser/owner-timeline.mjs', 'text/javascript');
+          if (path === '/' && url.searchParams.has('timelineOriginal')) {
+            if (url.searchParams.get('timelineOriginal') !== scope)
+              return send({ error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, 412);
+            return file('../src/gui/index.html', 'text/html');
+          }
+          if (path === '/api/workspace')
+            return send({
+              projectId: 'synthetic-owner',
+              usageScope: scope,
+              mode: 'live-research',
+              liveNotice: { freeform: true },
+              capabilities: ['owner-timeline'],
+              conversations: [
+                { id: newest, title: '最近会话' },
+                { id: older, title: '以前的会话' }
+              ],
+              sources: [],
+              turnPagination: true
+            });
+          if (path === '/api/owner-timeline') {
+            reads.push(binding);
+            if (binding && binding !== scope)
+              return send({ error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, 412);
+            return send({ items: [original], nextCursor: null }, 200, {
+              'x-owner-timeline-workspace': scope
+            });
+          }
+          if (path === '/api/conversations/' + older || path === '/api/conversations/' + newest) {
+            if (binding && binding !== scope)
+              return send({ error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, 412);
+            return send({
+              id: path.endsWith(older) ? older : newest,
+              older: null,
+              messages: path.endsWith(older)
+                ? [
+                    {
+                      id: messageId,
+                      status: 'completed',
+                      working: false,
+                      question,
+                      output: { answer: '合成回答' }
+                    }
+                  ]
+                : []
+            });
+          }
+          if (request.method() !== 'GET' && !path.startsWith('/api/auth/')) {
+            writes.push(path);
+            return send({ error: 'UNEXPECTED_WRITE' }, 405);
+          }
+          return request.continue();
+        });
+        await page.goto(app.origin + '/account/login');
+        await page.type('#email', app.signIn.email);
+        await page.type('#password', app.signIn.password);
+        await page.click('#login button');
+        await page.waitForSelector('#question:not([disabled])');
+        if (
+          (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
+        )
+          await page.click('#history-toggle');
+        await page.click('[data-conversation="' + older + '"]');
+        const selected = () =>
+          page.waitForFunction(
+            (id) =>
+              document
+                .querySelector('[data-conversation="' + id + '"]')
+                ?.getAttribute('aria-current') === 'true',
+            {},
+            older
+          );
+        const timeline = async () => {
+          if (
+            (await page.$eval('#history-toggle', (e) => e.getAttribute('aria-expanded'))) !== 'true'
+          )
+            await page.click('#history-toggle');
+          await page.click('#owner-timeline-link');
+          await page.waitForSelector('#timeline-items > li');
+        };
+        await selected();
+        // A bare conversation anchor must not be replaced by the latest chat.
+        await timeline();
+        assert.equal(reads.at(-1), a);
+        const back = '/?timelineOriginal=' + a + '#' + older;
+        assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), back);
+        await page.click('#timeline-return');
+        await selected();
+        assert.equal(page.url(), app.origin + back);
+        // Opening an exact message preserves that deeper anchor after another round trip.
+        await timeline();
+        await page.click('.timeline-original');
+        await selected();
+        await page.waitForSelector('[data-turn-id="' + messageId + '"]');
+        await timeline();
+        const pinned = back + '~' + messageId;
+        assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), pinned);
+        await page.click('#timeline-return');
+        await selected();
+        assert.equal(page.url(), app.origin + pinned);
+        // A stale original Workspace must clear the return target; a refresh
+        // obtains the new authorized timeline but never the old conversation.
+        const stale = '/timeline#return=' + older + '&workspace=' + a;
+        scope = b;
+        await page.goto(app.origin + stale);
+        await page.waitForFunction(() =>
+          document.querySelector('#timeline-status').textContent.includes('工作台已切换')
+        );
+        assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), '/');
+        assert.equal((await page.$$('#timeline-items > li')).length, 0);
+        await page.click('#timeline-reset');
+        await page.waitForSelector('#timeline-items > li');
+        assert.equal(reads.at(-1), undefined);
+        assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), '/');
+        // Do not accept arbitrary URLs, even if an attacker crafts a fragment.
+        await page.goto(app.origin + '/timeline#return=https://untrusted.example/&workspace=' + b);
+        await page.reload();
+        await page.waitForSelector('#timeline-items > li');
+        assert.equal(await page.$eval('#timeline-return', (e) => e.getAttribute('href')), '/');
+        assert.deepEqual(writes, []);
+        assert.deepEqual(faults, []);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+);
