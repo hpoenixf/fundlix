@@ -7,7 +7,7 @@ const tasks = [
   { taskId: 'version-a', documentId: 'atlas-a', page: 1 },
   { taskId: 'version-b', documentId: 'atlas-b', page: 1 }
 ];
-export function prepareCooperation({ mode, outputRoot, signal } = {}) {
+export function prepareCooperation({ mode, outputRoot, signal, runChild } = {}) {
   if (!['batch-read', 'fixture-child'].includes(mode))
     throw new Error('Unsupported offline cooperation mode');
   const rootBudget = createRootBudget({ model: 8, tool: 8 });
@@ -63,6 +63,7 @@ export function prepareCooperation({ mode, outputRoot, signal } = {}) {
       }
       let step = 0;
       const child = await runReadOnlyChild({
+        runChild,
         taskId: 'compare-versions',
         question:
           'Compare free export formats, row limits, and shared online condition across both synthetic versions.',

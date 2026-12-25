@@ -105,6 +105,7 @@ test('3.4 fixture child shares root counters and advertises only allowed read to
   let calls = 0;
   const seen = [];
   const result = await runReadOnlyChild({
+    runChild: run,
     taskId: 'child-a',
     question: 'Compare limits',
     dimensions: ['row limit'],
@@ -134,6 +135,7 @@ test('3.4 child cannot read outside handoff or dispatch save', async () => {
     { id: 's', name: 'save_report', arguments: { text: 'forbidden', sourceIds: [] } }
   ]) {
     const result = await runReadOnlyChild({
+      runChild: run,
       taskId: 'restricted',
       question: 'read only A',
       dimensions: ['limits'],

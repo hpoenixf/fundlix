@@ -72,6 +72,7 @@ async function harness({
     store = await openSession({ directory: dir });
   let token;
   const binding = createSpecialistChildBinding({
+    runChild: run,
     store,
     parentClaim: () => token,
     outputRoot: join(dir, 'runs'),

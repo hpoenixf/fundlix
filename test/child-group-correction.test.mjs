@@ -18,6 +18,7 @@ for (const reverse of [false, true])
         const question = 'Original bounded question.',
           documents = ['atlas-a', 'atlas-b'];
         const binding = createSpecialistChildBinding({
+          runChild: run,
           store,
           parentClaim: () => token,
           outputRoot: join(dir, 'runs'),
@@ -116,6 +117,7 @@ test('mixed rejection then real serial Child uses original root budget and cold 
     documents = ['atlas-a', 'atlas-b'];
   const makeBinding = () =>
     createSpecialistChildBinding({
+      runChild: run,
       store,
       parentClaim: () => token,
       parentRunId: token?.runId,

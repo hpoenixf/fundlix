@@ -45,6 +45,7 @@ for (const cause of ['lease-expiry', 'new-parent-fence', 'parent-deadline', 'use
         childModelCalls: 0
       };
       const binding = createDurableChildBinding({
+        runChild: run,
         store,
         parentClaim: () => token,
         outputRoot: join(directory, 'runs'),

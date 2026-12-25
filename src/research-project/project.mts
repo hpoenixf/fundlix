@@ -197,6 +197,7 @@ import {
 import { withPostgresDispatchSessionTurn } from '../postgres/async-transaction.mts';
 import { newProjectPersistence, projectPostgres } from './persistence.mts';
 import {
+  run as runChild,
   submitRun,
   confirmScheduledRun,
   materializeScheduledRun
@@ -2162,6 +2163,7 @@ async function assemble(
           : sourceCheckBinding(selected as Parameters<typeof sourceCheckBinding>[0])
       );
       const childOptions = {
+        runChild,
         store,
         parentRunId: runId,
         parentClaim: () => claim,

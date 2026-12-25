@@ -45,6 +45,7 @@ async function harness(
     childCalls = 0,
     seen;
   const binding = createSpecialistChildBinding({
+    runChild: run,
     store,
     parentClaim: () => (stale && token ? { ...token, fence: token.fence + 1 } : token),
     outputRoot: join(dir, 'runs'),

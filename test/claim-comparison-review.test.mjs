@@ -56,6 +56,7 @@ async function fixture(t, { question, method = CLAIM_COMPARISON_METHOD }) {
   let token, seen, childPrompt;
   const mainDescriptions = [];
   const binding = createChildExecutionBinding({
+    runChild: run,
     store,
     parentClaim: () => token,
     ...selected,

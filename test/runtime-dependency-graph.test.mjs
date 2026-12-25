@@ -90,6 +90,19 @@ test('runtime dependency graph only retires reviewed cycles and Agent boundary p
       'Reading a Child method or profile must not load the executor'
     );
   }
+  // The Child call/routing module receives a real Runtime from the composing
+  // host. It must not choose or import a product Runtime itself.
+  const runner = inspectDependencies(graph, {
+    entry: 'src/child/runner.mts',
+    includeDynamic: true,
+    denied: (name) =>
+      ['src/composition/runtime.mts', 'src/runtime/driver.mts', 'src/tools/host.mts'].includes(name)
+  });
+  assert.deepEqual(
+    [...runner.boundary.edges.values()].map((edge) => formatPath(runner.boundary.witness(edge))),
+    [],
+    'Child routing is an internal call contract, not the product composition owner'
+  );
   // Metadata and source readers must not transitively initialize task
   // execution or ticket writers, including through lazy imports.
   const execution = new Set([

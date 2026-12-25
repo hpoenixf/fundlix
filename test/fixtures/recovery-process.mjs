@@ -211,6 +211,7 @@ if (memory) extensions = memory.extensions;
 if (mode === 'child') {
   bindings.adapters.push({ id: 'child-handoff', version: '1' });
   const binding = createDurableChildBinding({
+    runChild: run,
     store,
     parentClaim: () => token,
     parentRunId: runId,

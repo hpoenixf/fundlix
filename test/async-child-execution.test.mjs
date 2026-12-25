@@ -63,6 +63,7 @@ async function harness(
   };
   function options(runId, controls = {}) {
     const extensions = createAsyncChildExecutionBindings({
+      runChild: run,
       store,
       parentRunId: runId,
       parentClaim: () => token,

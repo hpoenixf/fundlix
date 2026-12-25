@@ -52,6 +52,7 @@ async function fixture({ fake = false, unknown = false, modelLimit = 10 } = {}) 
           }
         }
       : createSpecialistChildBinding({
+          runChild: run,
           store,
           parentClaim: () => token,
           parentRunId: runId,

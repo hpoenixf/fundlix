@@ -313,6 +313,7 @@ for (const primaryFailure of [false, true])
         }
       };
       const childBindings = createAsyncChildExecutionBindings({
+        runChild: run,
         ...selected,
         outputRoot: f.options.outputRoot,
         parentClaim: () => token,

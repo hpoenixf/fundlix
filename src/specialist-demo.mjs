@@ -121,6 +121,7 @@ export async function runSpecialistDemo({
   };
   const extensions = [
     createSpecialistChildBinding({
+      runChild: run,
       store,
       parentClaim: () => token,
       parentRunId: runId,
