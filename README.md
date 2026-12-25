@@ -10,7 +10,7 @@
 
 If you paused saving for three months, would your cash cover living costs? **[Calculate your own cash buffer](https://hpoenixf.com/fundlix/try/#household-trial)**. No installation, account or model key. Your numbers stay in the browser; this is a calculation, not a hosted Agent session.
 
-[Inspect a fund comparison](https://hpoenixf.com/fundlix/try/#fund-vs-benchmark) · [Self-host the Workspace](#try-workspace) · [Product guide](https://hpoenixf.com/fundlix/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Find a starter task](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)
+[Inspect a fund comparison](https://hpoenixf.com/fundlix/try/#fund-vs-benchmark) · [Self-host the Workspace](#try-workspace) · [Product guide](https://hpoenixf.com/fundlix/) · [Developer docs](https://fundlix.net/developers/agent/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Find a starter task](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)
 
 <a id="quickstart"></a>
 ## Quickstart

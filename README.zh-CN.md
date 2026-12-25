@@ -8,7 +8,7 @@
 
 暂停储蓄三个月，手头的现金还够付生活费吗？**[免安装试算自己的备用金](https://hpoenixf.com/fundlix/zh-CN/try/#household-trial)**。不用登录或配置模型密钥，数字留在当前浏览器。这是试算，不是线上 Agent 会话。
 
-[核对基金对比示例](https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark) · [自部署工作台](#try-workspace) · [产品指南](https://hpoenixf.com/fundlix/zh-CN/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest) · [查找新人任务](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)
+[核对基金对比示例](https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark) · [自部署工作台](#try-workspace) · [产品指南](https://hpoenixf.com/fundlix/zh-CN/) · [开发者文档](https://fundlix.net/zh-CN/developers/agent/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest) · [查找新人任务](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)
 
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
