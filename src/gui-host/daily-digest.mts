@@ -17,6 +17,8 @@ export type SlotWatch = {
   enabled: number;
   config_version: string | null;
   after_ms: number;
+  question_revision: number;
+  occurrence_question_revision: number | null;
   status: string | null;
   conversation_id: string | null;
   message_id: string | null;
@@ -55,6 +57,18 @@ export function validateDigest(
     fail(400, 'GUI_DIGEST_INVALID');
   if (input.enabled && !recipientVersion) fail(409, 'GUI_DIGEST_NOT_CONFIGURED');
 }
+// Consent for an already frozen digest covers the exact research revisions.
+// Legacy claimed days with no revision cannot attest a new provider attempt;
+// the outbox's existing accepted/unknown settlement remains independent.
+export function digestRowsCurrent(rowsJson: string, confirmed: ReadonlyMap<string, number>) {
+  return (JSON.parse(rowsJson) as (DigestRow & { questionRevision?: number })[]).every(
+    ({ watchId, questionRevision }) =>
+      typeof questionRevision === 'number' &&
+      Number.isSafeInteger(questionRevision) &&
+      questionRevision > 0 &&
+      confirmed.get(watchId) === questionRevision
+  );
+}
 export function digestRow(
   x: SlotWatch,
   current: number,
@@ -63,7 +77,7 @@ export function digestRow(
   autorun: boolean
 ) {
   const start = dailySlot(current, x.local_time).instant;
-  let status = x.status;
+  let status = x.occurrence_question_revision === x.question_revision ? x.status : null;
   if (status === 'claimed') status = 'unknown';
   if (!status)
     status =
