@@ -1,3 +1,4 @@
+import { accountOriginPolicy, selectMountedAccountOrigin } from './origin-policy.mts';
 import { ownerWebCapabilities } from '../research-project/config.mts';
 import { scheduledIdleTask } from './scheduled-idle.mts';
 import { accountMemory } from '../owner-memory/account.mts';
@@ -298,6 +299,9 @@ type WorkspaceOptions = {
   ownerMemoryRecall?: OwnerMemoryRecallHost;
   // Only the real AccountSite composition supplies a sealed request session.
   accountOwnerSession?: (req: IncomingMessage) => (() => Promise<boolean>) | undefined;
+  // Only the sealed AccountSite mount can select a configured alias per request.
+  accountOriginAliases?: readonly string[];
+  accountOwnerOrigin?: (req: IncomingMessage) => string | undefined;
   resolveOwnerMemoryCapture?: (binding: {
     req: IncomingMessage;
     conversationId: string;
@@ -560,6 +564,8 @@ async function openWorkspace(
     ownerRecentContext,
     ownerMemoryRecall,
     accountOwnerSession,
+    accountOriginAliases,
+    accountOwnerOrigin,
     resolveOwnerMemoryCapture,
     scheduleManagement,
     processRole = 'combined'
@@ -598,6 +604,22 @@ async function openWorkspace(
     (typeof accountOwnerSession !== 'function' || scope !== 'mount' || processRole !== 'web')
   )
     reject(500, 'INVALID_ACCOUNT_OWNER_SESSION');
+  if (
+    (accountOriginAliases !== undefined || accountOwnerOrigin !== undefined) &&
+    (scope !== 'mount' ||
+      processRole !== 'web' ||
+      !expectedExistingProjectId ||
+      !mountOrigin ||
+      !Array.isArray(accountOriginAliases) ||
+      !accountOriginAliases.length ||
+      typeof accountOwnerOrigin !== 'function' ||
+      typeof accountOwnerSession !== 'function')
+  )
+    reject(500, 'INVALID_ACCOUNT_OWNER_ORIGIN');
+  const accountOrigins =
+    accountOriginAliases && mountOrigin
+      ? accountOriginPolicy(mountOrigin, accountOriginAliases)
+      : undefined;
   if (resolveOwnerMemoryCapture !== undefined && typeof resolveOwnerMemoryCapture !== 'function')
     reject(500, 'INVALID_OWNER_MEMORY_CAPTURE_HOST');
   if (
@@ -1950,7 +1972,7 @@ async function openWorkspace(
     mountOrigin &&
     timelineScope &&
     memoryTables.every((table) => qualifiedTables.includes(table))
-      ? accountMemory(postgresUrl, mountOrigin, demo.projectId)
+      ? accountMemory(postgresUrl, mountOrigin, demo.projectId, accountOrigins?.origins.slice(1))
       : undefined;
   const builtinCapture: WorkspaceOptions['resolveOwnerMemoryCapture'] =
     builtinMemory && accountOwnerSession && primaryOwner
@@ -2052,10 +2074,22 @@ async function openWorkspace(
       res.end(req.method === 'HEAD' ? undefined : bytes);
     };
     try {
+      let requestOrigin = origin;
+      if (accountOrigins) {
+        try {
+          requestOrigin = selectMountedAccountOrigin(
+            accountOrigins,
+            req,
+            accountOwnerOrigin?.(req)
+          );
+        } catch {
+          reject(403, 'GUI_ORIGIN_REQUIRED');
+        }
+      }
       if (
-        !origin ||
-        req.headers.host !== new URL(origin).host ||
-        (req.headers.origin && req.headers.origin !== origin)
+        !requestOrigin ||
+        req.headers.host !== new URL(requestOrigin).host ||
+        (req.headers.origin && req.headers.origin !== requestOrigin)
       )
         reject(403, 'GUI_ORIGIN_REQUIRED');
       let target = req.url!;
@@ -2253,7 +2287,7 @@ async function openWorkspace(
         if (req.method !== 'GET' && req.method !== 'POST') reject(405, 'METHOD_NOT_ALLOWED');
         const result = await home.handle(
           req,
-          origin,
+          requestOrigin,
           req.method === 'POST' ? await readBody(req, 512) : undefined
         );
         if (!result) reject(404, 'NOT_FOUND');
@@ -2265,7 +2299,7 @@ async function openWorkspace(
         );
       }
       if (pathname === '/api/schedule-management') {
-        const result = await readScheduleManagement(req, target, origin, {
+        const result = await readScheduleManagement(req, target, requestOrigin, {
           accountDaily,
           scheduleManagement,
           available: scheduleManagementAvailable,
@@ -2293,7 +2327,7 @@ async function openWorkspace(
           );
         if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(req.method ?? ''))
           reject(405, 'METHOD_NOT_ALLOWED');
-        if (req.method !== 'GET' && req.headers.origin !== origin)
+        if (req.method !== 'GET' && req.headers.origin !== requestOrigin)
           reject(403, 'GUI_ORIGIN_REQUIRED');
         const requestHeaders = new Headers();
         for (const [name, value] of Object.entries(req.headers)) {
@@ -2305,7 +2339,7 @@ async function openWorkspace(
           req.method === 'GET'
             ? undefined
             : new Uint8Array(await readBody(req, OWNER_MEMORY_JSON_LIMIT));
-        const memoryRequest = new Request(new URL(target, origin), {
+        const memoryRequest = new Request(new URL(target, requestOrigin), {
           method: req.method,
           headers: requestHeaders,
           body
@@ -2329,7 +2363,7 @@ async function openWorkspace(
       if (!['GET', 'HEAD', 'POST'].includes(req.method ?? '')) reject(405, 'METHOD_NOT_ALLOWED');
       if (
         req.method === 'POST' &&
-        (req.headers.origin !== origin || req.headers['sec-fetch-site'] === 'cross-site')
+        (req.headers.origin !== requestOrigin || req.headers['sec-fetch-site'] === 'cross-site')
       )
         reject(403, 'GUI_ORIGIN_REQUIRED');
       if (pathname === '/api/owner/data/query') {
@@ -2519,7 +2553,7 @@ async function openWorkspace(
               ...(savedResearch ? ['owner-saved-research'] : []),
               ...(authenticatedMount ? ['owner-timeline', 'owner-planning'] : []),
               ...(householdEnabled ? ['owner-household'] : []),
-              ...((await home?.available(req, origin))
+              ...((await home?.available(req, requestOrigin))
                 ? ['home-recommendations', 'home-recommendations-schedule']
                 : []),
               ...((await memoryAvailable(req)) ? ['owner-memory'] : []),
@@ -2764,9 +2798,9 @@ async function openWorkspace(
         if (input && Object.hasOwn(input, 'emailConsentToken')) delete input.emailConsentToken;
         let guard;
         if (input && Object.hasOwn(input, 'homeRecommendation')) {
-          if (!home || !(await home.available(req, origin))) reject(404, 'NOT_FOUND');
+          if (!home || !(await home.available(req, requestOrigin))) reject(404, 'NOT_FOUND');
           if (dailyMatch[1]) reject(400, 'HOME_SCHEDULE_RECOMMENDATION_INVALID');
-          guard = await home.guard(req, origin, input);
+          guard = await home.guard(req, requestOrigin, input);
           if (!guard) reject(400, 'HOME_SCHEDULE_RECOMMENDATION_INVALID');
           delete input.homeRecommendation;
         }
@@ -2851,7 +2885,7 @@ async function openWorkspace(
       if (!match) reject(404, 'NOT_FOUND');
       const [, conversationId, messageId, action] = match;
       if (action === 'confirm-memory') {
-        if (req.headers.origin !== origin) reject(403, 'GUI_ORIGIN_REQUIRED');
+        if (req.headers.origin !== requestOrigin) reject(403, 'GUI_ORIGIN_REQUIRED');
         const input = await inputFor(req);
         if (
           !exact(input, ['callId']) ||
