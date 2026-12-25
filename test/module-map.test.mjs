@@ -44,7 +44,11 @@ test('map and linked details retain accessible text, fixed source and scope limi
       assert.ok(s.includes(`href="${articleUrl(c, lang)}"`));
       assert.ok(details.includes(`[${c.article.title[lang]}](${articleUrl(c, lang)})`));
     }
-    assert.ok(b.includes('open-etf-agent#module-map'));
+    assert.ok(
+      b.includes(
+        `](https://hpoenixf.com/fundlix-article/${lang === 'zh' ? '' : 'en/'}fundlix#module-map)`
+      )
+    );
   }
   const m = structuredClone(manifest);
   m.cards[0].name = '<script>&';
