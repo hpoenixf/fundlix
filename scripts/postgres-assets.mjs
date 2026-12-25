@@ -16,15 +16,29 @@ const rows = [
   ['request-usage', [base], [qualify, memory]],
   ['answer-feedback', [base], [qualify, memory]],
   ['household', [base], [qualify, memory]],
-  ['owner-memory', [base], [memory], 'mjs']
+  ['owner-memory', [base], [memory], { extension: 'mjs' }]
 ];
-export const postgresAssets = rows.map(([id, requires, profiles, extension = 'sql']) => ({
+// This is a declaration, not an execution capability. The managed migration
+// consumer decides which modes it supports; old assets omit the field.
+export function definePostgresAsset(
   id,
   requires,
   profiles,
-  source: `postgres-${id}.${extension}`,
-  output: `postgres-${id}.sql`
-}));
+  { extension = 'sql', transactionMode } = {}
+) {
+  if (transactionMode !== undefined && (typeof transactionMode !== 'string' || !transactionMode))
+    throw new Error('Expected a nonempty PostgreSQL transaction mode');
+  return {
+    id,
+    requires,
+    profiles,
+    source: `postgres-${id}.${extension}`,
+    output: `postgres-${id}.sql`,
+    ...(transactionMode === undefined ? {} : { transactionMode })
+  };
+}
+
+export const postgresAssets = rows.map((row) => definePostgresAsset(...row));
 
 export function postgresPlan(profile) {
   if (![preview, qualify, memory].includes(profile)) throw new Error('Unknown PostgreSQL profile');
