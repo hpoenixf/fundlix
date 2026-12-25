@@ -35,7 +35,7 @@ for (const width of [390, 1280]) {
     async function open() {
       await page.locator('#owner-memory-link:not([hidden])').waitFor({ state: 'attached' });
       if (!(await page.locator('#owner-memory-link').isVisible()))
-        await page.click('#history-toggle');
+        await page.click('#office-personal-toggle');
       await page.click('#owner-memory-link');
       await widget('launch').waitFor();
     }

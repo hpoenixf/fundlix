@@ -1,3 +1,4 @@
+import { householdFinance } from './household-finance.mts';
 import { planningPanel } from './planning-panel.mts';
 import {
   householdQuickEntry,
@@ -15,7 +16,6 @@ import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
 import type { readConversationProgress } from '../conversation/progress.mts';
 import {
-  scheduleFromChat,
   mountScheduleManagementPage,
   readScheduleManagement
 } from './schedule-management-page.mts';
@@ -23,7 +23,12 @@ import { clarificationPanel } from './clarification.mts';
 import { answerFeedback, disposeAnswerFeedback } from './answer-feedback.mts';
 import { answerControl, answerIcon } from './answer-controls.mts';
 import { createWorkspaceActionCard } from './workspace-action-card.mts';
-import { memoryActionCard, type MemoryActionCard } from './workspace-card.mts';
+import {
+  memoryActionCard,
+  scheduleActionCard,
+  type MemoryActionCard,
+  type OwnerScheduleProposal
+} from './workspace-card.mts';
 import { requestUsage } from './request-usage.mts';
 import { downloadAnswerImage } from './answer-image.mts';
 import { createFinancialChartView } from './financial-chart-view.mts';
@@ -118,6 +123,7 @@ type Turn = {
   };
   memoryCapture?: MemoryReceipt;
   actionCards?: unknown[];
+  scheduleProposal?: OwnerScheduleProposal;
   chartViews?: Chart[];
 };
 type Evidence = { pdfPage?: number; text: string; sha256?: string };
@@ -173,9 +179,10 @@ type TurnHistory = {
 };
 type ScheduleResult = Awaited<ReturnType<typeof readScheduleManagement>>;
 type ScheduleEditor = {
-  fromChat?: string;
   onceOn?: string;
   homeRef?: RecommendationRef;
+  hasOriginalQuestion?: boolean;
+  manualCompile?: { requestId: string; question: string; pending: boolean };
   kind: 'daily-watch' | 'daily-digest';
   id?: string | null;
 };
@@ -203,6 +210,7 @@ type DailyWatch = {
   items: {
     id: string;
     question: string;
+    originalQuestion?: string;
     localTime: string;
     enabled: boolean;
     emailConfirmed: boolean;
@@ -238,6 +246,8 @@ type Controls = Record<
   Record<
     | 'history-search'
     | 'daily-question'
+    | 'daily-use-original'
+    | 'daily-optimize'
     | 'daily-time'
     | 'daily-enabled'
     | 'daily-digest-watch'
@@ -255,7 +265,7 @@ type Controls = Record<
     'source' | 'research-depth' | 'reasoning-effort' | 'material-pdf' | 'material-text',
     HTMLSelectElement
   > &
-  Record<'question', HTMLTextAreaElement> &
+  Record<'question' | 'daily-compiled-prompt', HTMLTextAreaElement> &
   Record<
     | 'owner-tool-catalog'
     | 'owner-direct-data-disclosure'
@@ -1138,6 +1148,7 @@ function householdPanel(scope: string) {
       make('p', '每月记录已经发生的收支，下次回看变化；也可选择已确认持仓核对资产。'),
       make('h3', '已确认版本 · ' + home.versions.length)
     );
+    body.append(householdFinance(request, home.current?.asOf ?? null));
     if (home.current)
       body.append(make('p', '最近记录至 ' + home.current.asOf + ' · 原有版本可回看。', 'muted'));
     for (const pending of home.pending)
@@ -2016,10 +2027,51 @@ function confirmHomeChat(
       runId: turn.runId
     });
 }
+// One disclosure per user goal. Opening a disclosure is local navigation, not
+// a tool request, a model call, or permission to submit the owner's draft.
+for (const panel of document.querySelectorAll<HTMLElement>('.office-menu')) {
+  panel.addEventListener(
+    'click',
+    (event) => {
+      const target = event.target instanceof Element && event.target.closest('button, a');
+      if (!target) return;
+      panel.hidePopover();
+      byId(panel.id + '-toggle').focus();
+      if (!target.hasAttribute('data-office-prompt')) return;
+      const question = byId('question');
+      // Guard against changes while the disclosure was open.
+      if (officePromptBlocked()) return;
+      question.value = target.textContent?.trim() ?? '';
+      question.dispatchEvent(new Event('input', { bubbles: true }));
+      question.focus();
+    },
+    true
+  );
+}
+function officePromptBlocked() {
+  return (
+    !ownerMode() ||
+    state.submitting ||
+    Boolean(state.pending || state.loading || state.loadFailed) ||
+    Boolean(
+      byId('question').value ||
+      byId('pdf-file').files?.length ||
+      chosenMaterials ||
+      materialsEditing
+    ) ||
+    Boolean(scheduleMode()) ||
+    byId('main').dataset.ownerMemory === 'true'
+  );
+}
 function controls() {
   syncHome();
   syncOwnerMemory();
   syncScheduleManagement();
+  byId('office-personal-toggle').hidden = memoryLink.hidden && scheduleNav.hidden;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-office-prompt]')) {
+    b.disabled = officePromptBlocked();
+    b.title = b.disabled ? '请先回到对话，保留或处理好现有草稿后再选择示例。' : '';
+  }
   const loading = byId('conversation-state'),
     loadingText = byId('conversation-state-text');
   const pollRead = state.pollRecovery !== 'idle';
@@ -2740,6 +2792,105 @@ function renderMemoryAction(m: Turn, previous?: ReadonlyMap<string, HTMLElement>
   controls.append(confirm);
   return panel;
 }
+function renderScheduleAction(m: Turn) {
+  const proposal = m.scheduleProposal;
+  if (!proposal || !ownerMode()) return;
+  const action = scheduleActionCard(proposal, m.actionCards);
+  if (!action) return;
+  const labels = {
+    frequency: '请告诉我执行频率（例如每天一次）。',
+    time: '请告诉我具体执行时间（北京时间）。',
+    question: '请告诉我要定时研究或提醒的内容。',
+    'unsupported-timing': '当前支持单次或每日任务，请选择一种执行时间。',
+    'time-zone': '当前定时任务使用北京时间（UTC+8），请提供希望的北京时间。'
+  };
+  const title =
+    action.status === 'succeeded'
+      ? action.disposition === 'archived'
+        ? '定时任务已删除'
+        : '已保存定时任务'
+      : action.status === 'unknown'
+        ? '暂未确认任务状态'
+        : proposal.kind === 'clarification'
+          ? '需要补充定时任务信息'
+          : '定时任务草稿，尚未保存';
+  const { panel, controls } = createWorkspaceActionCard(document, action, {
+    label: '定时任务提议',
+    title,
+    body: proposal.kind === 'clarification' ? labels[proposal.missing] : proposal.question
+  });
+  if (proposal.kind === 'clarification') return panel;
+  const add = (...children: HTMLElement[]) => {
+    for (const child of children) panel.insertBefore(child, controls);
+  };
+  add(make('p', (proposal.onceOn ?? '每天') + ' ' + proposal.localTime + ' · 北京时间'));
+  if (action.status !== 'unknown') {
+    if (action.status === 'succeeded') {
+      if (proposal.compiledPrompt)
+        add(make('strong', '实际执行提示词'), make('p', proposal.compiledPrompt));
+      if (action.disposition === 'archived')
+        add(make('p', '不会再启动新的执行，历史记录保留。', 'muted'));
+    } else if (proposal.compilation === 'compiled' && proposal.compiledPrompt)
+      add(make('strong', '已优化的执行提示词'), make('p', proposal.compiledPrompt));
+    else if (proposal.compilation === 'pending')
+      add(make('p', '正在优化执行提示词，尚未保存。', 'muted'));
+    else if (proposal.status === 'draft')
+      add(make('p', '未确认提示词优化，可核对并明确使用原需求。', 'warning'));
+  }
+  const conversation = state.conversation,
+    selection = state.selection,
+    scope = state.workspace?.usageScope,
+    runId = m.runId;
+  const current = () => {
+    if (
+      !panel.isConnected ||
+      !conversation ||
+      !runId ||
+      state.conversation !== conversation ||
+      state.selection !== selection ||
+      state.workspace?.usageScope !== scope
+    )
+      return;
+    return state.detail?.messages.find((row) => row.id === m.id && row.runId === runId);
+  };
+  if (action.status === 'awaiting-confirmation') {
+    const review = make('button', '核对并创建定时任务', 'secondary');
+    review.type = 'button';
+    review.addEventListener('click', () => {
+      const row = current();
+      const actual = row && scheduleActionCard(row.scheduleProposal, row.actionCards);
+      if (
+        !canEditDaily() ||
+        actual?.status !== 'awaiting-confirmation' ||
+        actual.actionId !== action.actionId
+      )
+        return;
+      void openScheduleEditor({ mode: 'create', proposal });
+    });
+    controls.append(review);
+  } else if (action.status === 'succeeded' && action.disposition !== 'archived') {
+    const manage = make('button', '查看定时任务', 'secondary');
+    manage.type = 'button';
+    manage.addEventListener('click', openScheduleManagement);
+    controls.append(manage);
+  } else if (action.status === 'unknown' && runId && conversation) {
+    const read = make('button', '核对定时任务状态', 'secondary');
+    read.type = 'button';
+    read.addEventListener('click', async () => {
+      if (read.disabled || !current()) return;
+      read.disabled = true;
+      try {
+        await refresh({ scope, messageId: m.id, runId });
+      } catch {
+        if (current()) message('暂时无法核对定时任务状态，请稍后查看。');
+      } finally {
+        if (read.isConnected) read.disabled = false;
+      }
+    });
+    controls.append(read);
+  }
+  return panel;
+}
 function renderTurn(
   m: Turn,
   settleCharts = false,
@@ -2853,7 +3004,12 @@ function renderTurn(
     return block;
   };
   const hasSeparateAnswer = m.output?.answer && m.output.answer !== m.output?.report?.text;
-  if (hasSeparateAnswer && m.output?.answer) response.append(renderAnswer(m.output.answer));
+  if (
+    hasSeparateAnswer &&
+    m.output?.answer &&
+    !(m.scheduleProposal?.kind === 'draft' && m.scheduleProposal.compilation === 'compiled')
+  )
+    response.append(renderAnswer(m.output.answer));
   if (m.output?.report) {
     response.append(
       make('h3', '已保存的报告', hasSeparateAnswer ? 'report-heading' : 'visually-hidden'),
@@ -2880,6 +3036,8 @@ function renderTurn(
   )
     detailControls.append(answerSources.details(m.id, inline));
   const finishCharts = showAnswerCharts(response, m.chartViews ?? [], imageBlocks);
+  const schedule = renderScheduleAction(m);
+  if (schedule) response.append(schedule);
   const memory = renderMemoryAction(m, previousMemory);
   if (memory) response.append(memory);
   const scope = state.workspace?.usageScope;
@@ -3596,22 +3754,27 @@ async function load(initialWorkspace?: Workspace) {
     button.id = 'planning-link';
     button.onclick = () =>
       planningPanel((body) => api('/api/owner/planning', body, 15000, portfolioScope));
-    byId('schedule-management-link').after(button);
+    byId('office-life-destinations').append(button);
   }
   document.getElementById('household-link')?.remove();
   document.getElementById('portfolio-link')?.remove();
   if (portfolioScope && workspace.capabilities.includes('owner-household')) {
-    const button = make('button', '家庭账本', 'secondary');
+    const button = make('button', '家庭账本 · 盘点现金流', 'secondary');
     button.id = 'household-link';
     button.onclick = () => householdPanel(portfolioScope);
-    byId('saved-research-link').after(button);
+    byId('saved-research-link').before(button);
   }
   if (portfolioScope) {
     const button = make('button', '自选与复盘', 'secondary');
     button.id = 'portfolio-link';
     button.onclick = () => portfolioPanel(portfolioScope);
-    byId('saved-research-link').after(button);
+    byId('saved-research-link').before(button);
   }
+  byId('office-life-toggle').hidden = !ownerMode() && !document.getElementById('planning-link');
+  byId('office-wealth-toggle').hidden =
+    !ownerMode() && !portfolioScope && byId('saved-research-link').hidden;
+  for (const section of document.querySelectorAll<HTMLElement>('.office-questions'))
+    section.hidden = !ownerMode();
   byId('owner-timeline-link').hidden = !workspace.capabilities.includes('owner-timeline');
   updateTimelineEntry();
   byId('pdf-picker').hidden = !workspace.capabilities.includes('pdf-attachment');
@@ -3622,8 +3785,9 @@ async function load(initialWorkspace?: Workspace) {
     const badge = byId('mode-badge');
     badge.textContent = '真实模型';
     badge.title = '提交后会向已配置的模型发送问题';
-    byId('mode-heading').textContent = '今天想了解什么？';
-    byId('mode-intro').textContent = '直接输入问题。回复保存在会话历史里。';
+    byId('mode-heading').textContent = '今天想为家里安排什么？';
+    byId('mode-intro').textContent =
+      '你的 24 小时私人家办。可以直接问，也可以从财富管理或人生规划开始。';
     const c = workspace.liveNotice!.connectivity ?? {};
     const paidLabels: Record<string, string> = {
       'deepseek-search': 'DeepSeek',
@@ -3761,11 +3925,47 @@ const canEditDaily = () =>
   ownerMode() && state.workspace?.capabilities?.includes('daily-watch') === true;
 const canManageSchedules = () =>
   ownerMode() && (canEditDaily() || state.workspace?.capabilities?.includes('schedule-management'));
+// Re-read the exact visible proposal after a confirmed mutation. This also
+// prevents a stale creation card from offering a second write after returning
+// from management, while unrelated conversations do not query the ledger again.
+async function refreshWrittenScheduleCard(id: string, scope: string | undefined, archived = false) {
+  const selection = state.selection;
+  const row = state.detail?.messages.find((item) => item.scheduleProposal?.requestId === id);
+  if (!scope || state.workspace?.usageScope !== scope || !row?.runId) return;
+  try {
+    await refresh({ scope, messageId: row.id, runId: row.runId });
+  } catch {
+    // The write receipt is known; a failed read is not authority to display the old draft.
+  }
+  if (state.selection !== selection || state.workspace?.usageScope !== scope) return;
+  const current = state.detail?.messages.find(
+    (item) => item.id === row.id && item.runId === row.runId
+  );
+  const proposal = current?.scheduleProposal;
+  if (!current || proposal?.kind !== 'draft' || proposal.requestId !== id) return;
+  if (proposal.status === 'saved' && (proposal.archived === true) === archived) return;
+  current.scheduleProposal = { ...proposal, status: 'unknown' };
+  state.pinnedTurnReads.set(current, ++state.refreshSequence);
+  render();
+}
 const scheduleManagement = mountScheduleManagementPage({
   root: byId('schedule-management-pane'),
   mayCreate: canEditDaily,
   async cancelOnce(id) {
     await api('/api/daily-watch/' + encodeURIComponent(id) + '/cancel-once', {});
+  },
+  async archiveWatch(id) {
+    const scope = activeWorkspace().usageScope;
+    if (!scope) throw Error('OWNER_TIMELINE_WORKSPACE_CHANGED');
+    const receipt = await api<{ id: string; enabled: boolean; archived?: boolean }>(
+      '/api/daily-watch/' + encodeURIComponent(id) + '/archive',
+      {},
+      15000,
+      scope
+    );
+    if (receipt?.id !== id || receipt.enabled !== false || receipt.archived !== true)
+      throw Error('UNKNOWN_DAILY_RECEIPT');
+    await refreshWrittenScheduleCard(id, scope, true);
   },
   async read() {
     const revision = ++scheduleRead;
@@ -3799,7 +3999,7 @@ const scheduleManagement = mountScheduleManagementPage({
   },
   back() {
     leaveSchedule();
-    scheduleNav.focus();
+    byId('office-personal-toggle').focus();
   }
 });
 function scheduleMode() {
@@ -3907,10 +4107,10 @@ function showScheduleHistory(rows?: ScheduleHistory[]) {
 async function openScheduleEditor({
   mode,
   item,
-  chat,
+  proposal,
   homeAction
 }: {
-  chat?: NonNullable<ReturnType<typeof scheduleFromChat>>;
+  proposal?: Extract<OwnerScheduleProposal, { kind: 'draft' }>;
   homeAction?: { prompt: string; ref: RecommendationRef };
   mode: 'create' | 'edit';
   item?: { kind: string; id?: string };
@@ -3922,11 +4122,11 @@ async function openScheduleEditor({
   const editor: ScheduleEditor = {
     kind,
     id: mode === 'edit' ? item?.id : null,
-    fromChat: chat ? byId('question').value : undefined,
-    onceOn: chat?.onceOn,
+    onceOn: proposal?.onceOn,
     homeRef: homeAction?.ref
   };
   scheduleEditor = editor;
+  if (proposal) dailyRequestId = proposal.requestId;
   scheduleManagement.close();
   scheduleRead++;
   const isDigest = editor.kind === 'daily-digest',
@@ -3941,14 +4141,25 @@ async function openScheduleEditor({
   byId('schedule-note').textContent = isDigest
     ? '设置发送摘要的北京时间。邮件摘要不会启动研究。'
     : '核对追踪问题与北京时间。只有保存后才会创建或更新任务。';
-  byId('daily-question').value = chat?.question ?? homeAction?.prompt ?? '';
-  byId('daily-enabled').disabled = !!chat?.onceOn;
-  if (chat) {
-    byId('daily-time').value = chat.localTime;
+  byId('daily-question').value = proposal?.question ?? homeAction?.prompt ?? '';
+  byId('daily-compiled-prompt').value = proposal?.compiledPrompt ?? '';
+  byId('daily-use-original').checked = false;
+  byId('daily-optimize').hidden =
+    !activeWorkspace().capabilities.includes('owner-schedule-compile') || isDigest;
+  byId('daily-optimize').textContent = '优化执行提示词';
+  byId('daily-optimize').disabled = false;
+  byId('daily-compile-status').textContent =
+    proposal?.compilation === 'compiled'
+      ? '已根据本次原始需求优化，可修改后保存。'
+      : '尚未取得优化提示词，请确认原需求或编辑执行提示词。';
+  syncDailyCompileFields();
+  byId('daily-enabled').disabled = !!proposal?.onceOn;
+  if (proposal) {
+    byId('daily-time').value = proposal.localTime;
     byId('schedule-note').textContent =
-      (chat.onceOn ? chat.onceOn + ' 仅执行一次' : '每天执行') +
+      (proposal.onceOn ? proposal.onceOn + ' 仅执行一次' : '每天执行') +
       '，北京时间。保存后生效，结果在工作台查看。';
-    byId('schedule-title').textContent = chat.onceOn ? '新建单次任务' : '新建每日任务';
+    byId('schedule-title').textContent = proposal.onceOn ? '新建单次任务' : '新建每日任务';
   }
   byId('daily-question').readOnly = !!homeAction;
   byId('daily-enabled').checked = true;
@@ -4002,7 +4213,14 @@ async function readScheduleEditor(editor: ScheduleEditor) {
       if (editor.id) {
         const watch = data.items.find((row) => row.id === editor.id);
         if (!watch) throw Error('WATCH_MISSING');
-        byId('daily-question').value = watch.question;
+        editor.hasOriginalQuestion = watch.originalQuestion !== undefined;
+        byId('daily-question').value = watch.originalQuestion ?? watch.question;
+        byId('daily-compiled-prompt').value = watch.originalQuestion ? watch.question : '';
+        byId('daily-use-original').checked = !watch.originalQuestion;
+        byId('daily-compile-status').textContent = watch.originalQuestion
+          ? '已有执行提示词，可在这里修改。'
+          : '当前没有单独优化的执行提示词。';
+        syncDailyCompileFields();
         byId('daily-time').value = watch.localTime;
         byId('daily-enabled').checked = watch.enabled;
         byId('daily-email').checked = watch.emailConfirmed;
@@ -4048,10 +4266,6 @@ function saveSchedule(
     syncScheduleManagement();
     try {
       await write(editor);
-      if (editor.fromChat && byId('question').value === editor.fromChat) {
-        byId('question').value = '';
-        saveDraft();
-      }
       scheduleSaving = false;
       closeScheduleEditor();
       if (editor.homeRef) {
@@ -4076,9 +4290,121 @@ function saveSchedule(
     }
   });
 }
+function syncDailyCompileFields() {
+  const useOriginal = byId('daily-use-original').checked;
+  const compiled = byId('daily-compiled-prompt');
+  compiled.disabled = useOriginal;
+  compiled.required = !useOriginal;
+}
+byId('daily-use-original').addEventListener('change', syncDailyCompileFields);
+byId('daily-question').addEventListener('input', () => {
+  if (!scheduleEditor || scheduleEditor.kind !== 'daily-watch') return;
+  byId('daily-compiled-prompt').value = '';
+  byId('daily-use-original').checked = false;
+  scheduleEditor.manualCompile = undefined;
+  byId('daily-optimize').textContent = '优化执行提示词';
+  byId('daily-optimize').disabled = false;
+  byId('daily-compile-status').textContent = '原需求已修改，原来的提示词不能自动沿用。';
+  syncDailyCompileFields();
+});
+type ManualCompileView = {
+  requestId: string;
+  status: 'compiled' | 'pending' | 'unconfirmed';
+  compiledPrompt?: string;
+};
+byId('daily-optimize').addEventListener('click', async () => {
+  const editor = scheduleEditor,
+    button = byId('daily-optimize'),
+    scope = state.workspace?.usageScope;
+  if (
+    !editor ||
+    editor.kind !== 'daily-watch' ||
+    button.disabled ||
+    !scope ||
+    !activeWorkspace().capabilities.includes('owner-schedule-compile')
+  )
+    return;
+  const question = byId('daily-question').value.trim();
+  if (!question) {
+    byId('daily-compile-status').textContent = '请先填写原始需求。';
+    return;
+  }
+  const current = () =>
+    scheduleEditor === editor &&
+    state.workspace?.usageScope === scope &&
+    byId('daily-question').value.trim() === question;
+  const previous = editor.manualCompile;
+  button.disabled = true;
+  try {
+    // Same owner, original text and compiler contract have one original request
+    // even after closing/reopening the form. No automatic re-dispatch on loss.
+    const bytes = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(
+        JSON.stringify(['owner-schedule-compiled@1', activeWorkspace().projectId, question])
+      )
+    );
+    if (!current()) return;
+    const requestId =
+      'p' +
+      Array.from(new Uint8Array(bytes), (x) => x.toString(16).padStart(2, '0'))
+        .join('')
+        .slice(0, 32);
+    editor.manualCompile = { requestId, question, pending: true };
+    byId('daily-compile-status').textContent = '正在优化执行提示词，不会创建任务。';
+    const read = () =>
+      api<ManualCompileView>('/api/daily-watch/compile/' + requestId, undefined, 8000, scope);
+    let view =
+      previous?.requestId === requestId
+        ? await read()
+        : await api<ManualCompileView>(
+            '/api/daily-watch/compile',
+            { requestId, question },
+            15000,
+            scope
+          );
+    for (let i = 0; i < 60 && current() && view.status === 'pending'; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (current()) view = await read();
+    }
+    if (!current()) return;
+    if (view.requestId !== requestId) throw Error('GUI_SCHEDULE_COMPILE_UNCONFIRMED');
+    editor.manualCompile.pending = view.status === 'pending';
+    if (
+      view.status === 'compiled' &&
+      typeof view.compiledPrompt === 'string' &&
+      view.compiledPrompt.trim()
+    ) {
+      byId('daily-compiled-prompt').value = view.compiledPrompt;
+      byId('daily-use-original').checked = false;
+      byId('daily-compile-status').textContent = '已优化执行提示词，核对后可保存。';
+      syncDailyCompileFields();
+    } else
+      byId('daily-compile-status').textContent =
+        view.status === 'pending'
+          ? '尚未确认完成。可核对原请求状态，或明确使用原需求。'
+          : '优化未确认；可编辑执行提示词，或明确使用原需求。';
+  } catch (error) {
+    if (current()) {
+      if (error instanceof Error && error.message === 'GUI_WORKER_BUSY') {
+        editor.manualCompile = undefined;
+        byId('daily-compile-status').textContent =
+          '工作台正在处理任务，未受理这次优化。完成后可重新发起。';
+      } else
+        byId('daily-compile-status').textContent =
+          '尚未确认优化结果。仅核对原请求，不自动重发；也可明确使用原需求。';
+    }
+  } finally {
+    if (current()) {
+      button.disabled = false;
+      button.textContent = editor.manualCompile ? '核对优化状态' : '优化执行提示词';
+    }
+  }
+});
 saveSchedule(dailyForm, 'daily-save', 'daily-watch', async (editor) => {
   if (!editor.id) dailyRequestId ??= 'w' + crypto.randomUUID().replaceAll('-', '').slice(0, 24);
   const expected = editor.id ?? dailyRequestId;
+  const scope = activeWorkspace().usageScope;
   const receipt = await api<{ id: string }>(
     '/api/daily-watch' + (editor.id ? '/' + encodeURIComponent(editor.id) : ''),
     {
@@ -4086,7 +4412,12 @@ saveSchedule(dailyForm, 'daily-save', 'daily-watch', async (editor) => {
       ...(editor.onceOn ? { onceOn: editor.onceOn } : {}),
       ...(editor.homeRef ? { homeRecommendation: editor.homeRef } : {}),
 
-      question: byId('daily-question').value,
+      question: byId('daily-use-original').checked
+        ? byId('daily-question').value
+        : byId('daily-compiled-prompt').value,
+      ...(!byId('daily-use-original').checked || editor.hasOriginalQuestion
+        ? { originalQuestion: byId('daily-question').value }
+        : {}),
       localTime: byId('daily-time').value,
       enabled: byId('daily-enabled').checked,
       ...(!byId('daily-digest-watch-choice').hidden
@@ -4102,9 +4433,11 @@ saveSchedule(dailyForm, 'daily-save', 'daily-watch', async (editor) => {
           }
         : {})
     },
-    15000
+    15000,
+    scope
   );
   if (receipt?.id !== expected) throw Error('UNKNOWN_DAILY_RECEIPT');
+  await refreshWrittenScheduleCard(receipt.id, scope);
   if (editor.homeRef)
     void home?.accepted(editor.homeRef, { kind: 'schedule', watchId: receipt.id });
 });
@@ -4343,20 +4676,6 @@ byId('composer').addEventListener('submit', async (e) => {
     return;
   const q = byId('question');
   if (!q.value.trim() && !state.pending) return;
-  if (
-    !state.pending &&
-    !selectedAnswer &&
-    !homeChat &&
-    !byId('pdf-file').files?.length &&
-    canEditDaily() &&
-    state.workspace?.capabilities.includes('schedule-management')
-  ) {
-    const chat = scheduleFromChat(q.value);
-    if (chat) {
-      await openScheduleEditor({ mode: 'create', chat });
-      return;
-    }
-  }
   const portfolioScope = state.workspace?.usageScope;
   if (
     !state.pending &&

@@ -107,6 +107,7 @@ test(
     );
     let claim;
     const extension = createChildExecutionBinding({
+      runChild: run,
       ...selection,
       store: session,
       parentRunId: runId,

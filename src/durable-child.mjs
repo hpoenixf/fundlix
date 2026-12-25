@@ -12,6 +12,7 @@ export function createDurableChildBinding({
   parentRunId,
   outputRoot,
   gatewayFactory,
+  runChild,
   question,
   documents,
   dimensions,
@@ -20,6 +21,7 @@ export function createDurableChildBinding({
   if (
     typeof parentClaim !== 'function' ||
     typeof gatewayFactory !== 'function' ||
+    typeof runChild !== 'function' ||
     typeof question !== 'string' ||
     !Array.isArray(documents) ||
     !Array.isArray(dimensions)
@@ -112,6 +114,7 @@ export function createDurableChildBinding({
       if (store.findChild(root.runId, task))
         throw new Error('Child already exists; inspect instead of rerunning');
       await runReadOnlyChild({
+        runChild,
         taskId: task,
         ...selected,
         gateway,

@@ -22,7 +22,7 @@ node src/research-cli.mjs capacity inspect --project DIR --run RUN_ID
 
 ## 哪些修订共用容量
 
-- 在同一新格式项目中，规范化后相同的 HTTPS endpoint 共用一个原 SQLite Admission Owner，不因模型、stream、供应商显示名或 API key 环境变量别名改变而拆组。
+- 在同一新格式项目中，规范化后相同的 HTTPS endpoint 共用一个原 Admission Owner，不因模型、stream、供应商显示名或 API key 环境变量别名改变而拆组。
 - URL 解析统一主机名和默认端口。新格式拒绝原始 query/fragment 分隔符，包括单独的 `?` 或 `#`；URL 属性为空不代表分隔符不存在。不同路径及非默认端口仍独立。不推断 DNS 别名、不同供应商 URL 或账户总容量相同。原 Gateway 仍要求其支持的 `/chat/completions` endpoint 形式；身份规范化不会把不支持的 URL 变成可执行目标。
 - Fixture 任务使用独立的项目内合成容量域，不与 live endpoint 混合，也不证明供应商行为。
 - 不同项目目录相互独立，即使 endpoint 相同。这不是分布式或账户级限流。
@@ -43,16 +43,14 @@ Main、实际 Child 和受管 summary 继续使用各自 Runtime 收据及同一
 
 初始化跨多个文件，不是原子多文件事务。若在持久登记后、可用 Owner 完成前中断，会留下被阻塞的不完整初始化；不会自动回滚或回收。应沿明确获准的恢复流程还原并核验原状态。本候选不提供修复/迁移命令，不能删除旧记录来制造容量。
 
-## 旧项目保持原合同
+## 旧项目格式已退役
 
-已有 `research-project-record@1` / `research-task@1` 项目保留原完整 gateway 哈希目录和票据。新版可检查并按历史固定 route 合同处理其已有任务，不为这些旧项目宣称新的 endpoint 范围保证。
-
-新版 `project update` 若改变旧项目 gateway，会报 `PROJECT_LEGACY_CAPACITY_REVISION_UNSUPPORTED`；非 gateway 配置修订仍支持。没有自动收编、合并、升级或搬库；在非空目录初始化也不是升级。旧标准 Project 入口会在派发前拒绝新记录格式，但不宣称控制任意直接 Admission 调用者或任意旧进程。
+现行 Project 读写入口和 Worker 只接受 `research-project-record@2`，且任务必须携带原 endpoint 容量绑定。历史 `research-project-record@1` / `research-task@1` 不再由现行代码打开或升级；不支持的项目格式在派发前报 `PROJECT_CONFIG_VERSION`。任务缺失或伪造原绑定同样拒绝。旧目录与数据库文件保持原样；历史版本仍是历史证据，不是现行第二后端。
 
 新建独立项目不证明旧请求结束，也不能退还共享预算或授权重做未知工作。旧 unknown 仍属于原计账与恢复责任。
 
 ## 验证边界
 
-离线检查使用真实 Project API、原 Chat 编解码和注入的合成传输，启动实际独立 worker 进程，检查原 SQLite 票据及冷读结果；覆盖修订争用、排队取消、unknown/dispatched 保留、缺失 Owner 拒绝和兼容边界。另用实际旧源码进程检查新格式拒绝及旧记录原样读回。
+离线检查使用真实 Project API、原 Chat 编解码和注入的合成传输，启动实际独立 worker 进程，检查原票据及冷读结果；覆盖修订争用、排队取消、unknown/dispatched 保留、缺失 Owner 拒绝，以及旧格式被拒绝且原文件不变。
 
 这些只是本地机制检查。真实供应商任务、报告语义评审、真实供应商并发、安装、最终全量/build 和发布分别保留证据，不将离线结果升级成真实模型得分。

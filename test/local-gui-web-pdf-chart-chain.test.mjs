@@ -7,7 +7,7 @@ import {
   chartComputeAvailable,
   CHART_PDF_COMPUTE_CANONICAL
 } from '../src/finance/chart/compute.mts';
-import { OWNER_LINKED_PDF_INDEXED_CELLS } from '../src/gui-host/owner-web.mts';
+import { OWNER_LINKED_PDF_INDEXED_CELLS } from '../src/web/owner.mts';
 import { inspectResearchRequests, inspectResearchTask } from '../src/research-project/project.mts';
 import { GO_DEEPSEEK_MODEL, GO_MIMO_MODEL } from '../src/providers/chat.mts';
 import { startLocalGui } from '../src/gui-host/server.mts';

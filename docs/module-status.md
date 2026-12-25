@@ -158,7 +158,7 @@ Immutable report readback. **Bytes, manifest and original receipt**.  [Start wit
 
 ### Financial Report · Bounded public implementation
 
-Recompute a page-pinned report. **CLI only; no model or OCR**.  [Start with a Report You Can Read Back: Open ETF Agent v0.1](https://hpoenixf.com/fundlix-article/en/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/6d8161d8e007b191c7cf573f59741ab39658c211/src/finance/report/financial-report-report.mjs) · [Scope guide](report-review.md)
+Recompute a page-pinned report. **CLI only; no model or OCR**.  [Start with a Report You Can Read Back: Open ETF Agent v0.1](https://hpoenixf.com/fundlix-article/en/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [Fixed source](https://github.com/hpoenixf/open-etf-agent/blob/6d8161d8e007b191c7cf573f59741ab39658c211/src/finance/report/financial-report-report.mts) · [Scope guide](report-review.md)
 
 ### Artifact / Revision · Bounded public implementation
 

@@ -54,6 +54,7 @@ async function harness(
   {
     main,
     child = onePage,
+    runChild = run,
     selected = selection,
     tools = ['delegate_child', 'read_page'],
     rootLimits = { model: 20, tool: 20 },
@@ -86,6 +87,7 @@ async function harness(
   };
   function options(runId, controls = {}) {
     const binding = createChildExecutionBinding({
+      runChild,
       store,
       parentRunId: runId,
       parentClaim: () => token,
@@ -155,6 +157,23 @@ async function harness(
       readChildExecutionHandoff({ store, parentRunId: result.runId, callId, ...selected })
   };
 }
+test('a composing executor return is not a durable Child receipt', async (t) => {
+  let invoked = 0;
+  const h = await harness(t, {
+    main: ({ messages }) =>
+      messages.some((m) => m.role === 'tool')
+        ? { kind: 'final', text: 'No independently proven Child output.' }
+        : delegate('unproven'),
+    runChild: async () => {
+      invoked++;
+      return { status: 'completed', answer: 'synthetic but not committed' };
+    }
+  });
+  assert.equal(invoked, 1);
+  assert.equal(h.childCalls, 0);
+  assert.equal((await h.history()).items.length, 0);
+  await assert.rejects(h.handoff('unproven'), { code: 'CHILD_EXECUTION_NOT_FOUND' });
+});
 test('22.1 explicit execution config is immutable and rejects expanded or ambiguous authority', () => {
   const config = structuredClone(execution),
     normalized = normalizeChildExecution(config);
@@ -546,6 +565,7 @@ test('22.17 immutable source readback refuses forged Child summary or altered or
   });
   const value = await h.handoff('first');
   const binding = createChildExecutionBinding({
+    runChild: run,
     store: h.store,
     parentRunId: h.result.runId,
     parentClaim: () => undefined,
@@ -578,6 +598,7 @@ test('22.18 method-specific input limits are visible before the model chooses a 
     limits: { ...CLAIM_COMPARISON_METHOD.limits, maxTools: 3 }
   };
   const binding = createChildExecutionBinding({
+    runChild: run,
     store: {},
     parentClaim: () => null,
     gatewayFactory: () => null,
@@ -688,6 +709,7 @@ test('22.20 a replaced parent fence during Child lease wait cannot dispatch or a
   let factories = 0,
     requests = 0;
   const binding = createChildExecutionBinding({
+    runChild: run,
     store: guard,
     parentRunId: h.result.runId,
     parentClaim: () => parentLease,
@@ -786,6 +808,7 @@ test('22.22 capacity proof binds exact original call, slots, scope and method wi
   assert.equal(message.result.status, 'succeeded');
   assert.equal(message.result.dispatched, true);
   const binding = createChildExecutionBinding({
+    runChild: run,
     store: h.store,
     parentRunId: h.result.runId,
     parentClaim: () => undefined,
@@ -865,6 +888,7 @@ test('22.23 a dispatched capacity observation reconciles only already exhausted 
   claim.reserve('tool', state);
   let factories = 0;
   const binding = createChildExecutionBinding({
+    runChild: run,
     store: h.store,
     parentRunId: h.result.runId,
     parentClaim: () => claim,

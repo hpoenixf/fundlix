@@ -37,6 +37,7 @@ test('Main Publication remains Main-only while original specialist completes und
     ]
   };
   const extension = createSpecialistChildBinding({
+    runChild: run,
     store,
     parentClaim: () => token,
     question,
@@ -133,6 +134,7 @@ test('Main Publication remains Main-only while original specialist completes und
     const before = structuredClone(store.inspect(result.runId)),
       childBefore = structuredClone(store.inspect(child.runId));
     const restored = createSpecialistChildBinding({
+      runChild: run,
       store,
       parentClaim: () => undefined,
       parentRunId: result.runId,

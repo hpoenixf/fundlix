@@ -197,6 +197,8 @@ test(
         !document.getElementById('owner-memory-link').hidden
     );
     assert.equal(calls.length, 0);
+    await page.waitForSelector('#office-personal-toggle', { visible: true });
+    await page.click('#office-personal-toggle');
     await page.waitForSelector('#owner-memory-link', { visible: true });
     await page.click('#owner-memory-link');
     await waitText(status, '暂时读不到');
@@ -211,8 +213,10 @@ test(
     const text = '合成偏好 <img src=x onerror=alert(1)>';
     await page.type('#owner-memory-body', text);
     await click('back');
-    assert.ok(await focused('#owner-memory-link'));
+    assert.ok(await focused('#office-personal-toggle'));
     assert.equal(calls.filter((c) => c.method !== 'GET').length, 0);
+    await page.waitForSelector('#office-personal-toggle', { visible: true });
+    await page.click('#office-personal-toggle');
     await page.waitForSelector('#owner-memory-link', { visible: true });
     await page.click('#owner-memory-link');
     assert.equal(await page.$eval('#owner-memory-body', (x) => x.value), text);
@@ -364,6 +368,8 @@ test(
     collectionDenied = false;
     await page.setCookie({ name: 'testIdentity', value: 'owner-b', url: origin });
     await page.goto(origin);
+    await page.waitForSelector('#office-personal-toggle', { visible: true });
+    await page.click('#office-personal-toggle');
     await page.waitForSelector('#owner-memory-link', { visible: true });
     await page.click('#owner-memory-link');
     await waitText(entry, '只属于另一个');

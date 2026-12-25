@@ -102,6 +102,8 @@ test(
         );
       });
     const pick = async (key) => {
+      if (key === '#owner-memory-link' || key === '#schedule-management-link')
+        await page.click('#office-personal-toggle');
       assert.ok(await visiblePrimary(key));
       await page.click(key);
     };
@@ -213,8 +215,9 @@ test(
       const nav = await page.evaluate(() => {
         const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
         const brand = rect('.workbench-brand');
-        const first = rect('#owner-memory-link');
-        const last = rect('#schedule-management-link');
+        const first = rect('#office-wealth-toggle');
+        const middle = rect('#office-life-toggle');
+        const last = rect('#office-personal-toggle');
         const history = rect('#history-toggle');
         const evidence = rect('#evidence-toggle');
         return {
@@ -240,10 +243,11 @@ test(
           controlsSeparated:
             history.right <= brand.left + 1 &&
             brand.right <= first.left + 1 &&
-            first.right <= last.left + 1 &&
+            first.right <= middle.left + 1 &&
+            middle.right <= last.left + 1 &&
             last.right <= evidence.left + 1,
           minTarget: Math.min(
-            ...[history, first, last, evidence].map((r) => Math.min(r.width, r.height))
+            ...[history, first, middle, last, evidence].map((r) => Math.min(r.width, r.height))
           )
         };
       });
@@ -264,6 +268,60 @@ test(
       if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
         await page.screenshot({ path: `test-output/owner-workspace-a-${width}-home.png` });
       assert.equal(await page.$('#home-recommendations'), null);
+      // Both tracks are ordinary navigation; neither selecting a track nor
+      // preparing a question creates a conversation, order, or model request.
+      const navigationWrites = [];
+      const noteWrite = (request) => {
+        if (request.method() !== 'GET') navigationWrites.push(new URL(request.url()).pathname);
+      };
+      page.on('request', noteWrite);
+      try {
+        assert.equal(
+          await page.$eval(
+            '#history',
+            (e) => !!e.querySelector('#portfolio-link, #saved-research-link, #owner-memory-link')
+          ),
+          false
+        );
+        await page.focus('#office-life-toggle');
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('#office-life:popover-open');
+        if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
+          await page.screenshot({ path: `test-output/family-office-${width}-life.png` });
+        await page.keyboard.press('Escape');
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'office-life-toggle');
+        await page.click('#office-wealth-toggle');
+        await page.waitForSelector('#office-wealth:popover-open');
+        if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
+          await page.screenshot({ path: `test-output/family-office-${width}-wealth.png` });
+        assert.equal(
+          await page.$eval(
+            '#office-wealth',
+            (e) =>
+              e.getBoundingClientRect().right <= innerWidth && e.getBoundingClientRect().left >= 0
+          ),
+          true
+        );
+        const wealthExample = '#office-wealth [data-office-prompt]';
+        const prompt = await page.$eval(wealthExample, (e) => e.textContent.trim());
+        await page.click(wealthExample);
+        assert.equal(await page.$eval('#question', (e) => e.value), prompt);
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'question');
+        await page.click('#office-life-toggle');
+        assert.equal(
+          await page.$eval('#office-life [data-office-prompt]', (e) => e.disabled),
+          true
+        );
+        assert.equal(await page.$eval('#question', (e) => e.value), prompt);
+        await page.keyboard.press('Escape');
+        await page.$eval('#question', (e) => {
+          e.value = '';
+          e.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        assert.deepEqual(navigationWrites, []);
+      } finally {
+        page.off('request', noteWrite);
+      }
       const firstExample = '#question-examples button:first-child';
       await page.waitForSelector(firstExample, { visible: true });
       assert.ok(
@@ -463,50 +521,173 @@ test(
         [...node.querySelectorAll('button')].find((x) => x.textContent === '重新加载').click()
       );
       await waitText('#schedule-management-pane', '每个工作日关注黄金与纳指');
-      // A flaky settings read must not send the prompt to a model, save a task
-      // or force a user to discard the schedule they just drafted in chat.
+      // Here the browser receives a synthetic, already-paired proposal projection.
+      // The native PostgreSQL qualification covers actual model/tool/Run receipts.
+      // No schedule write is possible until the user opens the review and saves it.
       await page.click('#schedule-management-pane > button');
-      const question = '合成新任务：用原文核查公告';
-      const draft = '每天13:30告诉我' + question;
-      let settingsReads = 0;
+      const question = '最近 12 小时发生的跟美股有关的消息，重点看纳斯达克';
+      const draft = '创建定时任务，每天早上 九点告诉我' + question;
+      let settingsReads = 0,
+        submitted = false;
       const writes = [];
+      const conversation = 'synthetic-schedule-card';
+      const requestId = 'w' + '4'.repeat(24);
+      const turns = [];
       const intercept = (request) => {
         const path = new URL(request.url()).pathname;
-        if (request.method() === 'POST') writes.push(path);
-        if (path === '/api/daily-watch' && request.method() === 'GET' && ++settingsReads === 1)
-          return request.respond({
-            status: 503,
+        const method = request.method();
+        const reply = (value, status = 200) =>
+          request.respond({
+            status,
             contentType: 'application/json',
-            body: JSON.stringify({ error: 'SYNTHETIC_SETTINGS_FAILURE' })
+            body: JSON.stringify(value)
           });
+        if (method === 'POST') writes.push(path);
+        if (path === '/api/conversations' && method === 'POST')
+          return reply({ id: conversation }, 201);
+        if (path === '/api/conversations/' + conversation + '/messages' && method === 'POST') {
+          const { question: text, messageId } = JSON.parse(request.postData());
+          const proposal =
+            text === draft
+              ? {
+                  kind: 'draft',
+                  question,
+                  localTime: '09:00',
+                  requestId,
+                  status: 'draft',
+                  compilation: 'compiled',
+                  compiledPrompt: '合成优化提示：' + question
+                }
+              : { kind: 'clarification', missing: 'time', requestId: 'w' + '5'.repeat(24) };
+          submitted = true;
+          turns.push({
+            id: messageId,
+            runId: 'run-' + turns.length,
+            question: text,
+            status: 'completed',
+            phase: 'terminal',
+            working: false,
+            output: { answer: '合成结构化提议' },
+            scheduleProposal: proposal,
+            ...(proposal.kind === 'draft'
+              ? {
+                  actionCards: [
+                    {
+                      schemaVersion: 'workspace-action-card@1',
+                      type: 'schedule-create',
+                      status: 'awaiting-confirmation',
+                      object: { type: 'scheduled-task' },
+                      actionId: requestId
+                    }
+                  ]
+                }
+              : {})
+          });
+          return reply({ id: messageId, runId: turns.at(-1).runId, status: 'completed' }, 202);
+        }
+        if (path === '/api/conversations/' + conversation)
+          return reply({ id: conversation, messages: turns });
+        if (path === '/api/daily-watch' && method === 'GET' && ++settingsReads === 1 && submitted)
+          return reply({ error: 'SYNTHETIC_SETTINGS_FAILURE' }, 503);
         return request.continue();
       };
       await page.setRequestInterception(true);
       page.on('request', intercept);
       try {
+        await page.type('#question', '帮我每天上午洪水预警');
+        await page.click('#send');
+        await waitText('[aria-label="定时任务提议"]', '请告诉我具体执行时间');
+        assert.equal(
+          await page.$eval('[aria-label="定时任务提议"]', (node) => node.dataset.actionStatus),
+          'proposed'
+        );
+        assert.equal(writes.filter((path) => path.startsWith('/api/daily-watch')).length, 0);
         await page.type('#question', draft);
         await page.click('#send');
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll('[aria-label="定时任务提议"] button')].some(
+            (node) => node.textContent === '核对并创建定时任务'
+          )
+        );
+        assert.equal(writes.filter((path) => path.startsWith('/api/daily-watch')).length, 0);
+        assert.equal(
+          await page.$eval(
+            '[data-action-type="schedule-create"][data-action-status="awaiting-confirmation"]',
+            (node) => node.getAttribute('aria-label')
+          ),
+          '定时任务提议'
+        );
+        await page.$eval('[aria-label="定时任务提议"] button', (node) => node.click());
         await waitText('#schedule-status', '未保存任何改动');
         assert.equal(await page.$eval('#schedule-form-slot', (node) => node.hidden), true);
         assert.equal(await page.$eval('#daily-save', (node) => node.disabled), true);
-        assert.equal(await page.$eval('#question', (node) => node.value), draft);
         assert.ok(await visiblePrimary('#schedule-editor-retry'));
-        assert.deepEqual(writes, []);
         await page.click('#schedule-editor-retry');
         await page.waitForFunction(() => !document.getElementById('daily-save').disabled);
         assert.equal(await page.$eval('#daily-question', (node) => node.value), question);
-        assert.equal(await page.$eval('#daily-time', (node) => node.value), '13:30');
+        assert.equal(
+          await page.$eval('#daily-compiled-prompt', (node) => node.value),
+          '合成优化提示：' + question
+        );
+        assert.equal(await page.$eval('#daily-time', (node) => node.value), '09:00');
         assert.equal(await page.$eval('#schedule-editor-retry', (node) => node.hidden), true);
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'daily-question');
         assert.equal(settingsReads, 2);
-        assert.deepEqual(writes, []);
+        assert.equal(writes.filter((path) => path.startsWith('/api/daily-watch')).length, 0);
+        await page.click('#daily-save');
+        await waitText('#schedule-action-notice', '定时任务已保存');
+        await waitText('#schedule-management-pane', question);
+        assert.deepEqual(
+          writes.filter((path) => path.startsWith('/api/daily-watch')),
+          ['/api/daily-watch']
+        );
       } finally {
         await page.setRequestInterception(false);
         page.off('request', intercept);
       }
-      await page.click('#daily-save');
-      await waitText('#schedule-action-notice', '定时任务已保存');
-      await waitText('#schedule-management-pane', '合成新任务');
+      const deletes = [];
+      const recordDelete = (request) => {
+        const path = new URL(request.url()).pathname;
+        if (request.method() === 'POST' && path.endsWith('/archive')) deletes.push(path);
+      };
+      page.on('request', recordDelete);
+      try {
+        const handle = await page.evaluateHandle(
+          (title) =>
+            [...document.querySelectorAll('.schedule-management-row')]
+              .find((row) => row.querySelector('h2')?.textContent === title)
+              ?.querySelector('button:last-child'),
+          question
+        );
+        const remove = handle.asElement();
+        assert.ok(remove);
+        assert.equal(await remove.evaluate((node) => node.textContent), '删除');
+        page.once('dialog', (dialog) => dialog.dismiss());
+        await remove.click();
+        assert.deepEqual(deletes, []);
+        page.once('dialog', (dialog) => dialog.accept());
+        await remove.click();
+        await page.waitForFunction(
+          (title) =>
+            ![...document.querySelectorAll('.schedule-management-row h2')].some(
+              (node) => node.textContent === title
+            ),
+          {},
+          question
+        );
+        assert.equal(deletes.length, 1);
+        assert.match(deletes[0], /^\/api\/daily-watch\/w[0-9a-f]{24}\/archive$/u);
+        await page.click('#schedule-management-pane > button');
+        await pick('#schedule-management-link');
+        await waitText('#schedule-management-pane', '每个工作日关注黄金与纳指');
+        assert.doesNotMatch(
+          await page.$eval('#schedule-management-pane', (node) => node.textContent),
+          new RegExp(question, 'u')
+        );
+        assert.equal(deletes.length, 1);
+      } finally {
+        page.off('request', recordDelete);
+      }
       await pick('#owner-memory-link');
       await page.waitForFunction(() => !document.querySelector('[data-memory="add"]').disabled);
       await page.click('[data-memory="add"]');
@@ -605,7 +786,8 @@ test(
       app.setScheduleUnavailable(true);
       await page.setViewport({ width, height: width < 600 ? 844 : 990, isMobile: width < 600 });
       await page.goto(app.origin + '/preview/sign-in');
-      await page.waitForSelector('#owner-memory-link:not([hidden])', { visible: true });
+      await page.waitForSelector('#office-personal-toggle', { visible: true });
+      await page.click('#office-personal-toggle');
       await page.click('#owner-memory-link');
       const memoryStatus = '#owner-memory-page [data-memory="status"]';
       await waitText(memoryStatus, '暂时读不到记忆列表');
@@ -620,6 +802,7 @@ test(
       assert.equal((await page.$$('[data-memory="list"] li')).length, 0);
       await check('#owner-memory-page', '[data-memory="add"]', 'empty memory at ' + width);
       await shot(width, 'memory-empty');
+      await page.click('#office-personal-toggle');
       await page.click('#schedule-management-link');
       const schedulePane = '#schedule-management-pane';
       const scheduleStatus = schedulePane + ' [role="status"]';
@@ -715,7 +898,7 @@ test(
       if (frame === page.mainFrame()) navigations++;
     });
     await retry.click();
-    await page.waitForSelector('#owner-memory-link', { visible: true });
+    await page.waitForSelector('#office-personal-toggle', { visible: true });
     assert.deepEqual(
       await page.evaluate(() => ({
         retryHidden: document.querySelector('#workspace-entry-state').hidden,
@@ -728,7 +911,7 @@ test(
         retryHidden: true,
         sendDisabled: true,
         questionDisabled: false,
-        title: '今天想了解什么？',
+        title: '今天想为家里安排什么？',
         introHidden: false
       }
     );

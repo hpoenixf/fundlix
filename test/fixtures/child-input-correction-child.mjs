@@ -33,6 +33,7 @@ const bindings = {
 };
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
 const binding = createChildExecutionBinding({
+  runChild: run,
   store,
   parentRunId: runId || undefined,
   parentClaim: () => token,

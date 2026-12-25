@@ -143,7 +143,7 @@ test('standalone HTML export binds inputs, retains chart and formulas, and omits
   assert.equal(spawnSync(process.execPath, [...args, '--format', 'json']).status, 1);
 });
 test('HTML escapes data markup and never draws incomparable returns', async () => {
-  const { renderEtfComparisonReport } = await import('../src/finance/etf-compare-report.mjs');
+  const { renderEtfComparisonReport } = await import('../src/finance/etf-compare-report.mts');
   const comparison = compareEtfSnapshots(
     { ...left, fundId: '<script>alert(1)</script>' },
     { ...right, asOf: '2026-11-01' },

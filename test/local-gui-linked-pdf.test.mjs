@@ -9,7 +9,7 @@ import {
   OWNER_WEB_EXCERPTS_LOCAL_MISS,
   OWNER_LINKED_PDF_REVISION,
   OWNER_LINKED_PDF_LOCAL_MISS
-} from '../src/gui-host/owner-web.mts';
+} from '../src/web/owner.mts';
 import { extractWebPdfLinks } from '../src/web/extraction.mts';
 import { inspectResearchTask } from '../src/research-project/project.mts';
 import { startLocalGui } from '../src/gui-host/server.mts';

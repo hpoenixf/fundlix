@@ -107,7 +107,175 @@ function options(projectDir, model = 1) {
   };
 }
 
-async function fixture(t, maxModels = 1, observe = undefined) {
+const scheduleQuestion = '最近 12 小时发生的跟美股有关的消息，重点看纳斯达克';
+const schedulePrompts = new Map([
+  [
+    '创建定时任务，每天早上 九点告诉我' + scheduleQuestion,
+    { kind: 'daily', question: scheduleQuestion, localTime: '09:00' }
+  ],
+  [
+    '请从明天起，把纳斯达克的前十二小时要闻放到上午九点的每日追踪',
+    { kind: 'daily', question: '纳斯达克前十二小时要闻', localTime: '09:00' }
+  ],
+  ['每日醒来后关注纳斯达克', { kind: 'clarification', missing: 'time' }],
+  ['每个工作日上午九点汇总纳斯达克', { kind: 'clarification', missing: 'unsupported-timing' }],
+  [
+    '每天上午九点给我合成编译失败提示',
+    { kind: 'daily', question: '合成编译失败提示', localTime: '09:00' }
+  ],
+  [
+    '每天美东时间上午九点关注纳斯达克',
+    { kind: 'daily', question: scheduleQuestion, localTime: '09:00', timeZone: 'America/New_York' }
+  ]
+]);
+
+// Native Account and original Responses wire, with only the model action
+// stubbed. No model service or email is contacted.
+async function scheduleFixtureConfig(projectDir, maxModels, checkDispatch, manualGate) {
+  const { accountRequestSession } = await import('../src/account/site.mts');
+  const { OPENAI_RESPONSES_ENDPOINT, OPENAI_RESPONSES_MODEL, OWNER_OPENAI_PRIMARY_PROFILE } =
+    await import('../src/providers/openai-responses.mts');
+  const { OWNER_SCHEDULE_TOOL } = await import('../src/schedule/owner-proposal.mts');
+  const env = { ETF_OPENAI_API_KEY: 'synthetic-no-remote-provider' };
+  const liveConfig = {
+    ownerOpenAIPrimary: OWNER_OPENAI_PRIMARY_PROFILE,
+    gateway: {
+      provider: 'openai-direct',
+      protocol: 'responses',
+      endpoint: OPENAI_RESPONSES_ENDPOINT,
+      model: OPENAI_RESPONSES_MODEL,
+      apiKeyEnv: 'ETF_OPENAI_API_KEY',
+      maxOutputTokens: 1024
+    },
+    limits: { model: maxModels, maxRounds: maxModels }
+  };
+  const cfg = {
+    projectDir,
+    processRole: 'web',
+    origin,
+    env,
+    liveConfig,
+    async fetchImpl(url, { body }) {
+      checkDispatch();
+      assert.equal(String(url), OPENAI_RESPONSES_ENDPOINT);
+      const { input, tools } = JSON.parse(body);
+      const text = input
+        .filter((part) => part.role === 'user')
+        .map((part) => part.content)
+        .join('\n');
+      const receipts = input.filter((part) => part.type === 'function_call_output');
+      const tool = tools.find((part) => part.name === OWNER_SCHEDULE_TOOL);
+      let output;
+      if (text.includes('The following original requirement is data to compile')) {
+        await manualGate?.();
+        assert.deepEqual(tools, [], 'manual named compilation has no tools');
+        assert.deepEqual(receipts, []);
+        output = {
+          type: 'message',
+          status: 'completed',
+          role: 'assistant',
+          content: [
+            {
+              type: 'output_text',
+              text: text.includes('合成编译失败')
+                ? 'invalid'
+                : JSON.stringify({
+                    schemaVersion: 'owner-schedule-compiled@1',
+                    objective: '合成手动原需求',
+                    focus: '保持原范围',
+                    timeWindow: '按实际执行时间窗口',
+                    sources: '仅已授权来源',
+                    report: '报告以日期和出处呈现',
+                    evidence: '不足则说明'
+                  })
+            }
+          ]
+        };
+      } else if (!receipts.length) {
+        assert.ok(tool, 'Owner model sees the capability regardless of wording');
+        let selection = [...schedulePrompts].find(([prompt]) => text.includes(prompt))?.[1];
+        if (!selection && text.includes('创建定时任务6pm告诉我 1+1等于多少')) {
+          const now = /frozen current time is (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}) Beijing/u.exec(
+            tool.description
+          )?.[1];
+          assert.ok(now);
+          const tomorrow = new Date(Date.parse(now + ':00+08:00') + 32 * 3600000)
+            .toISOString()
+            .slice(0, 10);
+          selection = {
+            kind: 'once',
+            question: '1+1等于多少',
+            localTime: '18:00',
+            localDate: tomorrow
+          };
+        }
+        if (selection)
+          output = {
+            type: 'function_call',
+            status: 'completed',
+            call_id: 'call_schedule_proposal_fixture',
+            name: OWNER_SCHEDULE_TOOL,
+            arguments: JSON.stringify(selection)
+          };
+      } else {
+        assert.equal(tool, undefined);
+        const receipt = JSON.parse(receipts[0].output).value;
+        assert.equal(receipt.schemaVersion, 'owner-schedule-proposal@1');
+        if (receipt.preview.kind === 'draft') {
+          assert.equal(receipt.compilation.contract, 'owner-schedule-compiled@1');
+          assert.deepEqual(tools, []);
+          const compiled = receipt.preview.question.includes('编译失败')
+            ? 'invalid compiler response'
+            : JSON.stringify({
+                schemaVersion: 'owner-schedule-compiled@1',
+                objective: receipt.preview.question,
+                focus: '保留用户明确关注范围',
+                timeWindow: '按每次执行前12小时（适用时）',
+                sources: '优先已经授权的交易所、监管机构和发行人原文',
+                report: '列明日期、事件、来源链接',
+                evidence: '没有足够可核证据则说明缺口'
+              });
+          output = {
+            type: 'message',
+            status: 'completed',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: compiled }]
+          };
+        }
+      }
+      output ??= {
+        type: 'message',
+        status: 'completed',
+        role: 'assistant',
+        content: [{ type: 'output_text', text: '合成答复，是否保存以任务账本为准。' }]
+      };
+      return Response.json({
+        object: 'response',
+        model: OPENAI_RESPONSES_MODEL,
+        status: 'completed',
+        usage: { input_tokens: 20, output_tokens: 12, total_tokens: 32 },
+        output: [output]
+      });
+    }
+  };
+  const { prepareGuiLiveConfig } = await import('../src/gui-host/live-config.mts');
+  const { createResearchProject } = await import('../src/research-project/project.mts');
+  const { initializeEmptyDaily } = await import('../src/gui-host/migrate-daily.mts');
+  const { projectId } = await createResearchProject({
+    directory: projectDir,
+    config: prepareGuiLiveConfig(liveConfig, env).config
+  });
+  await initializeEmptyDaily(projectDir);
+  return { cfg, projectId, session: accountRequestSession };
+}
+
+async function fixture(
+  t,
+  maxModels = 1,
+  observe = undefined,
+  nativeSchedule = false,
+  manualGate = undefined
+) {
   await requireRestrictedFixture();
   const names = ['OPEN_ETF_AGENT_RUNTIME_STORE', 'OPEN_ETF_AGENT_RUNTIME_DATABASE_URL'];
   const env = Object.fromEntries(names.map((name) => [name, process.env[name]]));
@@ -175,11 +343,29 @@ async function fixture(t, maxModels = 1, observe = undefined) {
         });
       }
     };
-    const bootstrap = await createLocalGuiWorkspace(cfg);
-    await bootstrap.close();
-    const { projectId } = await inspectResearchProject({ projectDir });
+    let mounted;
+    if (nativeSchedule) {
+      const native = await scheduleFixtureConfig(
+        projectDir,
+        maxModels,
+        () => {
+          assert.ok(booted, 'no provider calls on mount or timeline read');
+          wire++;
+        },
+        manualGate
+      );
+      mounted = await createLocalGuiWorkspace({
+        ...native.cfg,
+        expectedExistingProjectId: native.projectId,
+        accountOwnerSession: (req) => native.session(req, subject)
+      });
+    } else {
+      const bootstrap = await createLocalGuiWorkspace(cfg);
+      await bootstrap.close();
+      const { projectId } = await inspectResearchProject({ projectDir });
+      mounted = await createLocalGuiWorkspace({ ...cfg, expectedExistingProjectId: projectId });
+    }
     bindings.set(subject, projectDir);
-    const mounted = await createLocalGuiWorkspace({ ...cfg, expectedExistingProjectId: projectId });
     preparedWorkspaces.set(slug, mounted);
     mounts.push(mounted);
   }
@@ -2014,8 +2200,7 @@ test(
       });
       const open = async () => {
         await page.locator('#portfolio-link').waitFor({ state: 'attached' });
-        if (!(await page.locator('#portfolio-link').isVisible()))
-          await page.locator('#history-toggle').click();
+        await page.locator('#office-wealth-toggle').click();
         await page.locator('#portfolio-link').click();
         await page.getByText('关注基金（自选）').waitFor();
       };
@@ -2128,6 +2313,60 @@ test(
     ])
       assert.equal((await call(body)).status, 403);
     await assert.rejects(household({ ...host, projectDir: f.projectDir(b) }, open));
+    const policyId = 'dae66c70-5987-4d3b-9baf-9b7c245cf601';
+    const policy = {
+      action: 'policy-save',
+      id: policyId,
+      previous: null,
+      input: {
+        type: '医疗险',
+        insured: '家人 A',
+        currency: 'CNY',
+        premiumCents: 120000,
+        frequency: 'annual',
+        coverFrom: '2025-06-01',
+        coverThrough: null,
+        payFrom: '2025-08-01',
+        payThrough: '2030-08-01',
+        renewalReview: null
+      }
+    };
+    const denied = await call(policy, b);
+    assert.notEqual(denied.status, 200);
+    const createdPolicy = await ok(policy);
+    assert.equal(
+      (await call({ ...policy, input: { ...policy.input, premiumCents: 145000 } })).status,
+      409
+    );
+    assert.deepEqual(
+      (await ok({ action: 'policies', asOf: '2026-12-01' })).policies.map((p) => [
+        p.id,
+        p.nextPremium
+      ]),
+      [[policyId, '2027-08-01']]
+    );
+    grant.operations = ['read'];
+    await save();
+    assert.equal((await call({ ...policy, previous: createdPolicy.revision })).status, 403);
+    assert.equal(
+      (
+        await call({
+          action: 'policy-archive',
+          id: policyId,
+          previous: createdPolicy.revision,
+          confirm: true
+        })
+      ).status,
+      403
+    );
+    assert.equal((await ok({ action: 'policies' })).policies.length, 1);
+    grant.operations = ['read', 'confirm'];
+    grant.revoked = [createdPolicy.revision];
+    await save();
+    assert.deepEqual((await ok({ action: 'policies' })).policies, []);
+    assert.equal((await call({ ...policy, previous: createdPolicy.revision })).status, 410);
+    grant.revoked = [];
+    await save();
     const prepare = (parent, input) => ok({ action: 'prepare', parent, input });
     const invalid = sample();
     invalid.payments[0].basis = 'scenario';
@@ -2160,6 +2399,13 @@ test(
       [d.income, d.internalTransfers, d.principal, d.interest, d.knownSavingCents],
       [2100000, 300000, 200000, 100000, 1500000]
     );
+    const actualPeriod = await ok({
+      action: 'cashflow-period',
+      from: '2026-03',
+      through: '2026-03'
+    });
+    assert.equal(actualPeriod.income, d.income);
+    assert.equal(actualPeriod.savingRate, 1500000 / 2100000);
     assert.equal(d.preferenceDifferenceCents, -500000);
     assert.equal((await ok({ ...m, month: '2026-02' })).detail.savingRate, null);
     for (const handled of [true, true, false]) await ok({ ...m, action: 'resolve', handled });
@@ -2190,6 +2436,37 @@ test(
       versions: [{ input, versionId, revision: 1 }]
     });
     await writeFile(projection, snapshot, { mode: 0o600 });
+    const estate = await ok({ action: 'funds-board' });
+    assert.ok(estate.assets.some((a) => a.source === 'portfolio'));
+    const cashAsset = estate.assets.find((a) => a.source === 'cash');
+    assert.ok(cashAsset);
+    const setFund = {
+      action: 'assign-fund',
+      snapshot: estate.snapshot,
+      key: cashAsset.key,
+      previous: null,
+      group: '活钱',
+      member: '本人'
+    };
+    assert.notEqual((await call(setFund, b)).status, 200);
+    const changed = await ok(setFund);
+    assert.equal((await call(setFund)).status, 409);
+    const after = await ok({ action: 'funds-board' });
+    assert.equal(after.assets.find((a) => a.key === cashAsset.key).group, '活钱');
+    assert.equal(after.assets.find((a) => a.key === cashAsset.key).cents, cashAsset.cents);
+    grant.operations = ['read'];
+    await save();
+    assert.equal(
+      (await call({ ...setFund, previous: changed.revision, group: '长期' })).status,
+      403
+    );
+    grant.operations = ['read', 'confirm'];
+    await save();
+    await ok({ ...setFund, previous: changed.revision, group: '长期' });
+    assert.equal(
+      (await ok({ action: 'funds-board' })).assets.find((a) => a.key === cashAsset.key).group,
+      '长期'
+    );
     const request = { action: 'overview', version, holdings: [versionId, versionId] };
     assert.equal((await ok(request)).knownSecuritiesCents, 220000);
     assert.equal(await readFile(projection, 'utf8'), snapshot);
@@ -2268,7 +2545,7 @@ test(
       const open = async () => {
         const link = page.locator('#household-link');
         await link.waitFor({ state: 'attached' });
-        if (!(await link.isVisible())) await page.locator('#history-toggle').click();
+        await page.locator('#office-wealth-toggle').click();
         await link.click();
         await page.getByText(/已确认版本 ·/).waitFor();
       };
@@ -2322,6 +2599,73 @@ test(
           .locator('#household-panel .wealth-result')
           .getByText(/已知还本后结余 3,500.00 元/)
           .waitFor();
+        await page.getByText('三笔钱管理', { exact: true }).click();
+        await page.getByText('账外现金 · 0.00 元', { exact: true }).click();
+        await page.getByLabel('资金用途 账外现金').selectOption('活钱');
+        await page.getByLabel('归属代号 账外现金').selectOption('家人 B');
+        await page.getByRole('button', { name: '保存归类', exact: true }).click();
+        await page.getByText('已保存归类，未改资产金额。', { exact: true }).waitFor();
+        await page.getByLabel('家庭成员筛选', { exact: true }).selectOption('本人');
+        assert.equal(await page.getByLabel('资金用途 账外现金').count(), 0);
+        await page.getByLabel('家庭成员筛选', { exact: true }).selectOption('家人 B');
+        assert.equal(await page.getByLabel('资金用途 账外现金').inputValue(), '活钱');
+        if (process.env.DESK_SCREENSHOTS) {
+          await page.locator('#household-panel').evaluate((e) => (e.scrollTop = 0));
+          await page
+            .locator('#household-panel')
+            .screenshot({ path: join(process.env.DESK_SCREENSHOTS, 'three-funds-mobile.png') });
+        }
+        await page.reload();
+        await open();
+        await page.getByText('三笔钱管理', { exact: true }).click();
+        await page.getByText('账外现金 · 0.00 元', { exact: true }).click();
+        await page.getByLabel('资金用途 账外现金').selectOption('稳健');
+        await page.getByRole('button', { name: '保存归类', exact: true }).click();
+        await page.getByText('已保存归类，未改资产金额。', { exact: true }).waitFor();
+        await page.getByText('三笔钱管理', { exact: true }).click();
+        await page.getByText('现金流盘点与储蓄率', { exact: true }).click();
+        await page.getByRole('button', { name: '查看盘点' }).click();
+        await page.getByText('已记录收支的储蓄率：37.5%', { exact: true }).waitFor();
+        await page.getByText('我的保单', { exact: true }).click();
+        await page.getByRole('button', { name: '新增保单' }).click();
+        await page.getByLabel('险种', { exact: true }).selectOption('重疾险');
+        await page.getByLabel('被保人代号').selectOption('家人 B');
+        await page.getByLabel('每期保费').fill('1200');
+        await page.getByLabel('首次缴费日').fill('2025-04-08');
+        await page.getByLabel('缴费截止日').fill('2030-04-08');
+        await page.getByLabel('保障开始日').fill('2025-04-08');
+        await page.getByRole('button', { name: '保存保单' }).click();
+        await page.getByText('保单已保存。').waitFor();
+        if (process.env.DESK_SCREENSHOTS)
+          await page
+            .locator('#household-panel')
+            .screenshot({ path: join(process.env.DESK_SCREENSHOTS, 'family-finance-mobile.png') });
+        await page.reload();
+        await open();
+        await page.getByText('我的保单', { exact: true }).click();
+        await page.getByText('重疾险 · 家人 B', { exact: true }).waitFor();
+        await page.getByRole('button', { name: '编辑', exact: true }).click();
+        await page.getByLabel('每期保费').fill('1300');
+        await page.getByRole('button', { name: '保存保单' }).click();
+        await page.getByText(/年缴 1,300.00 元/).waitFor();
+        await page.getByText('保障矩阵 · 在册保单', { exact: true }).waitFor();
+        await page.getByLabel('家庭成员（保单筛选）', { exact: true }).selectOption('家人 B');
+        await page.getByText(/重疾险 1 份.*合同保费/).waitFor();
+        await page.getByRole('button', { name: '分享全家脱敏摘要' }).click();
+        const aggregate = await page.getByRole('textbox', { name: '脱敏分享预览' }).inputValue();
+        assert.match(aggregate, /重疾险 1 份/);
+        assert.doesNotMatch(aggregate, /家人 B|1300|2025|2030/);
+        await page.getByRole('button', { name: '返回保单' }).click();
+        await page.getByRole('button', { name: '分享脱敏摘要' }).click();
+        const shared = await page.getByRole('textbox', { name: '脱敏分享预览' }).inputValue();
+        assert.match(shared, /重疾险 · 年缴/);
+        assert.doesNotMatch(shared, /家人 B|1,300|1300|2025|2030/);
+        await page.getByRole('button', { name: '返回保单' }).click();
+        await page.getByRole('button', { name: '归档', exact: true }).click();
+        await page.getByRole('button', { name: '确认归档' }).click();
+        await page.getByText('已归档。', { exact: true }).waitFor();
+        await page.getByText('已归档（1）', { exact: true }).click();
+        await page.getByText('重疾险 · 家人 B', { exact: true }).waitFor();
         const { digest, inspectPortfolioInput } = await import('../src/portfolio-ledger/model.mts');
         const raw = JSON.parse(await readFile('fixtures/portfolio-ledger/january.json', 'utf8'));
         raw.asOf = '2026-01-31';
@@ -2463,6 +2807,7 @@ test(
       if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY) assert.fail('missing account memory');
       const { page } = await ownerBrowser(t, f, subjects[0]);
       await page.goto(origin + '/');
+      await page.locator('#office-personal-toggle').click();
       await page.locator('#owner-memory-link').click();
       const dialog = page.getByRole('dialog', { name: '记忆管理' });
       await dialog.getByText(/未提供长期记忆服务/).waitFor();
@@ -2472,7 +2817,10 @@ test(
     }
     const { page } = await ownerBrowser(t, f, subjects[0]);
     await page.goto(origin + '/');
-    const open = () => page.locator('#owner-memory-link').click();
+    const open = async () => {
+      await page.locator('#office-personal-toggle').click();
+      await page.locator('#owner-memory-link').click();
+    };
     const action = (key) => page.locator('[data-memory="' + key + '"]').click();
     const entry = page.locator('#owner-memory-body');
     await open();
@@ -2513,6 +2861,7 @@ test(
     await page.goto(origin + '/');
     assert.equal(await page.locator('#history').isVisible(), false);
     if (!(await f.read('/api/workspace')).body.capabilities.includes('owner-memory')) {
+      await page.locator('#office-personal-toggle').click();
       await page.locator('#owner-memory-link').click();
       const dialog = page.getByRole('dialog', { name: '记忆管理' });
       await dialog.getByText(/未提供长期记忆服务/).waitFor();
@@ -2521,15 +2870,18 @@ test(
         await page.locator('#history-search').evaluate((el) => document.activeElement === el)
       );
     }
+    await page.locator('#office-personal-toggle').click();
     await page.locator('#schedule-management-link').click();
     await page.getByText('还没有定时任务。').waitFor();
     await page.getByText('新建定时任务', { exact: true }).click();
     await page.locator('#daily-question').fill('合成账户追踪');
     await page.locator('#daily-time').fill('12:30');
     await page.locator('#daily-enabled').uncheck();
+    await page.locator('#daily-use-original').check();
     await page.locator('#daily-save').click();
     await page.getByRole('heading', { name: '合成账户追踪' }).waitFor();
     await page.reload();
+    await page.locator('#office-personal-toggle').click();
     await page.locator('#schedule-management-link').click();
     await page.getByText('已暂停', { exact: true }).waitFor();
     await page.getByText('编辑', { exact: true }).click();
@@ -2650,10 +3002,11 @@ test(
   async (t) => {
     const f = await fixture(t);
     const { page, writes, responses } = await ownerBrowser(t, f, subjects[0]);
-    for (const width of [390, 1280]) {
+    for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(origin + '/');
       const open = async () => {
+        await page.locator('#office-life-toggle').click();
         const entry = page.locator('#planning-link');
         await entry.waitFor({ state: 'visible' });
         await entry.click();
@@ -2669,6 +3022,30 @@ test(
       await dialog.getByRole('alert').waitFor();
       await click('用示例算一遍');
       await dialog.getByText('退休时还差 240,000 元').waitFor();
+      const result = dialog.locator('.plan-result');
+      assert.ok((await result.innerText()).includes('示例方案 · 仅供体验'));
+      assert.deepEqual(await result.locator('.plan-stages h4').allTextContents(), [
+        '现在 · 50 岁',
+        '退休时 · 60 岁',
+        '退休后 · 算至 70 岁生日'
+      ]);
+      assert.match(await result.locator('.plan-hero').innerText(), /每月至少存 5,000 元/);
+      assert.match(await result.locator('.plan-stages').innerText(), /预计积累\s*540,000 元/);
+      assert.match(await result.locator('.plan-stages').innerText(), /目标养老本金\s*780,000 元/);
+      assert.match(await result.locator('.plan-stages').innerText(), /65 岁起每月 3,000 元/);
+      assert.equal(await dialog.locator('.plan-options').evaluate((e) => e.open), false);
+      assert.equal(await dialog.locator('.plan-method').evaluate((e) => e.open), false);
+      assert.ok(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+      if (process.env.DESK_SCREENSHOTS)
+        await page.screenshot({
+          path: join(process.env.DESK_SCREENSHOTS, 'plan-result-' + width + '.png')
+        });
+      await click('调整方案');
+      assert.equal(
+        await dialog.locator('.plan-editor-title').evaluate((e) => e === document.activeElement),
+        true
+      );
+      assert.equal(await dialog.getByLabel('已存的养老钱（元）').inputValue(), '180000');
       await click('比较停存一年');
       await dialog.locator('textarea').fill('synthetic-private-note');
       await dialog
@@ -2727,36 +3104,235 @@ test(
 );
 
 test(
+  'native Owner Responses proposes Chinese schedule, writes only at confirmation and rejects foreign scope',
+  {
+    skip: !postgres && 'requires disposable PostgreSQL',
+    timeout: 75000
+  },
+  async (t) => {
+    const f = await fixture(t, 2, undefined, true);
+    f.allowFixtureModel();
+    const owner = subjects[0];
+    const call = (path, body, subject = owner, headers = {}) =>
+      f.request(path, { subject, method: 'POST', body, headers });
+    const workspace = (await f.read('/api/workspace')).body;
+    assert.equal((await f.request('/api/workspace', {})).status, 401);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    async function turn(question) {
+      const created = await call('/api/conversations', {});
+      assert.equal(created.status, 201);
+      const path = '/api/conversations/' + created.body.id;
+      const admitted = await call(path + '/messages', { messageId: 'schedule-1', question });
+      assert.equal(admitted.status, 202);
+      for (let i = 0; i < 100; i++) {
+        const row = (await f.read(path)).body.messages.find((item) => item.id === 'schedule-1');
+        if (row && !row.working && ['completed', 'failed'].includes(row.status))
+          return { row, path };
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      assert.fail('no original turn receipt');
+    }
+    const first = await turn([...schedulePrompts.keys()][0]);
+    assert.equal(first.row.scheduleProposal?.status, 'draft');
+    assert.deepEqual(first.row.actionCards, [
+      {
+        schemaVersion: 'workspace-action-card@1',
+        type: 'schedule-create',
+        status: 'awaiting-confirmation',
+        object: { type: 'scheduled-task' },
+        actionId: first.row.scheduleProposal.requestId
+      }
+    ]);
+    assert.equal(first.row.scheduleProposal.localTime, '09:00');
+    assert.equal(first.row.scheduleProposal.question, scheduleQuestion);
+    assert.equal(first.row.scheduleProposal.compilation, 'compiled');
+    assert.match(first.row.scheduleProposal.compiledPrompt, /每次执行前12小时/);
+    assert.match(first.row.scheduleProposal.compiledPrompt, /重点看纳斯达克/);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    assert.deepEqual(
+      (await f.read(first.path)).body.messages[0].scheduleProposal,
+      first.row.scheduleProposal
+    );
+    assert.notEqual((await f.read(first.path, subjects[1])).status, 200);
+    const second = await turn([...schedulePrompts.keys()][1]);
+    assert.equal(second.row.scheduleProposal?.kind, 'draft');
+    assert.equal(second.row.scheduleProposal?.localTime, '09:00');
+    const unclear = await turn([...schedulePrompts.keys()][2]);
+    assert.equal(unclear.row.scheduleProposal?.missing, 'time');
+    assert.equal(unclear.row.actionCards[0].status, 'proposed');
+    const workdays = await turn([...schedulePrompts.keys()][3]);
+    assert.equal(workdays.row.scheduleProposal?.missing, 'unsupported-timing');
+    const invalid = await turn([...schedulePrompts.keys()][4]);
+    assert.equal(invalid.row.scheduleProposal?.compilation, 'unconfirmed');
+    assert.equal(invalid.row.scheduleProposal?.compiledPrompt, undefined);
+    assert.equal(invalid.row.actionCards[0].status, 'awaiting-confirmation');
+    const unsupportedZone = await turn([...schedulePrompts.keys()][5]);
+    assert.equal(unsupportedZone.row.scheduleProposal?.missing, 'time-zone');
+    assert.equal(unsupportedZone.row.actionCards[0].status, 'proposed');
+    assert.equal(unsupportedZone.row.scheduleProposal.compilation, undefined);
+    assert.equal(unsupportedZone.row.scheduleProposal.compiledPrompt, undefined);
+    const ordinary = await turn('请解释定时任务的历史记录，不要创建任何新任务');
+    assert.equal(ordinary.row.scheduleProposal, undefined);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    const modelCallsBeforeWrites = f.modelCalls();
+    assert.equal(
+      modelCallsBeforeWrites,
+      13,
+      'six native proposal replies (only valid drafts compile), one ordinary reply'
+    );
+    const proposal = first.row.scheduleProposal;
+    const body = {
+      requestId: proposal.requestId,
+      question: '合成用户核对后的执行提示',
+      originalQuestion: '合成用户核对后的原需求',
+      localTime: '10:30',
+      enabled: true
+    };
+    const headers = { [scopeHeader]: workspace.usageScope };
+    assert.equal((await call('/api/daily-watch', body, subjects[1], headers)).status, 412);
+    const saved = await call('/api/daily-watch', body, owner, headers);
+    assert.equal(saved.status, 201);
+    assert.equal(saved.body.id, proposal.requestId);
+    assert.equal(saved.body.originalQuestion, body.originalQuestion);
+    assert.equal(saved.body.question, body.question);
+    assert.deepEqual((await call('/api/daily-watch', body, owner, headers)).body, saved.body);
+    assert.equal((await f.read('/api/daily-watch')).body.items.length, 1);
+    assert.deepEqual((await f.read('/api/daily-watch', subjects[1])).body.items, []);
+    const readback = (await f.read(first.path)).body.messages[0];
+    assert.equal(readback.scheduleProposal.status, 'saved');
+    assert.equal(readback.scheduleProposal.localTime, body.localTime);
+    assert.equal(readback.scheduleProposal.question, body.originalQuestion);
+    assert.equal(readback.scheduleProposal.compiledPrompt, body.question);
+    assert.deepEqual(readback.actionCards, [
+      {
+        schemaVersion: 'workspace-action-card@1',
+        type: 'schedule-create',
+        status: 'succeeded',
+        object: { type: 'scheduled-task', id: proposal.requestId },
+        actionId: proposal.requestId,
+        receipt: { id: proposal.requestId }
+      }
+    ]);
+    // A later management edit must replace the saved-card view without a new model call.
+    const modified = {
+      question: '合成重新编辑后的执行提示',
+      originalQuestion: '合成重新编辑后的原需求',
+      localTime: '11:15',
+      enabled: true
+    };
+    const edit = await call('/api/daily-watch/' + proposal.requestId, modified, owner, headers);
+    assert.equal(edit.status, 200, JSON.stringify(edit.body));
+    const coldRead = async () => (await f.read(first.path)).body.messages[0];
+    const updated = await coldRead();
+    assert.equal(updated.scheduleProposal.localTime, modified.localTime);
+    assert.equal(updated.scheduleProposal.question, modified.originalQuestion);
+    assert.equal(updated.scheduleProposal.compiledPrompt, modified.question);
+    const archivePath = '/api/daily-watch/' + proposal.requestId + '/archive';
+    if (playwright) {
+      const { page, writes } = await ownerBrowser(t, f, owner);
+      const transcript = origin + '/#' + first.path.split('/').at(-1);
+      await page.goto(transcript);
+      const card = page.locator('[aria-label="定时任务提议"]');
+      await card.getByText('已保存定时任务').waitFor();
+      assert.match(await card.innerText(), /合成重新编辑后的原需求/);
+      assert.match(await card.innerText(), /合成重新编辑后的执行提示/);
+      assert.match(await card.innerText(), /11:15/);
+      await card.getByRole('button', { name: '查看定时任务' }).click();
+      await page.getByRole('heading', { name: modified.originalQuestion }).waitFor();
+      page.on('dialog', (dialog) => dialog.accept());
+      await page.getByRole('button', { name: '删除', exact: true }).click();
+      await page.getByText('还没有定时任务。').waitFor();
+      assert.deepEqual(
+        writes.filter((path) => path.endsWith('/archive')),
+        [archivePath]
+      );
+      await page.getByRole('button', { name: '返回工作台', exact: true }).click();
+      await card.getByText('定时任务已删除').waitFor();
+      assert.equal(await card.getByRole('button', { name: '核对并创建定时任务' }).count(), 0);
+      await page.reload();
+      await card.getByText('定时任务已删除').waitFor();
+    }
+    const deleted = await call(archivePath, {}, owner, headers);
+    assert.equal(deleted.status, 200);
+    assert.equal(deleted.body.archived, true);
+    const afterArchive = await coldRead();
+    assert.equal(afterArchive.scheduleProposal.archived, true);
+    assert.equal(afterArchive.scheduleProposal.enabled, false);
+    assert.equal(afterArchive.scheduleProposal.question, modified.originalQuestion);
+    assert.equal(afterArchive.actionCards[0].disposition, 'archived');
+    assert.equal((await f.read('/api/schedule-management')).body.items.length, 0);
+    assert.equal(
+      (await call('/api/daily-watch/' + proposal.requestId, modified, owner, headers)).status,
+      409
+    );
+    assert.equal((await call('/api/daily-watch', body, owner, headers)).status, 409);
+    assert.equal(
+      f.modelCalls(),
+      modelCallsBeforeWrites,
+      'write, edits, archive and readback never call a model'
+    );
+  }
+);
+
+test(
   'account chat schedules a single run from the composer and persists manual memory',
   { skip: !postgres || !playwright, timeout: 35000 },
   async (t) => {
-    const f = await fixture(t);
-    const { page } = await ownerBrowser(t, f, subjects[0]);
+    const f = await fixture(t, 2, undefined, true);
+    f.allowFixtureModel();
+    const { page, writes } = await ownerBrowser(t, f, subjects[0]);
     await page.goto(origin + '/');
     await page.locator('#question').fill('创建定时任务6pm告诉我 1+1等于多少');
     await page.locator('#send').click();
+    await page.getByRole('button', { name: '核对并创建定时任务' }).waitFor();
+    const cardText = await page.locator('[aria-label="定时任务提议"]').innerText();
+    if (!cardText.includes('已优化的执行提示词')) {
+      const path = writes.find((p) => /^\/api\/conversations\/[^/]+\/messages$/.test(p));
+      const row = (await f.read(path?.replace(/\/messages$/, ''))).body.messages?.[0];
+      console.log(
+        'synthetic card fault',
+        JSON.stringify({
+          status: row?.status,
+          code: row?.code,
+          error: row?.error,
+          phase: row?.phase,
+          working: row?.working,
+          scheduleProposal: row?.scheduleProposal,
+          calls: f.modelCalls()
+        })
+      );
+    }
+    assert.match(cardText, /已优化的执行提示词/, 'actual card: ' + cardText);
+    await page.getByRole('button', { name: '核对并创建定时任务' }).click();
     await page.getByText('新建单次任务', { exact: true }).waitFor();
     assert.equal(await page.locator('#daily-time').inputValue(), '18:00');
     assert.equal(await page.locator('#daily-question').inputValue(), '1+1等于多少');
+    assert.match(await page.locator('#daily-compiled-prompt').inputValue(), /1\+1等于多少/);
     await page.locator('#daily-save').click();
     await page.getByRole('heading', { name: '1+1等于多少' }).waitFor();
+    const savedList = (await f.read('/api/daily-watch')).body.items;
+    assert.equal(savedList[0].originalQuestion, '1+1等于多少');
+    assert.match(savedList[0].question, /执行约束/);
     await page.reload();
+    await page.locator('#office-personal-toggle').click();
     await page.locator('#schedule-management-link').click();
     await page.getByRole('heading', { name: '1+1等于多少' }).waitFor();
     page.on('dialog', (d) => d.accept());
     await page.getByText('取消任务', { exact: true }).click();
     await page.getByText('已取消', { exact: true }).waitFor();
-    assert.equal(f.modelCalls(), 0);
+    assert.equal(f.modelCalls(), 2);
     if (!(await f.read('/api/workspace')).body.capabilities.includes('owner-memory')) {
       assert.equal((await f.read('/api/owner/memories')).status, 404);
       return;
     }
+    await page.locator('#office-personal-toggle').click();
     await page.locator('#owner-memory-link').click();
     await page.locator('[data-memory=add]').click();
     await page.locator('#owner-memory-body').fill('合成账户记忆');
     await page.locator('[data-memory=save]').click();
     await page.getByText('合成账户记忆', { exact: true }).waitFor();
     await page.reload();
+    await page.locator('#office-personal-toggle').click();
     await page.locator('#owner-memory-link').click();
     await page.getByText('合成账户记忆', { exact: true }).waitFor();
     await page.locator('#owner-memory-page').getByText('编辑', { exact: true }).click();
@@ -2773,7 +3349,306 @@ test(
     });
     assert.equal(empty.status, 200);
     assert.deepEqual(empty.body.memories, []);
+    assert.equal(f.modelCalls(), 2);
+  }
+);
+
+test(
+  'manual owner schedule compiler uses one original native Run and no tools, with explicit confirmation',
+  { skip: !postgres, timeout: 45000 },
+  async (t) => {
+    const f = await fixture(t, 2, undefined, true);
+    f.allowFixtureModel();
+    const [owner, sibling] = subjects;
+    const { usageScope, projectId } = (await f.read('/api/workspace')).body;
+    const compileId = (question) =>
+      'p' +
+      createHash('sha256')
+        .update(JSON.stringify(['owner-schedule-compiled@1', projectId, question]))
+        .digest('hex')
+        .slice(0, 32);
+    const headers = { [scopeHeader]: usageScope };
+    const question = '手动合成定时研究需求',
+      requestId = compileId(question);
+    const request = { requestId, question };
+    const url = '/api/daily-watch/compile';
+    assert.equal((await f.request(url, { method: 'POST', body: request })).status, 401);
+    assert.equal(
+      (await f.request(url, { method: 'POST', subject: sibling, headers, body: request })).status,
+      412
+    );
+    assert.equal(
+      (await f.request(url, { method: 'POST', subject: owner, body: request })).status,
+      412
+    );
+    assert.equal(
+      (
+        await f.request(url, {
+          method: 'POST',
+          subject: owner,
+          headers,
+          body: { ...request, recipient: 'invalid@example.invalid' }
+        })
+      ).status,
+      400
+    );
+    const { submitResearchTask } = await import('../src/research-project/project.mts');
+    await assert.rejects(
+      submitResearchTask({
+        projectDir: f.projectDir(owner),
+        runId: 'invalid-manual-tool-scope',
+        question,
+        sourceManifestSha256: null,
+        enableOwnerScheduleCompile: true,
+        authorization: {
+          providerApproved: true,
+          dataApproved: true,
+          costApproved: true,
+          ownerData: 'fundlix-owner-sources@1'
+        }
+      }),
+      { code: 'PROJECT_OWNER_SCHEDULE_COMPILE_INVALID' }
+    );
     assert.equal(f.modelCalls(), 0);
+    const admitted = await f.request(url, {
+      method: 'POST',
+      subject: owner,
+      headers,
+      body: request
+    });
+    assert.equal(admitted.status, 202, JSON.stringify(admitted.body));
+    async function settled(id) {
+      for (let i = 0; i < 80; i++) {
+        const r = await f.request(url + '/' + id, { method: 'GET', subject: owner, headers });
+        assert.equal(r.status, 200);
+        if (r.body.status !== 'pending') return r.body;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.fail('original manual compile receipt not terminal');
+    }
+    const good = await settled(requestId);
+    assert.equal(good.status, 'compiled', JSON.stringify(good));
+    assert.match(good.compiledPrompt, /合成手动原需求/);
+    const { inspectResearchTask } = await import('../src/research-project/project.mts');
+    const { definition, run } = await inspectResearchTask({
+      projectDir: f.projectDir(owner),
+      runId: good.runId
+    });
+    assert.equal(definition.question, question);
+    assert.equal(definition.ownerScheduleCompile, 'owner-schedule-compiled@1');
+    assert.equal(run.rootUsage.model, 1);
+    assert.equal(run.rootUsage.tool, 0);
+    assert.equal(run.snapshot.rounds, 1);
+    assert.deepEqual(
+      (await f.request(url, { method: 'POST', subject: owner, headers, body: request })).body,
+      good
+    );
+    assert.equal(
+      (
+        await f.request(url, {
+          method: 'POST',
+          subject: owner,
+          headers,
+          body: { ...request, question: '修改不同原需求' }
+        })
+      ).status,
+      409
+    );
+    assert.equal(
+      (await f.request(url + '/' + requestId, { method: 'GET', subject: sibling, headers })).status,
+      412
+    );
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    assert.equal(f.modelCalls(), 1);
+    const bad = compileId('合成编译失败');
+    assert.equal(
+      (
+        await f.request(url, {
+          method: 'POST',
+          subject: owner,
+          headers,
+          body: { requestId: bad, question: '合成编译失败' }
+        })
+      ).status,
+      202
+    );
+    const failed = await settled(bad);
+    assert.equal(failed.status, 'unconfirmed');
+    assert.equal(failed.compiledPrompt, undefined);
+    assert.equal(f.modelCalls(), 2);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+  }
+);
+
+test(
+  'manual schedule editor optimizes once, preserves both reviewed texts and reopens cold',
+  { skip: !postgres || !playwright, timeout: 45000 },
+  async (t) => {
+    const f = await fixture(t, 2, undefined, true);
+    f.allowFixtureModel();
+    const { page, writes } = await ownerBrowser(t, f, subjects[0]);
+    await page.goto(origin + '/');
+    await page.locator('#office-personal-toggle').click();
+    await page.locator('#schedule-management-link').click();
+    await page.getByRole('button', { name: '新建定时任务' }).click();
+    await page.locator('#daily-question').fill('手动合成定时研究需求');
+    await page.locator('#daily-time').fill('09:00');
+    await page.locator('#daily-optimize').click();
+    await page.locator('#daily-compile-status').filter({ hasText: '已优化执行提示词' }).waitFor();
+    const compiled = await page.locator('#daily-compiled-prompt').inputValue();
+    assert.match(compiled, /合成手动原需求/);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    await page.locator('#daily-optimize').click();
+    await page.locator('#daily-compile-status').filter({ hasText: '已优化执行提示词' }).waitFor();
+    assert.equal(writes.filter((p) => p === '/api/daily-watch/compile').length, 1);
+    assert.equal(f.modelCalls(), 1);
+    await page.locator('#daily-save').click();
+    await page.getByRole('heading', { name: '手动合成定时研究需求' }).waitFor();
+    const [saved] = (await f.read('/api/daily-watch')).body.items;
+    assert.equal(saved.originalQuestion, '手动合成定时研究需求');
+    assert.equal(saved.question, compiled);
+    await page.reload();
+    await page.locator('#office-personal-toggle').click();
+    await page.locator('#schedule-management-link').click();
+    await page.getByRole('heading', { name: '手动合成定时研究需求' }).waitFor();
+    await page.getByRole('button', { name: '编辑' }).click();
+    await page.locator('#daily-save:not(:disabled)').waitFor();
+    assert.equal(await page.locator('#daily-question').inputValue(), '手动合成定时研究需求');
+    assert.equal(await page.locator('#daily-compiled-prompt').inputValue(), compiled);
+    await page.locator('#daily-question').fill('修改后的合成任务');
+    assert.equal(await page.locator('#daily-compiled-prompt').inputValue(), '');
+    await page.locator('#daily-optimize').click();
+    await page.locator('#daily-compile-status').filter({ hasText: '已优化执行提示词' }).waitFor();
+    await page.locator('#daily-save').click();
+    await page.getByRole('heading', { name: '修改后的合成任务' }).waitFor();
+    const [modified] = (await f.read('/api/daily-watch')).body.items;
+    assert.equal(modified.id, saved.id);
+    assert.equal(modified.originalQuestion, '修改后的合成任务');
+    assert.equal(f.modelCalls(), 2);
+  }
+);
+
+test(
+  'a late manual compiler response cannot overwrite a changed requirement or implicitly save',
+  { skip: !postgres || !playwright, timeout: 45000 },
+  async (t) => {
+    let release, entered;
+    const waiting = new Promise((resolve) => {
+      entered = resolve;
+    });
+    const pause = new Promise((resolve) => {
+      release = resolve;
+    });
+    t.after(() => release());
+    const f = await fixture(t, 2, undefined, true, async () => {
+      entered();
+      await pause;
+    });
+    f.allowFixtureModel();
+    const owner = subjects[0];
+    const { projectId, usageScope } = (await f.read('/api/workspace')).body;
+    const { page, writes } = await ownerBrowser(t, f, owner);
+    await page.goto(origin + '/');
+    await page.locator('#office-personal-toggle').click();
+    await page.locator('#schedule-management-link').click();
+    await page.getByRole('button', { name: '新建定时任务' }).click();
+    const original = '延迟合成原需求';
+    await page.locator('#daily-question').fill(original);
+    await page.locator('#daily-time').fill('09:00');
+    await page.locator('#daily-optimize').click();
+    await waiting;
+    await page.locator('#daily-question').fill('用户改成另一个合成任务');
+    assert.equal(await page.locator('#daily-compiled-prompt').inputValue(), '');
+    release();
+    const id =
+      'p' +
+      createHash('sha256')
+        .update(JSON.stringify(['owner-schedule-compiled@1', projectId, original]))
+        .digest('hex')
+        .slice(0, 32);
+    for (let i = 0; i < 80; i++) {
+      const r = await f.request('/api/daily-watch/compile/' + id, {
+        method: 'GET',
+        subject: owner,
+        headers: { [scopeHeader]: usageScope }
+      });
+      assert.equal(r.status, 200);
+      if (r.body.status === 'compiled') break;
+      if (i === 79) assert.fail('old compiler did not settle');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(await page.locator('#daily-question').inputValue(), '用户改成另一个合成任务');
+    assert.equal(await page.locator('#daily-compiled-prompt').inputValue(), '');
+    assert.match(await page.locator('#daily-compile-status').innerText(), /原需求已修改/);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    assert.equal(f.modelCalls(), 1);
+    assert.equal(writes.filter((p) => p === '/api/daily-watch/compile').length, 1);
+  }
+);
+
+test(
+  'closing an optimizing draft creates no Watch and reopening the same request reads its original result',
+  { skip: !postgres || !playwright, timeout: 45000 },
+  async (t) => {
+    let release, entered;
+    const waiting = new Promise((resolve) => {
+      entered = resolve;
+    });
+    const pause = new Promise((resolve) => {
+      release = resolve;
+    });
+    t.after(() => release());
+    const f = await fixture(t, 2, undefined, true, async () => {
+      entered();
+      await pause;
+    });
+    f.allowFixtureModel();
+    const owner = subjects[0];
+    const { projectId, usageScope } = (await f.read('/api/workspace')).body;
+    const original = '合成关闭草稿需求';
+    const { page, writes } = await ownerBrowser(t, f, owner);
+    await page.goto(origin + '/');
+    await page.locator('#office-personal-toggle').click();
+    await page.locator('#schedule-management-link').click();
+    const open = async () => {
+      await page.getByRole('button', { name: '新建定时任务' }).click();
+      await page.locator('#daily-question').fill(original);
+      await page.locator('#daily-time').fill('09:00');
+    };
+    await open();
+    await page.locator('#daily-optimize').click();
+    await waiting;
+    await page.locator('#schedule-cancel').click();
+    await page.getByText('还没有定时任务。').waitFor();
+    release();
+    const id =
+      'p' +
+      createHash('sha256')
+        .update(JSON.stringify(['owner-schedule-compiled@1', projectId, original]))
+        .digest('hex')
+        .slice(0, 32);
+    let receipt;
+    for (let i = 0; i < 80; i++) {
+      const r = await f.request('/api/daily-watch/compile/' + id, {
+        method: 'GET',
+        subject: owner,
+        headers: { [scopeHeader]: usageScope }
+      });
+      assert.equal(r.status, 200);
+      if (r.body.status === 'compiled') {
+        receipt = r.body;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(receipt, 'the already accepted compilation may settle even after closing the editor');
+    await open();
+    await page.locator('#daily-optimize').click();
+    await page.locator('#daily-compile-status').filter({ hasText: '已优化执行提示词' }).waitFor();
+    assert.equal(await page.locator('#daily-compiled-prompt').inputValue(), receipt.compiledPrompt);
+    assert.equal(f.modelCalls(), 1);
+    assert.deepEqual((await f.read('/api/daily-watch')).body.items, []);
+    assert.equal(writes.filter((p) => p === '/api/daily-watch').length, 0);
   }
 );
 
@@ -2793,7 +3668,8 @@ test(
       () => now
     );
     const value = {
-      question: '合成单次任务',
+      question: '合成执行提示词：只执行选定的研究范围',
+      originalQuestion: '合成单次任务',
       localTime: '18:00',
       enabled: true,
       onceOn: '2027-03-04',
@@ -2811,7 +3687,16 @@ test(
       expectedExistingProjectId: project.projectId,
       env: { ...config.env, ETF_GUI_DAILY_AUTORUN: '1' },
       dailyClock: () => now,
-      async fetchImpl() {
+      async fetchImpl(_url, { body }) {
+        const { messages } = JSON.parse(body);
+        assert.ok(
+          messages.some((m) => typeof m.content === 'string' && m.content.includes(value.question))
+        );
+        assert.ok(
+          messages.every(
+            (m) => typeof m.content !== 'string' || !m.content.includes(value.originalQuestion)
+          )
+        );
         calls++;
         return Response.json({
           choices: [
@@ -3357,3 +4242,44 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       assert.equal((await list(subjects[0])).status, 401);
     }
   );
+
+test(
+  'signed-in Owner archives a recurring Watch through the actual scoped HTTP route',
+  {
+    skip: !postgres && 'requires disposable PostgreSQL',
+    timeout: 75000
+  },
+  async (t) => {
+    const f = await fixture(t);
+    const owner = subjects[0];
+    const workspace = (await f.read('/api/workspace', owner)).body;
+    const headers = { [scopeHeader]: workspace.usageScope };
+    const call = (path, body, subject = owner, scope = headers) =>
+      f.request(path, { subject, method: 'POST', body, headers: scope });
+    const input = { question: 'Synthetic archive fixture', localTime: '09:00', enabled: true };
+    const first = await call('/api/daily-watch', input);
+    assert.equal(first.status, 201);
+    const path = '/api/daily-watch/' + first.body.id + '/archive';
+    assert.equal((await f.request(path, { method: 'POST', body: {}, headers })).status, 401);
+    assert.equal((await call(path, {}, subjects[1])).status, 412);
+    assert.equal((await call(path, {}, owner, {})).status, 412);
+    assert.equal((await call(path, { enabled: false })).status, 400);
+    assert.equal(
+      (await f.read('/api/schedule-management', owner)).body.items[0].capabilities.delete,
+      true
+    );
+    const result = await call(path, {});
+    assert.equal(result.status, 200);
+    assert.equal(result.body.id, first.body.id);
+    assert.equal(result.body.archived, true);
+    assert.equal(result.body.enabled, false);
+    assert.deepEqual((await call(path, {})).body, result.body);
+    assert.equal((await call('/api/daily-watch/' + first.body.id, input)).status, 409);
+    assert.deepEqual((await f.read('/api/schedule-management', owner)).body.items, []);
+    const history = (await f.read('/api/daily-watch', owner)).body.items;
+    assert.equal(history[0].archived, true);
+    assert.deepEqual(history[0].history, []);
+    assert.deepEqual((await f.read('/api/daily-watch', subjects[1])).body.items, []);
+    assert.equal(f.modelCalls(), 0);
+  }
+);

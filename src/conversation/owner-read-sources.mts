@@ -83,7 +83,7 @@ import {
   OWNER_WEB_EXCERPTS_LOCAL_MISS,
   OWNER_WEB_EXCERPTS_URL_MISS,
   OWNER_WEB_EXCERPTS_REDIRECT_MISS
-} from '../gui-host/owner-web.mts';
+} from '../web/owner.mts';
 import { LINKED_PDF_LIMITS } from '../pdf/parse-limits.mts';
 import { publicPdfNavigationQuery } from '../web/public-pdf-navigation.mts';
 import { normalizeWebUrl } from '../web/policy.mts';

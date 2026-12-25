@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startLocalGui } from '../src/gui-host/server.mts';
-import { openOwnerWeb, prepareOwnerSearch } from '../src/gui-host/owner-web.mts';
+import { openOwnerWeb, prepareOwnerSearch } from '../src/web/owner.mts';
 import { inspectResearchCapacity } from '../src/research-project/project.mts';
 
 const config = {

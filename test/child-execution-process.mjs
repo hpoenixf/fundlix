@@ -40,6 +40,7 @@ const checkpoint = async (event) => {
   }
 };
 const binding = createChildExecutionBinding({
+  runChild: run,
   store,
   parentRunId: 'original',
   parentClaim: () => token,

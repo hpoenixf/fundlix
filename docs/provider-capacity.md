@@ -22,7 +22,7 @@ The corresponding API is `inspectResearchCapacity({projectDir, runId})`. It retu
 
 ## What shares capacity
 
-- Within one new-format project, the same normalized HTTPS endpoint shares one original SQLite Admission owner across model, stream, provider-label and API-key-environment-alias changes.
+- Within one new-format project, the same normalized HTTPS endpoint shares one original Admission owner across model, stream, provider-label and API-key-environment-alias changes.
 - URL parsing normalizes the hostname and default port. New-format endpoints reject raw query/fragment delimiters, including a bare `?` or `#`; an empty URL accessor is not evidence that the delimiter was absent. Different paths and nondefault ports remain distinct. DNS aliases, different provider URLs and account-level capacity are not inferred. The original Gateway still requires its supported `/chat/completions` endpoint shape; identity normalization does not make an unsupported URL executable.
 - Fixture tasks use one separate project-local synthetic domain. It is not a live endpoint and does not establish provider behavior.
 - Different project directories are independent, even when their endpoints match. This is not distributed or account-wide throttling.
@@ -43,16 +43,14 @@ If its registration, directory or database is missing, normal execution fails wi
 
 Initialization spans files and is not an atomic multi-file transaction. Interruption after the durable registration but before a usable owner leaves a blocked incomplete initialization. It is not automatically rolled back or reclaimed. Restore and verify original state through an explicitly authorized recovery process; this candidate provides no repair/migration command. Do not delete old records to manufacture capacity.
 
-## Legacy projects remain legacy
+## Retired project formats
 
-Existing `research-project-record@1`/`research-task@1` projects keep their original full-gateway-hash directories and original tickets. New code can inspect and handle their existing tasks under that historical fixed-route contract. It does not advertise the new endpoint-wide guarantee for them.
-
-Changing a legacy project's gateway with the new `project update` is refused as `PROJECT_LEGACY_CAPACITY_REVISION_UNSUPPORTED`; non-gateway revisions remain supported. There is no automatic adoption, merge, upgrade or database relocation. Initializing a nonempty directory is not an upgrade. Old standard Project entrypoints reject the new record format before dispatch, but no control over arbitrary direct Admission callers or arbitrary old processes is claimed.
+Current Project readers, writers and workers require `research-project-record@2` and the task's original endpoint-capacity binding. Historical `research-project-record@1` / `research-task@1` records are not opened or upgraded by current code; unsupported project formats fail before dispatch with `PROJECT_CONFIG_VERSION`. A task missing or misrepresenting its original binding is rejected. Existing directories and database files are left untouched; the historic release remains available as historical evidence, not a second current backend.
 
 A separate project is not proof that an old request ended and is never a way to refund shared budget or authorize repeating unknown work. Existing unknowns remain part of their original accounting and recovery obligations.
 
 ## Verification boundaries
 
-Provider-free checks use the real Project APIs and Chat encoder/parser with injected synthetic transport, actual independent worker processes, original SQLite tickets and cold readback. They cover revision contention, queued cancellation, retained unknown/dispatched work, missing-owner refusal and compatibility. An actual prior-source process separately checks old-format rejection and original legacy readback.
+Provider-free checks use the real Project APIs and Chat encoder/parser with injected synthetic transport, actual independent worker processes, original tickets and cold readback. They cover revision contention, queued cancellation, retained unknown/dispatched work, missing-owner refusal and fail-closed retirement of old formats without changing their files.
 
 These are local mechanism checks. Real-provider tasks, semantic report review, actual provider concurrency, installation, final full-suite/build and publication are separately recorded. No offline result is promoted into a real-model score.

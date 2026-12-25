@@ -58,7 +58,6 @@ export async function initializeEmptyDaily(projectDir: string) {
 if (import.meta.main) {
   const [mode, dir, ...extra] = process.argv.slice(2);
   try {
-    if (mode === 'import' || mode === 'verify') reject(410, 'GUI_DAILY_LEGACY_IMPORT_RETIRED');
     if (mode !== 'initialize-empty' || !dir || extra.length)
       reject(400, 'GUI_DAILY_INITIALIZE_USAGE');
     console.log(JSON.stringify(await initializeEmptyDaily(dir)));

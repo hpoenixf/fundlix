@@ -162,6 +162,7 @@ async function durableDemo(
       bindings.adapters.push({ id: 'child-handoff', version: '1' });
       extensions = [
         createDurableChildBinding({
+          runChild: run,
           store,
           parentClaim: () => token,
           parentRunId: runId,

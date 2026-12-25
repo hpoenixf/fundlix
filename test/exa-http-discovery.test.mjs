@@ -161,7 +161,7 @@ dailyHttpCase(
 );
 
 test('provider snippet instructions cannot admit a cleartext read or replace trusted transport hints', async (t) => {
-  const { openOwnerWeb } = await import('../src/gui-host/owner-web.mts');
+  const { openOwnerWeb } = await import('../src/web/owner.mts');
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/exa-untrusted-'));
   t.after(() => rm(projectDir, { recursive: true, force: true }));

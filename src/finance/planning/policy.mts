@@ -1,3 +1,4 @@
+import { premiumDates } from './premium-dates.mts';
 import { z } from 'zod';
 import { createActionConfirmations } from '../../actions/confirmation.mts';
 import { watchJournal } from '../../schedule/watch-journal.mts';
@@ -36,20 +37,6 @@ const request = z.strictObject({
   reminderReview: z.boolean().default(false)
 });
 type Entry = z.infer<typeof correction>;
-function dueDates(start: string, end: string, step: number) {
-  const [year, month, day] = start.split('-').map(Number);
-  const dates: string[] = [];
-  for (let offset = 0; dates.length <= 1200; offset += step) {
-    const last = new Date(Date.UTC(year, month + offset, 0)).getUTCDate();
-    const due = new Date(Date.UTC(year, month - 1 + offset, Math.min(day, last)))
-      .toISOString()
-      .slice(0, 10);
-    if (due > end) return dates;
-    dates.push(due);
-    if (!step) return dates;
-  }
-  throw Error('Payment term too long');
-}
 // Never persist a page, free text, or an unverified model value in an action card.
 export function reviewPolicy(raw: unknown) {
   const input = request.parse(raw);
@@ -132,8 +119,7 @@ type Ready = Extract<ReturnType<typeof reviewPolicy>, { status: 'ready' }>;
 type Receipt = { revision: string; card: Ready };
 export function calendar(card: Ready) {
   const f = card.fields;
-  const step = { once: 0, monthly: 1, quarterly: 3, annual: 12 }[f.frequency];
-  return dueDates(f.payFrom, f.payThrough, step).map((due) => ({
+  return premiumDates(f.payFrom, f.payThrough, f.frequency).map((due) => ({
     id: card.policy + '@' + due,
     due,
     cents: f.premiumCents,

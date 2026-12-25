@@ -1,6 +1,7 @@
 import type { WatchDefinition } from '../schedule/daily-watch.mts';
+import { DAILY_WATCH_TIME_ZONE } from '../schedule/wall-time.mts';
 
-export const DAILY_TIME_ZONE = 'Asia/Shanghai';
+export const DAILY_TIME_ZONE = DAILY_WATCH_TIME_ZONE;
 const clock = new Intl.DateTimeFormat('sv-SE', {
   timeZone: DAILY_TIME_ZONE,
   year: 'numeric',
@@ -40,6 +41,7 @@ type WatchInput = {
   enabled: boolean;
   localTime: string;
   question: string;
+  originalQuestion?: string;
   requestId?: string;
   emailEnabled?: boolean;
   digestEnabled?: boolean;
@@ -51,6 +53,8 @@ export type WatchRow = WatchDefinition & {
   config_version: string | null;
   after_ms: number;
   email_confirmed_at_ms: number | null;
+  archived_at_ms?: number | null;
+  original_question?: string | null;
 };
 export type OccurrenceRow = {
   watch_id: string;
@@ -105,7 +109,18 @@ export function watchInput(value: unknown): WatchInput {
       'enabled,localTime,question,requestId',
       'digestEnabled,enabled,localTime,question',
       'digestEnabled,enabled,localTime,question,requestId'
-    ].includes(Object.keys(value).sort().join(',')) ||
+    ].includes(
+      Object.keys(value)
+        .filter((key) => key !== 'originalQuestion')
+        .sort()
+        .join(',')
+    ) ||
+    (Object.hasOwn(value, 'originalQuestion') &&
+      (typeof value.originalQuestion !== 'string' ||
+        !value.originalQuestion.trim() ||
+        Buffer.byteLength(value.originalQuestion) > 12000 ||
+        value.originalQuestion.includes('\0') ||
+        Buffer.from(value.originalQuestion).toString('utf8') !== value.originalQuestion)) ||
     (Object.hasOwn(value, 'onceOn') &&
       (typeof value.onceOn !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.onceOn))) ||
     (value.digestEnabled !== undefined && typeof value.digestEnabled !== 'boolean') ||
@@ -125,6 +140,9 @@ export function watchInput(value: unknown): WatchInput {
   return {
     ...(typeof value.onceOn === 'string' ? { onceOn: value.onceOn } : {}),
     question: value.question,
+    ...(typeof value.originalQuestion === 'string'
+      ? { originalQuestion: value.originalQuestion }
+      : {}),
     enabled: value.enabled,
     localTime: value.localTime,
     requestId: value.requestId,
@@ -135,8 +153,10 @@ export function watchInput(value: unknown): WatchInput {
 export function show(row: WatchRow) {
   return {
     ...(onceDay(row) ? { onceOn: onceDay(row) } : {}),
+    ...(row.archived_at_ms != null ? { archived: true as const } : {}),
     id: row.id,
     question: row.question,
+    ...(row.original_question != null ? { originalQuestion: row.original_question } : {}),
     localTime: row.local_time,
     timeZone: DAILY_TIME_ZONE,
     enabled: row.enabled === 1,
@@ -163,6 +183,9 @@ export function watchView(
 ) {
   return {
     ...show(row),
+    ...(Object.hasOwn(row, 'archived_at_ms') && row.archived_at_ms == null && !onceDay(row)
+      ? { canArchive: true as const }
+      : {}),
     digestEnabled: row.digest_version != null,
     digestConfirmed: digestVersion !== null && row.digest_version === digestVersion,
     emailConfirmed: emailVersion !== null && row.email_version === emailVersion,

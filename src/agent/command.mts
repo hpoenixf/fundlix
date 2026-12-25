@@ -370,6 +370,7 @@ export async function runAgentCli(
     try {
       const { prepareCooperation } = await import('../cooperation-demo.mjs');
       assembled = prepareCooperation({
+        runChild: run,
         mode: options.case,
         outputRoot: options.output,
         signal: controller.signal

@@ -23,6 +23,7 @@ for (const method of [undefined, CLAIM_COMPARISON_METHOD])
       const question = 'Read the original selected source.',
         documents = ['atlas-a'];
       const binding = createSpecialistChildBinding({
+        runChild: run,
         store,
         parentClaim: () => token,
         question,

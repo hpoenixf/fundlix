@@ -28,7 +28,6 @@ import { createResultStore, derivedDescriptor } from '../artifacts/result-store.
 import { calculateChange } from '../core/calculation.mts';
 import { isDeepStrictEqual } from 'node:util';
 import { safeDirectory } from '../storage/files.mts';
-export { safeDirectory, ensureSafeDirectory } from '../storage/files.mts';
 import {
   sha256,
   validateSource,
@@ -38,7 +37,6 @@ import {
   catalogReadPageSchema,
   readCatalogPage
 } from '../artifacts/source.mts';
-export { sha256, validateSource, readFixturePage, READ_PAGE_SCHEMA } from '../artifacts/source.mts';
 import {
   assertHostSnapshotVersion,
   checkpointJsonStable,
@@ -60,7 +58,6 @@ import {
   unitPattern,
   validateCalculationInput
 } from './host-input.mts';
-export { assertWorkingInputToolSelection } from './host-input.mts';
 import type { CalculationFact, CalculationInputs } from '../core/calculation.mts';
 import type { DerivedResult, SourceDescriptor } from '../artifacts/result-contract.mts';
 import type { RuntimeToolCall as Call } from '../runtime/proposal.mts';

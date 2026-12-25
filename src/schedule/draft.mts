@@ -1,3 +1,4 @@
+import { DAILY_WATCH_TIME_ZONE } from './wall-time.mts';
 const clockPattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const units = { minute: 60_000, hour: 3_600_000 };
 type Clock = Readonly<{ nowMs: number; timeZone: string }>;
@@ -73,7 +74,7 @@ export function previewScheduleDraft(input: unknown, { nowMs, timeZone }: Clock)
     )
       fail('SCHEDULE_DRAFT_LOCAL_TIME');
     // Do not silently relabel a time the current Watch backend cannot honor.
-    if (timeZone !== 'Asia/Shanghai') fail('SCHEDULE_DRAFT_WATCH_ZONE_UNSUPPORTED');
+    if (timeZone !== DAILY_WATCH_TIME_ZONE) fail('SCHEDULE_DRAFT_WATCH_ZONE_UNSUPPORTED');
     return {
       kind: 'daily-watch',
       state: 'draft',

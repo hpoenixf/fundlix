@@ -27,6 +27,7 @@ const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments
 const extensions = group
   ? [
       createSpecialistChildBinding({
+        runChild: run,
         store,
         parentClaim: () => token,
         parentRunId: runId || undefined,
