@@ -4,6 +4,7 @@ import {
   accountOnceScheduleItem,
   scheduleManagementView
 } from '../src/schedule/management-view.mts';
+import { watchView } from '../src/gui-host/daily-watch.mts';
 
 const once = (id, state) => ({
   definition: {
@@ -178,4 +179,65 @@ test('a recurring archive is absent from management while an ordinary pause stay
       { id: 'older-schema', state: 'enabled', capabilities: { edit: true } }
     ]
   );
+});
+
+test('native Watch history identifies its original research revision without copying the execution prompt', () => {
+  const row = watchView(
+    {
+      id: 'w' + 'a'.repeat(24),
+      question: 'current prompt',
+      local_time: '09:00',
+      enabled: 1,
+      question_revision: 3,
+      email_enabled: 0,
+      email_version: null,
+      digest_version: null,
+      config_version: null,
+      after_ms: 0,
+      email_confirmed_at_ms: null,
+      archived_at_ms: null
+    },
+    [
+      {
+        day: '2026-12-10',
+        instant: 1796864400000,
+        watch_id: 'w' + 'a'.repeat(24),
+        question: 'prior private execution prompt',
+        question_revision: 1,
+        conversation_id: 'original',
+        message_id: 'original-day',
+        run_id: 'original-run',
+        baseline: null,
+        email_state: 'off',
+        status: 'completed'
+      },
+      {
+        day: '2026-12-09',
+        instant: 1796778000000,
+        watch_id: 'w' + 'a'.repeat(24),
+        question: 'unversioned private execution prompt',
+        question_revision: null,
+        conversation_id: 'older',
+        message_id: 'older-day',
+        run_id: null,
+        baseline: null,
+        email_state: 'off',
+        status: 'unknown'
+      }
+    ],
+    {}
+  );
+  assert.equal(row.questionRevision, 3);
+  assert.equal(row.history[0].questionRevision, 1);
+  assert.equal(row.history[0].conversationId, 'original');
+  assert.equal(row.history[0].messageId, 'original-day');
+  assert.equal(row.history[1].questionRevision, undefined);
+  assert.doesNotMatch(JSON.stringify(row.history), /private execution prompt/);
+  const [old, unknown] = view([], {
+    items: [row, { ...row, id: 'another', history: [row.history[1]] }]
+  }).items;
+  assert.equal(old.questionRevision, 3);
+  assert.deepEqual(old.latest, { date: '2026-12-10', state: 'completed', questionRevision: 1 });
+  assert.equal(unknown.questionRevision, 3);
+  assert.deepEqual(unknown.latest, { date: '2026-12-09', state: 'unknown' });
 });

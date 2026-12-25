@@ -4,7 +4,7 @@ type Once = Readonly<{
   definition: { runId: string; schedule: { timeZone: string; scheduledInstant: string } };
   schedule: { state: string };
 }>;
-type History = readonly { date: string; status: string }[];
+type History = readonly { date: string; status: string; questionRevision?: number }[];
 type Watch = Readonly<{
   id: string;
   enabled: boolean;
@@ -17,6 +17,7 @@ type Watch = Readonly<{
   digestConfirmed?: boolean;
   emailEnabled?: boolean;
   emailConfirmed?: boolean;
+  questionRevision?: number;
   history?: History;
 }>;
 type Digest = Readonly<{
@@ -30,7 +31,7 @@ export type ManagementSources = Readonly<{
   once: { items: readonly Once[] };
   watch?: { items?: readonly Watch[]; autorun?: boolean; timeZone: string; digest?: Digest } | null;
 }>;
-type Item = { id: string; timeZone: string } & (
+type Item = { id: string; timeZone: string; questionRevision?: number } & (
   | {
       kind: 'once';
       state: string;
@@ -91,7 +92,8 @@ export function scheduleManagementView({ once, watch }: ManagementSources) {
             ? 'enabled'
             : 'needs-confirmation',
       capabilities: { edit: true, ...(item.canArchive === true ? { delete: true } : {}) },
-      latest: recent(item.history)
+      ...(knownRevision(item.questionRevision) ? { questionRevision: item.questionRevision } : {}),
+      latest: recent(item.history, item.questionRevision)
     });
   }
   const digest = watch?.digest;
@@ -120,7 +122,7 @@ export function scheduleManagementView({ once, watch }: ManagementSources) {
 // the same public date/state pair as daily watches, never the rest of an occurrence.
 export function accountOnceScheduleItem(item: Watch, scheduledDay: string, today: string): Item {
   const last = item.history?.[0];
-  const latest = recent(item.history);
+  const latest = recent(item.history, item.questionRevision);
   return {
     kind: 'once',
     id: item.id,
@@ -136,12 +138,26 @@ export function accountOnceScheduleItem(item: Watch, scheduledDay: string, today
             ? 'missed'
             : 'confirmed'),
     ...(latest?.date ? { latest } : {}),
+    ...(knownRevision(item.questionRevision) ? { questionRevision: item.questionRevision } : {}),
     email: 'not-configured',
     capabilities: { cancel: item.enabled && !last && scheduledDay >= today }
   };
 }
 
-function recent(history: History | undefined) {
+function knownRevision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+function recent(history: History | undefined, currentQuestionRevision?: number) {
   const latest = history?.[0];
-  return latest ? { date: latest.date, state: latest.status } : null;
+  // A revision belongs to the recorded research question, not to the current
+  // task configuration or a guessed label. Digests have no question revision.
+  return latest
+    ? {
+        date: latest.date,
+        state: latest.status,
+        ...(knownRevision(currentQuestionRevision) && knownRevision(latest.questionRevision)
+          ? { questionRevision: latest.questionRevision }
+          : {})
+      }
+    : null;
 }
