@@ -17,7 +17,8 @@ import type { EffortReceipt } from '../gui-host/progress.mts';
 import type { readConversationProgress } from '../conversation/progress.mts';
 import {
   mountScheduleManagementPage,
-  readScheduleManagement
+  readScheduleManagement,
+  researchQuestionRevisionLabel
 } from './schedule-management-page.mts';
 import { clarificationPanel } from './clarification.mts';
 import { answerFeedback, disposeAnswerFeedback } from './answer-feedback.mts';
@@ -190,6 +191,7 @@ type ScheduleLink = { date: string; conversationId?: string; messageId?: string 
 type ScheduleHistory = ScheduleLink & {
   status: string;
   emailStatus: string;
+  questionRevision?: number;
   baseline?: ScheduleLink;
 };
 type DailyWatch = {
@@ -211,6 +213,7 @@ type DailyWatch = {
     id: string;
     question: string;
     originalQuestion?: string;
+    questionRevision?: number;
     localTime: string;
     enabled: boolean;
     emailConfirmed: boolean;
@@ -4076,7 +4079,7 @@ function syncScheduleManagement() {
   scheduleNav.disabled = Boolean(state.submitting || scheduleSaving);
   if (!canManageSchedules()) leaveSchedule();
 }
-function showScheduleHistory(rows?: ScheduleHistory[]) {
+function showScheduleHistory(rows?: ScheduleHistory[], currentQuestionRevision?: number) {
   if (!rows?.length) return;
   const section = byId('schedule-history-slot'),
     list = make('ul');
@@ -4087,6 +4090,8 @@ function showScheduleHistory(rows?: ScheduleHistory[]) {
       row.date +
         ' · ' +
         (dailyStatuses[row.status] ?? '状态待核对') +
+        ' · ' +
+        researchQuestionRevisionLabel(currentQuestionRevision, row.questionRevision) +
         (emailStatuses[row.emailStatus] ? ' · ' + emailStatuses[row.emailStatus] : '')
     );
     for (const [record, label] of [
@@ -4225,7 +4230,7 @@ async function readScheduleEditor(editor: ScheduleEditor) {
         byId('daily-enabled').checked = watch.enabled;
         byId('daily-email').checked = watch.emailConfirmed;
         byId('daily-digest-watch').checked = watch.digestConfirmed;
-        showScheduleHistory(watch.history);
+        showScheduleHistory(watch.history, watch.questionRevision);
       }
     }
     scheduleStatus.textContent =

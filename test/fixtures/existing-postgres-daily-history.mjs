@@ -62,12 +62,14 @@ export async function seedExistingPostgresDailyHistory(
     date: day,
     scheduledAt: new Date(due).toISOString(),
     conversationId: conversation(id),
-    messageId
+    messageId,
+    questionRevision: 1
   });
   const common = {
     localTime: '09:00',
     timeZone: 'Asia/Shanghai',
     enabled: true,
+    questionRevision: 1,
     canArchive: true,
     requiresReview: false
   };
