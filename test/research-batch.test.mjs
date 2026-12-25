@@ -8,6 +8,37 @@ import { previewBatch } from '../src/research-project/batch-plan.mts';
 import { runBatch, readBatch } from '../src/research-project/batch.mts';
 import { plan } from '../fixtures/research-desk/demo.mjs';
 
+test('research desk CLI and batch load without the Project, recovery writer or delivery tool', () => {
+  const script = `
+    import { registerHooks } from 'node:module';
+    const root = new URL('./src/', import.meta.url).href;
+    const blocked = new Set([
+      'research-project/project.mts',
+      'research-project/recovery.mts',
+      'research-project/delivery-parts.mts',
+      'session/owner.mts',
+      'runtime/driver.mts',
+      'composition/runtime.mts',
+      'tools/host.mts'
+    ]);
+    registerHooks({
+      load(url, context, nextLoad) {
+        if (url.startsWith(root) && blocked.has(url.slice(root.length)))
+          throw new Error('Unexpected execution owner: ' + url.slice(root.length));
+        return nextLoad(url, context);
+      }
+    });
+    const { plan } = await import('./fixtures/research-desk/demo.mjs');
+    const { previewBatch } = await import('./src/research-project/batch-plan.mts');
+    console.log(previewBatch(plan).digest);
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    encoding: 'utf8'
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), previewBatch(plan).digest);
+});
+
 const input = { ...plan, named: [], watch: [plan.named[0]] };
 const ok = (name) => ({ status: 'completed', cost: 2, result: name, evidence: [name + '-source'] });
 function setup(t, request = input) {

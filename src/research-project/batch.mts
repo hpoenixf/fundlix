@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { progressEvents } from '../conversation/progress-events.mts';
-import { modelOutcomeUnknown } from './recovery.mts';
+import { modelOutcomeUnknown } from './recovery-observation.mts';
 import { previewBatch, type BatchItem, type BatchPlan } from './batch-plan.mts';
 
 const cost = z.int().nonnegative();
