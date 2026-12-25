@@ -158,7 +158,7 @@
 
 ### Financial Report · 有界公开实现
 
-复算锚定原始页的财报. **仅 CLI，不调用模型或 OCR**.  [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/fundlix-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/e1a4bd5cb69c127acb36be80964a0675522964e3/src/finance/report/financial-report-report.mjs) · [范围导读](report-review.zh-CN.md)
+复算锚定原始页的财报. **仅 CLI，不调用模型或 OCR**.  [从第一份可回读报告开始：Open ETF Agent v0.1](https://hpoenixf.com/fundlix-article/articles/open-etf-agent-v01-first-readable-report) (open-walkthrough) · [固定源码](https://github.com/hpoenixf/open-etf-agent/blob/e1a4bd5cb69c127acb36be80964a0675522964e3/src/finance/report/financial-report-report.mts) · [范围导读](report-review.zh-CN.md)
 
 ### Artifact / Revision · 有界公开实现
 

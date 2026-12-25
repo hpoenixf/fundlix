@@ -11,14 +11,14 @@ import {
   readFinancialPage,
   searchFinancialMaterials,
   findFinancialEvidence
-} from './financial-report-evidence.mjs';
+} from './financial-report-evidence.mts';
 import {
   lockFinancialReport,
   generateFinancialReport,
   verifyFinancialReport,
   recomputeFinancialReport,
   traceFinancialValue
-} from './financial-report-report.mjs';
+} from './financial-report-report.mts';
 
 const fail: (code: string) => never = failEvidence as (code: string) => never;
 type Flags = Record<string, string>;

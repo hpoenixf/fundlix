@@ -13,12 +13,12 @@ import {
   readJson,
   loadFinancialDisclosure,
   readFinancialPage
-} from '../src/finance/report/financial-report-evidence.mjs';
+} from '../src/finance/report/financial-report-evidence.mts';
 import {
   compileFinancialDataset,
   parseFinancialNumber
-} from '../src/finance/report/financial-report-metrics.mjs';
-import { verifyFinancialReport } from '../src/finance/report/financial-report-report.mjs';
+} from '../src/finance/report/financial-report-metrics.mts';
+import { verifyFinancialReport } from '../src/finance/report/financial-report-report.mts';
 import { pdf } from './fixtures/native-table-pdf.mjs';
 
 const cli = fileURLToPath(new URL('../src/financial-report-cli.mjs', import.meta.url));
