@@ -56,12 +56,17 @@ A freeform Owner Workspace marked `postgres@1` uses PostgreSQL for its watch def
 
    The separately inventoried `postgres-daily-watch-prompt.sql` is an
    independent additive migration after the same Daily Watch base. Apply it
-   as migration owner and verify `original_question` plus its bound constraint
-   and receipt before enabling a reviewed prompt write. Existing tasks keep
-   their original execution question; new reviewed prompt writes without the
-   column fail with `GUI_DAILY_COMPILED_PROMPT_SCHEMA_REQUIRED`. The archive
-   and prompt migrations do not require each other and remain independently
-   verifiable.
+   as migration owner and independently verify `original_question`,
+   `original_question_revision`, their bound constraint and receipt before
+   enabling reviewed prompt writes. Existing tasks keep their execution
+   question. The reviewed original and execution prompt advance the same
+   `question_revision` atomically, including recompilation of the same
+   original. An older application can continue ordinary Watch edits, but
+   cannot change a compiled Watch's execution prompt alone; the database
+   rejects the entire write rather than retaining a falsely reviewed original.
+   Reviewed prompt writes without the required columns fail with
+   `GUI_DAILY_COMPILED_PROMPT_SCHEMA_REQUIRED`. The archive and prompt migrations
+   do not require each other and remain independently verifiable.
 
 3. **Historical SQLite Daily databases are not supported in the current service.**
    Only the explicit PostgreSQL `initialize-empty` operation below is supported.
