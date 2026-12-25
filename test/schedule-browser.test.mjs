@@ -15,10 +15,17 @@ test(
     const unexpected = [];
     const rows = Array.from({ length: 9 }, (_, i) => ({
       kind: i === 1 ? 'daily-digest' : 'daily-watch',
+      ...(i === 1 ? {} : { questionRevision: 1 }),
       id: 'fixture-' + i,
       state: i === 0 ? 'paused' : i === 7 ? 'needs-review' : 'enabled',
       latest:
-        i === 8 || i === 1 ? { date: '2026-12-10', state: i === 8 ? 'failed' : 'accepted' } : null,
+        i === 8 || i === 1
+          ? {
+              date: '2026-12-10',
+              state: i === 8 ? 'failed' : 'accepted',
+              ...(i === 8 ? { questionRevision: 1 } : {})
+            }
+          : null,
       localTime: '08:30',
       timeZone: 'Asia/Shanghai',
       capabilities: { edit: true }
@@ -59,7 +66,10 @@ test(
               : {
                   items: rows.map((row, i) => ({
                     id: row.id,
-                    question: '合成任务 ' + (i + 1)
+                    question: '合成任务 ' + (i + 1),
+                    ...(row.kind === 'daily-watch'
+                      ? { questionRevision: row.questionRevision }
+                      : {})
                   }))
                 }
           );

@@ -77,6 +77,7 @@ export async function launchOwnerWorkspacePreview(
           {
             id: 'w' + '1'.repeat(24),
             question: '每个工作日关注黄金与纳指的增量信息',
+            questionRevision: 1,
             localTime: '09:00',
             enabled: true,
             canArchive: true,
@@ -86,11 +87,12 @@ export async function launchOwnerWorkspacePreview(
           {
             id: 'w' + '2'.repeat(24),
             question: '整理当日值得跟进的基金公告',
+            questionRevision: 1,
             localTime: '20:00',
             enabled: false,
             canArchive: true,
             timeZone,
-            history: [{ date: '2026-12-09', status: 'completed' }]
+            history: [{ date: '2026-12-09', status: 'completed', questionRevision: 1 }]
           }
         ];
   const watch = () => ({
@@ -223,6 +225,7 @@ export async function launchOwnerWorkspacePreview(
         const record = {
           id: row.requestId,
           question: row.question,
+          questionRevision: 1,
           ...(row.originalQuestion ? { originalQuestion: row.originalQuestion } : {}),
           localTime: row.localTime,
           enabled: row.enabled,
