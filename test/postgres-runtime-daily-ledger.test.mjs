@@ -214,6 +214,161 @@ async function fixture(t, existing = true) {
 }
 
 test(
+  'compiled prompt revision fences legacy edits atomically while preserving ordinary Watches',
+  limits,
+  async (t) => {
+    const { projectDir, counters } = await fixture(t);
+    const db = {
+      workspace: (await inspectResearchProject({ projectDir })).projectId,
+      connectionString
+    };
+    await initializeEmptyDaily(projectDir);
+    const open = () => openPostgresDailyWatch(projectDir, db, false, () => start);
+    const store = await open();
+    const ordinary = await store.save(question);
+    const original = 'Synthetic original requirement';
+    const compiled = await store.save({
+      ...question,
+      question: 'Synthetic execution prompt',
+      originalQuestion: original
+    });
+    const row = async (id) =>
+      dailyTransaction(
+        db,
+        true,
+        async (tx) => (await tx.query('SELECT * FROM daily_watch WHERE id=$1', [id])).rows[0]
+      );
+    const legacyEdit = async (id, previous, text, localTime, enabled, binding = db) =>
+      dailyTransaction(binding, false, (tx) =>
+        tx.query(
+          // The released v2.2.2 writer uses these columns, and changes
+          // question_revision when the execution question changes.
+          `UPDATE daily_watch SET question=$2,local_time=$3,enabled=$4,after_ms=$5,email_enabled=$6,
+           email_version=$7,config_version=$8,digest_version=$9,email_confirmed_at_ms=$10,
+           question_revision=$11 WHERE id=$1 RETURNING *`,
+          [
+            id,
+            text,
+            localTime,
+            Number(enabled),
+            start + 1,
+            previous.email_enabled,
+            previous.email_version,
+            previous.config_version,
+            previous.digest_version,
+            previous.email_confirmed_at_ms,
+            previous.question_revision + Number(previous.question !== text)
+          ]
+        )
+      );
+    const first = await row(compiled.id);
+    const once = await store.save(
+      {
+        ...question,
+        question: 'Synthetic once execution',
+        originalQuestion: 'Synthetic once original',
+        onceOn: '2027-02-05',
+        requestId: 'w' + '1'.repeat(24)
+      },
+      undefined,
+      { configVersion: 'fixture-config' }
+    );
+    const onceRow = await row(once.id);
+    assert.equal(onceRow.original_question, 'Synthetic once original');
+    assert.equal(onceRow.original_question_revision, 1);
+    assert.equal(onceRow.question_revision, 1);
+    // Previously settled, synthetic occurrence: a rejected old writer must
+    // also leave the separate authoritative history untouched.
+    await dailyTransaction(db, false, (tx) =>
+      tx.query(
+        `INSERT INTO daily_occurrence(watch_id,day,instant,question,conversation_id,message_id,run_id,status,email_state,question_revision)
+         VALUES($1,'2027-02-03',$2,$3,'synthetic-prior','synthetic-message','synthetic-run','completed','off',1)`,
+        [compiled.id, at - 86400000, first.question]
+      )
+    );
+    const history = () =>
+      dailyTransaction(
+        db,
+        true,
+        async (tx) =>
+          (await tx.query('SELECT * FROM daily_occurrence WHERE watch_id=$1', [compiled.id])).rows
+      );
+    const priorHistory = await history();
+    assert.equal(priorHistory.length, 1);
+    assert.equal(first.original_question, original);
+    assert.equal(first.question_revision, 1);
+    assert.equal(first.original_question_revision, 1);
+    // Reject the whole legacy UPDATE, not just one of its values.
+    await assert.rejects(
+      legacyEdit(compiled.id, first, 'Stale legacy execution override', '09:45', false),
+      /POSTGRES_SQL_23514/
+    );
+    assert.deepEqual(await row(compiled.id), first);
+    await assert.rejects(
+      store.save({ ...question, question: 'Missing original confirmation' }, compiled.id),
+      /GUI_DAILY_COMPILED_PROMPT_RECONFIRM/
+    );
+    assert.deepEqual(await row(compiled.id), first);
+
+    const ordinaryFirst = await row(ordinary.id);
+    assert.equal(
+      (await legacyEdit(ordinary.id, ordinaryFirst, 'Old ordinary edit', '10:45', false)).rowCount,
+      1
+    );
+    const ordinaryAfter = await row(ordinary.id);
+    assert.equal(ordinaryAfter.question_revision, 2);
+    assert.equal(ordinaryAfter.original_question, null);
+    assert.equal(ordinaryAfter.original_question_revision, null);
+    assert.equal(ordinaryAfter.enabled, 0);
+    const other = { ...db, workspace: randomUUID() };
+    const otherStore = await openPostgresDailyWatch(projectDir, other, true);
+    assert.deepEqual(await otherStore.list(), []);
+    assert.equal(
+      (await legacyEdit(compiled.id, first, first.question, '09:45', false, other)).rowCount,
+      0
+    );
+    assert.deepEqual(await row(compiled.id), first);
+
+    await store.save(
+      { ...question, question: 'Recompiled with same original', originalQuestion: original },
+      compiled.id
+    );
+    let verified = await row(compiled.id);
+    assert.equal(verified.original_question, original);
+    assert.equal(verified.question_revision, 2);
+    assert.equal(verified.original_question_revision, 2);
+    const newOriginal = 'Revised original requirement';
+    await store.save(
+      { ...question, question: verified.question, originalQuestion: newOriginal },
+      compiled.id
+    );
+    verified = await row(compiled.id);
+    assert.equal(verified.original_question, newOriginal);
+    assert.equal(verified.question_revision, 3);
+    assert.equal(verified.original_question_revision, 3);
+    await store.save(
+      { ...question, question: newOriginal, originalQuestion: newOriginal },
+      compiled.id
+    );
+    verified = await row(compiled.id);
+    assert.equal(verified.question, newOriginal);
+    assert.equal(verified.original_question_revision, 4);
+    const afterPause = (await legacyEdit(compiled.id, verified, verified.question, '09:45', false))
+      .rows[0];
+    assert.equal(afterPause.enabled, 0);
+    assert.equal(afterPause.original_question_revision, 4);
+    assert.equal(afterPause.original_question, newOriginal);
+    const cold = (await (await open()).list()).find((v) => v.id === compiled.id);
+    assert.equal(cold.originalQuestion, newOriginal);
+    assert.equal(cold.question, newOriginal);
+    assert.equal(cold.enabled, false);
+    assert.equal(cold.localTime, '09:45');
+    assert.deepEqual(await history(), priorHistory);
+    assert.deepEqual(counters, { models: 0, mail: 0 });
+  }
+);
+
+test(
   'PG web opens no SQLite ledger with autorun off; persisted tasks survive a Web restart',
   limits,
   async (t) => {

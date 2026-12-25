@@ -55,6 +55,7 @@ export type WatchRow = WatchDefinition & {
   email_confirmed_at_ms: number | null;
   archived_at_ms?: number | null;
   original_question?: string | null;
+  original_question_revision?: number | null;
 };
 export type OccurrenceRow = {
   watch_id: string;

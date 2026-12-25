@@ -231,15 +231,21 @@ export async function openPostgresDailyWatch(
         if (old?.archived_at_ms != null) reject(409, 'GUI_DAILY_WATCH_ARCHIVED');
         const writeOriginal = data.originalQuestion !== undefined;
         const original = writeOriginal ? data.originalQuestion! : (old?.original_question ?? null);
-        if (writeOriginal) {
+        if (writeOriginal || original !== null) {
           const schema = old
-            ? Object.hasOwn(old, 'original_question')
+            ? Object.hasOwn(old, 'original_question') &&
+              Object.hasOwn(old, 'original_question_revision')
             : (
                 await tx.query<{ present: boolean }>(
-                  "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='open_etf_runtime.daily_watch'::regclass AND attname='original_question' AND NOT attisdropped) AS present"
+                  "SELECT count(*)=2 AS present FROM pg_catalog.pg_attribute WHERE attrelid='open_etf_runtime.daily_watch'::regclass AND attname IN ('original_question','original_question_revision') AND NOT attisdropped"
                 )
               ).rows[0]?.present;
           if (!schema) reject(503, 'GUI_DAILY_COMPILED_PROMPT_SCHEMA_REQUIRED');
+          // A new caller must present the original requirement for a new
+          // execution prompt. The database revision constraint also enforces
+          // this against older writers that do not know the new column.
+          if (old?.original_question != null && !writeOriginal && old.question !== data.question)
+            reject(409, 'GUI_DAILY_COMPILED_PROMPT_RECONFIRM');
         }
 
         if (id && old && onceDay(old)) reject(409, 'GUI_ONCE_IMMUTABLE');
@@ -302,6 +308,10 @@ export async function openPostgresDailyWatch(
               ? (old.email_confirmed_at_ms ?? time)
               : time
             : null;
+        const revision = old
+          ? old.question_revision +
+            Number(old.question !== data.question || (old.original_question ?? null) !== original)
+          : 1;
         const values = [
           key,
           data.question,
@@ -313,18 +323,15 @@ export async function openPostgresDailyWatch(
           bindingVersion,
           digest,
           confirmed,
-          old
-            ? old.question_revision +
-              Number(old.question !== data.question || (old.original_question ?? null) !== original)
-            : 1,
-          ...(writeOriginal ? [original] : [])
+          revision,
+          ...(writeOriginal ? [original, revision] : [])
         ];
         const { rows } = await tx.query<WatchRow>(
           old
             ? `UPDATE daily_watch SET question=$2,local_time=$3,enabled=$4,after_ms=$5,email_enabled=$6,
-          email_version=$7,config_version=$8,digest_version=$9,email_confirmed_at_ms=$10,question_revision=$11${writeOriginal ? ',original_question=$12' : ''} WHERE id=$1 RETURNING *`
-            : `INSERT INTO daily_watch(id,question,local_time,enabled,after_ms,email_enabled,email_version,config_version,digest_version,email_confirmed_at_ms,question_revision,position${writeOriginal ? ',original_question' : ''})
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,(SELECT COALESCE(max(position),0)+1 FROM daily_watch)${writeOriginal ? ',$12' : ''}) RETURNING *`,
+          email_version=$7,config_version=$8,digest_version=$9,email_confirmed_at_ms=$10,question_revision=$11${writeOriginal ? ',original_question=$12,original_question_revision=$13' : ''} WHERE id=$1 RETURNING *`
+            : `INSERT INTO daily_watch(id,question,local_time,enabled,after_ms,email_enabled,email_version,config_version,digest_version,email_confirmed_at_ms,question_revision,position${writeOriginal ? ',original_question,original_question_revision' : ''})
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,(SELECT COALESCE(max(position),0)+1 FROM daily_watch)${writeOriginal ? ',$12,$13' : ''}) RETURNING *`,
           values
         );
         return show(rows[0]);
