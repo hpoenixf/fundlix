@@ -9,7 +9,7 @@ import {
   validId as checkId,
   validHash,
   period as verifyPeriod
-} from './financial-report-evidence.mjs';
+} from './financial-report-evidence.mts';
 
 import {
   applyFinancialAdjustment,

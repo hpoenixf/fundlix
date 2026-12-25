@@ -20,6 +20,7 @@ type Factory = ScopeInput & {
   parentRunId?: string;
   outputRoot: string;
   gatewayFactory: () => Gateway;
+  runChild: ChildRuntime;
   onCheckpoint?: unknown;
   checkpointAccess?: string;
 };
@@ -73,7 +74,7 @@ import { childExecutionBinding, inputShapeIssue, scope, select } from './executi
 export { childExecutionBinding, normalizeChildExecution } from './execution-profile.mts';
 import { setTimeout as waitForLease } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { childMethodQuestion, runMethodChild } from './runner.mts';
+import { childMethodQuestion, runMethodChild, type ChildRuntime } from './runner.mts';
 import { sha256 } from '../artifacts/source.mts';
 
 function fail(code: string): never {
@@ -149,6 +150,7 @@ export function createChildExecutionBinding({
   parentRunId,
   outputRoot,
   gatewayFactory,
+  runChild,
   onCheckpoint,
   checkpointAccess,
   ...input
@@ -157,7 +159,11 @@ export function createChildExecutionBinding({
     inputErrors = new WeakMap<object, string>();
   if (selected.execution.schemaVersion !== 'child-execution@1')
     fail('ASYNC_CHILD_FACTORY_REQUIRED');
-  if (typeof parentClaim !== 'function' || typeof gatewayFactory !== 'function')
+  if (
+    typeof parentClaim !== 'function' ||
+    typeof gatewayFactory !== 'function' ||
+    typeof runChild !== 'function'
+  )
     fail('INVALID_CHILD_EXECUTION_ADAPTER');
   const native = checkpointAccess === 'postgres-async@1';
   if (
@@ -330,6 +336,7 @@ export function createChildExecutionBinding({
     )
       fail('CHILD_EXECUTION_GATEWAY_BINDING');
     await runMethodChild({
+      runChild,
       ...chosen,
       documentCatalog: chosen.documentCatalog,
       projection: chosen.projection,
@@ -673,6 +680,7 @@ export function createAsyncChildExecutionBindings({
   parentRunId,
   outputRoot,
   gatewayFactory,
+  runChild,
   onCheckpoint,
   checkpointAccess,
   ...input
@@ -682,6 +690,7 @@ export function createAsyncChildExecutionBindings({
     selected.execution.schemaVersion !== 'child-execution@2' ||
     typeof parentClaim !== 'function' ||
     typeof gatewayFactory !== 'function' ||
+    typeof runChild !== 'function' ||
     (checkpointAccess !== undefined && checkpointAccess !== 'postgres-async@1')
   )
     fail('INVALID_ASYNC_CHILD_EXECUTION');
@@ -801,6 +810,7 @@ export function createAsyncChildExecutionBindings({
     const job: Job = { controller, admitted, runId: existing?.runId, promise: null };
     jobs.set(key, job);
     job.promise = runMethodChild({
+      runChild,
       ...chosen,
       documentCatalog: chosen.documentCatalog,
       projection: chosen.projection,

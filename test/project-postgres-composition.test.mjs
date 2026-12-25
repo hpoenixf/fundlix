@@ -87,6 +87,12 @@ test('Project profile only persists the selected backend and recovers its stable
     connectionString: syntheticUri
   });
   assert.equal(projectPostgres(record, {}), undefined);
+  for (const env of [{}, selection]) {
+    assert.throws(
+      () => projectPostgres({ ...record, schemaVersion: 'research-project-record@1' }, env),
+      { code: 'PROJECT_CONFIG_VERSION' }
+    );
+  }
   assert.throws(() => projectPostgres(sealed, {}), { code: 'PROJECT_POSTGRES_URL_REQUIRED' });
   assert.throws(() => projectPostgres({ ...sealed, projectId: null }, selection), {
     code: 'PROJECT_PERSISTENCE_BINDING_INVALID'

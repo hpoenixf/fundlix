@@ -35,6 +35,7 @@ if (['kill-before-parent-commit', 'resume-before-parent-commit'].includes(mode))
     }
   });
   const adapter = createSpecialistChildBinding({
+    runChild: run,
     store,
     parentClaim: () => token,
     parentRunId: runId || undefined,

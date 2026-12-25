@@ -11,7 +11,6 @@ import {
 // Authorized data feeds only. Never accept a transport, credential, provider URL,
 // executable or free-form parameter map from a browser or a model.
 import { isSofrDate as day } from './public-sofr-profile.mjs';
-import { fetchWindFundDailyClose } from '../adapters/wind/wind-fund.mts';
 import { verifyWindResult } from '../adapters/wind/daily-close-contract.mts';
 
 export const SOURCES_PROFILE = 'fundlix-owner-sources@1';
@@ -222,6 +221,10 @@ async function read(sdk, state, args, signal) {
       }
     }
     case 'wind-close': {
+      // Capability discovery and validation have no vendor transport dependency.
+      // Load the adapter only after this specific authorized read is admitted.
+      const { fetchWindFundDailyClose } = await import('../adapters/wind/wind-fund.mts');
+      signal.throwIfAborted();
       const query = { windCode: textField(symbol), beginDate: from, endDate: on };
       const result = await fetchWindFundDailyClose(query, {
         apiKey: keys.wind,

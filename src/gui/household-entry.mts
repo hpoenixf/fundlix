@@ -143,8 +143,13 @@ export function householdQuickEntry(save: (input: Facts) => void) {
     grid.append(wrapper);
   };
   field('month', '记录月份', true, '已结束的月份；按月末汇总，不是逐笔交易日期。');
-  field('income', '实际收入（元）', true, '例如工资或其他已到账收入。');
-  field('expense', '生活支出（元）', true, '不含下面单列的贷款本金和利息。');
+  field(
+    'income',
+    '实际收入（元）',
+    true,
+    '税后工资、经营净收入等；不计账户间转账、借款或投资赎回本金。'
+  );
+  field('expense', '生活支出（元）', true, '不含转账、买入投资及下面单列的贷款本金和利息。');
   field('interest', '贷款利息（元，可选）', false, '没有利息可填 0，未知留空。');
   field('principal', '偿还贷款本金（元，可选）', false, '本金单列，不重复算作生活支出。');
   field('cash', '月末账外现金（元，可选）', false, '不含证券账户中的现金，未知留空。');

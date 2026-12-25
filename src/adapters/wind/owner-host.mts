@@ -1,5 +1,5 @@
 import { LEGACY_CLOSE_TOOL } from '../../data/tools.mts';
-import { fetchWindFundDailyClose } from './wind-fund.mjs';
+import { fetchWindFundDailyClose } from './wind-fund.mts';
 import {
   windDatePattern,
   windCodePattern,

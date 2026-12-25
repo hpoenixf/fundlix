@@ -18,7 +18,7 @@ import {
   loadFinancialDisclosure,
   validateDisclosure,
   validateFinancialEvidence
-} from './financial-report-evidence.mjs';
+} from './financial-report-evidence.mts';
 import {
   compileFinancialDataset,
   validateFinancialPlan,

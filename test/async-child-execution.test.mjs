@@ -63,6 +63,7 @@ async function harness(
   };
   function options(runId, controls = {}) {
     const extensions = createAsyncChildExecutionBindings({
+      runChild: run,
       store,
       parentRunId: runId,
       parentClaim: () => token,
@@ -352,33 +353,79 @@ test('30.async noncooperative Child preserves unstopped effect and unknown debit
 });
 
 test('30.async history admission follows concurrency rather than serial unsettled rules', async (t) => {
-  let release;
-  const gate = new Promise((r) => (release = r));
-  let started;
-  const ready = new Promise((r) => (started = r)),
-    seen = [];
+  // Spawn commits admission before the child has entered its gateway. A history
+  // read must not depend on gateway startup. Hold both child dispatches until
+  // the parent has observed the two original, independently admitted children.
+  const dispatch = Promise.withResolvers(),
+    concurrent = Promise.withResolvers();
+  let rootId,
+    childStarted = 0;
+  const seen = [];
+  t.after(() => {
+    dispatch.resolve();
+    concurrent.resolve();
+  });
   const h = await harness(t, {
     executionConfig: { ...execution, maxChildren: 3 },
+    onCheckpoint: async (event) => {
+      rootId ??= event.runId;
+      if (event.runId !== rootId && event.phase === 'model-reserved') await dispatch.promise;
+    },
     child: async () => {
-      started();
-      await gate;
+      if (++childStarted === 2) concurrent.resolve();
+      // Neither child can return until both have actually entered the gateway.
+      // Root finalization must drain these original concurrent effects.
+      await concurrent.promise;
       return { kind: 'final', text: 'Done.' };
     },
     main: async ({ messages }, { store, token, selection }) => {
       const values = messages.filter((m) => m.role === 'tool').map((m) => m.result.value);
       if (!values.length) return spawn('a');
-      await ready;
-      seen.push(
-        (await inspectChildExecutions({ store, parentRunId: token.runId, ...selection }))
-          .admissionBlocked
+      const history = await inspectChildExecutions({
+        store,
+        parentRunId: token.runId,
+        ...selection
+      });
+      seen.push(history.admissionBlocked);
+      assert.equal(childStarted, 0, 'admission is independent of model dispatch');
+      assert.deepEqual(
+        new Set(history.items.map((row) => row.runId)),
+        new Set(values.map((value) => value.childControl.childRunId))
       );
+      assert.equal(history.items.length, values.length);
+      assert.ok(history.items.every((row) => row.status === 'active'));
       if (values.length === 1) return spawn('b');
-      release();
+      dispatch.resolve();
       return { kind: 'final', text: 'Drained.' };
     }
   });
-  assert.equal(h.result.status, 'completed');
+  const rows = h.store.listChildren(h.result.runId);
+  assert.equal(
+    h.result.status,
+    'completed',
+    JSON.stringify({
+      code: h.result.code,
+      rounds: h.result.rounds,
+      childStarted,
+      seen,
+      children: rows.map((row) => ({
+        status: row.status,
+        phase: row.snapshot.phase,
+        code: row.snapshot.code
+      }))
+    })
+  );
   assert.deepEqual(seen, [null, 'concurrency-limit']);
+  assert.equal(h.mainCalls, 3);
+  assert.equal(h.childCalls, 2);
+  assert.equal(h.result.rootUsage.model, 5);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((row) => row.status === 'completed' && row.snapshot.phase === 'terminal'));
+  const settled = await h.history();
+  assert.equal(settled.admissionBlocked, 'parent-terminal');
+  assert.equal(settled.remainingChildren, 1);
+  assert.equal(settled.items.length, 2);
+  assert.ok(settled.items.every((row) => row.status === 'completed'));
 });
 
 for (const mode of ['budget-cancellation', 'host-stop'])

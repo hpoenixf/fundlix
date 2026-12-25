@@ -8,6 +8,8 @@ type History = readonly { date: string; status: string }[];
 type Watch = Readonly<{
   id: string;
   enabled: boolean;
+  archived?: boolean;
+  canArchive?: boolean;
   localTime: string;
   timeZone: string;
   requiresReview?: boolean;
@@ -37,7 +39,11 @@ type Item = { id: string; timeZone: string } & (
       latest?: NonNullable<ReturnType<typeof recent>>;
       capabilities: { cancel: boolean };
     }
-  | ({ localTime: string; capabilities: { edit: boolean }; latest: ReturnType<typeof recent> } & (
+  | ({
+      localTime: string;
+      capabilities: { edit: boolean; delete?: boolean };
+      latest: ReturnType<typeof recent>;
+    } & (
       | {
           kind: 'daily-watch';
           state: 'paused' | 'needs-review' | 'enabled' | 'autorun-off';
@@ -62,6 +68,7 @@ export function scheduleManagementView({ once, watch }: ManagementSources) {
     capabilities: { cancel: schedule.state === 'confirmed' }
   }));
   for (const item of watch?.items ?? []) {
+    if (item.archived) continue;
     items.push({
       kind: 'daily-watch',
       id: item.id,
@@ -83,7 +90,7 @@ export function scheduleManagementView({ once, watch }: ManagementSources) {
           : item.emailConfirmed
             ? 'enabled'
             : 'needs-confirmation',
-      capabilities: { edit: true },
+      capabilities: { edit: true, ...(item.canArchive === true ? { delete: true } : {}) },
       latest: recent(item.history)
     });
   }

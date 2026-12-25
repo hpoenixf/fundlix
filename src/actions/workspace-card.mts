@@ -28,6 +28,21 @@ function record(value: unknown): Record<string, unknown> | undefined {
     ? (value as Record<string, unknown>)
     : undefined;
 }
+// JSON object field order is not part of the wire contract. Match exactly
+// the projected fields and values, including nested receipt identity.
+function matchesProjection(actual: unknown, expected: unknown): boolean {
+  if (actual === expected) return true;
+  const a = record(actual),
+    e = record(expected);
+  return (
+    !!a &&
+    !!e &&
+    Object.keys(a).length === Object.keys(e).length &&
+    Object.entries(e).every(
+      ([key, value]) => Object.hasOwn(a, key) && matchesProjection(a[key], value)
+    )
+  );
+}
 const validId = (id: unknown): id is string =>
   typeof id === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(id);
@@ -95,8 +110,7 @@ export function memoryActionCard(value: unknown, cards?: unknown): MemoryActionC
   if (!supplied.length && Array.isArray(cards)) return legacy;
   // V1 is a strict projection of that same receipt, not independently trusted
   // text. A disagreement must never render success or enable a new write.
-  if (supplied.length === 1 && legacy && JSON.stringify(supplied[0]) === JSON.stringify(legacy))
-    return legacy;
+  if (supplied.length === 1 && legacy && matchesProjection(supplied[0], legacy)) return legacy;
   return legacy
     ? {
         schemaVersion: WORKSPACE_ACTION_CARD_SCHEMA,
@@ -104,6 +118,104 @@ export function memoryActionCard(value: unknown, cards?: unknown): MemoryActionC
         status: 'unknown',
         object: { type: 'owner-memory' },
         decision: legacy.decision
+      }
+    : undefined;
+}
+
+export type OwnerScheduleProposal =
+  | {
+      kind: 'clarification';
+      missing: 'frequency' | 'time' | 'question' | 'unsupported-timing' | 'time-zone';
+      requestId: string;
+    }
+  | {
+      kind: 'draft';
+      question: string;
+      localTime: string;
+      onceOn?: string;
+      requestId: string;
+      status: 'draft' | 'saved' | 'unknown';
+      compilation: 'pending' | 'compiled' | 'unconfirmed';
+      compiledPrompt?: string;
+      enabled?: boolean;
+      archived?: boolean;
+    };
+type ScheduleHeader = WorkspaceActionCardHeader<'schedule-create', 'scheduled-task'> & {
+  actionId: string;
+};
+export type ScheduleActionCard =
+  | (ScheduleHeader & { status: 'proposed' | 'awaiting-confirmation' | 'unknown' })
+  | (ScheduleHeader & { status: 'succeeded'; receipt: { id: string }; disposition?: 'archived' });
+
+// Only a saved row in the existing Owner Watch readback is success; the
+// proposal ID is stable across its compiled or explicit-original draft.
+export function projectScheduleActionCard(value: unknown): ScheduleActionCard | undefined {
+  const p = record(value);
+  if (!p || typeof p.requestId !== 'string' || !/^w[a-f0-9]{24}$/u.test(p.requestId)) return;
+  const header: Omit<ScheduleHeader, 'status'> = {
+    schemaVersion: WORKSPACE_ACTION_CARD_SCHEMA,
+    type: 'schedule-create',
+    object: { type: 'scheduled-task' },
+    actionId: p.requestId
+  };
+  if (
+    p.kind === 'clarification' &&
+    ['frequency', 'time', 'question', 'unsupported-timing', 'time-zone'].includes(String(p.missing))
+  )
+    return { ...header, status: 'proposed' };
+  if (
+    p.kind === 'draft' &&
+    typeof p.question === 'string' &&
+    p.question.length > 0 &&
+    typeof p.localTime === 'string' &&
+    /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(p.localTime) &&
+    ['pending', 'compiled', 'unconfirmed'].includes(String(p.compilation))
+  ) {
+    if (
+      p.status === 'saved' &&
+      typeof p.enabled === 'boolean' &&
+      (p.archived !== true || p.enabled === false)
+    )
+      return {
+        ...header,
+        status: 'succeeded',
+        object: { ...header.object, id: p.requestId },
+        receipt: { id: p.requestId },
+        ...(p.archived === true ? { disposition: 'archived' as const } : {})
+      };
+    if (p.status === 'draft') {
+      if (p.compilation === 'pending') return { ...header, status: 'proposed' };
+      if (
+        p.compilation === 'unconfirmed' ||
+        (p.compilation === 'compiled' &&
+          typeof p.compiledPrompt === 'string' &&
+          p.compiledPrompt.length > 0)
+      )
+        return { ...header, status: 'awaiting-confirmation' };
+    }
+  }
+  return { ...header, status: 'unknown' };
+}
+
+export function scheduleActionCard(
+  value: unknown,
+  cards?: unknown
+): ScheduleActionCard | undefined {
+  const projected = projectScheduleActionCard(value);
+  if (cards === undefined) return projected;
+  const supplied = Array.isArray(cards)
+    ? cards.map(record).filter((c) => c?.type === 'schedule-create')
+    : [];
+  if (!supplied.length && Array.isArray(cards)) return projected;
+  if (supplied.length === 1 && projected && matchesProjection(supplied[0], projected))
+    return projected;
+  return projected
+    ? {
+        schemaVersion: WORKSPACE_ACTION_CARD_SCHEMA,
+        type: 'schedule-create',
+        status: 'unknown',
+        object: { type: 'scheduled-task' },
+        actionId: projected.actionId
       }
     : undefined;
 }

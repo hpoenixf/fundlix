@@ -95,6 +95,7 @@ async function fixture(
   });
   function owner(selection = selected) {
     return createChildExecutionBinding({
+      runChild: run,
       store,
       parentRunId: runId,
       parentClaim: () => token,
@@ -580,6 +581,7 @@ test('protected Runtime cannot admit a Child extension or grant its input proof'
     await initialize(store);
     let calls = 0;
     const binding = createChildExecutionBinding({
+      runChild: run,
       store,
       parentClaim: () => undefined,
       ...selected,

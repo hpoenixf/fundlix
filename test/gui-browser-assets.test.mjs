@@ -12,7 +12,12 @@ import * as imageType from '../src/gui/answer-image.mts';
 import * as markdown from '../dist/browser/markdown.mjs';
 import * as markdownType from '../src/gui/markdown.mts';
 import { markdownCitationRefs as neutralRefs } from '../src/markdown/markdown-citations.mts';
-import { projectMemoryActionCard, memoryActionCard } from '../src/actions/workspace-card.mts';
+import {
+  projectMemoryActionCard,
+  memoryActionCard,
+  projectScheduleActionCard,
+  scheduleActionCard
+} from '../src/actions/workspace-card.mts';
 import * as browserCard from '../dist/browser/workspace-card.mjs';
 import {
   assertBrowserAssetCurrent,
@@ -40,6 +45,8 @@ test('only browser-only authors are excluded; compiled output matches every name
     'gui.mts',
     'home-recommendations.mts',
     'household-entry.mts',
+    'household-finance.mts',
+    'household-funds.mts',
     'login-native.mts',
     'login.mts',
     'owner-memory.mts',
@@ -62,6 +69,8 @@ test('only browser-only authors are excluded; compiled output matches every name
     'guest',
     'home-recommendations',
     'household-entry',
+    'household-finance',
+    'household-funds',
     'gui',
     'login',
     'login-native',
@@ -173,6 +182,13 @@ test('versioned memory presentation is the same server and browser projection; n
   });
   assert.deepEqual(browserCard.projectMemoryActionCard(receipt), saved);
   assert.deepEqual(memoryActionCard(receipt, [saved]), saved);
+  assert.deepEqual(
+    memoryActionCard(receipt, [
+      { status: saved.status, ...saved, receipt: { version: saved.receipt.version, id } }
+    ]),
+    saved
+  );
+  assert.equal(memoryActionCard(receipt, [{ ...saved, unrelated: true }]).status, 'unknown');
   assert.deepEqual(memoryActionCard(receipt), saved, 'legacy host is supported');
   assert.equal(
     memoryActionCard(receipt, [{ ...saved, receipt: { id, version: 3 } }]).status,
@@ -204,6 +220,61 @@ test('versioned memory presentation is the same server and browser projection; n
     assert.equal(card.disposition, disposition);
     assert.ok(!Object.hasOwn(card, 'receipt'));
   }
+});
+
+test('schedule action cards distinguish the original proposal, confirmation, and saved Watch row', () => {
+  const requestId = 'w' + '1'.repeat(24);
+  const draft = {
+    kind: 'draft',
+    question: '合成研究',
+    localTime: '09:00',
+    requestId,
+    status: 'draft',
+    compilation: 'compiled',
+    compiledPrompt: '合成执行提示'
+  };
+  const awaiting = projectScheduleActionCard(draft);
+  assert.deepEqual(awaiting, {
+    schemaVersion: 'workspace-action-card@1',
+    type: 'schedule-create',
+    status: 'awaiting-confirmation',
+    object: { type: 'scheduled-task' },
+    actionId: requestId
+  });
+  assert.deepEqual(browserCard.projectScheduleActionCard(draft), awaiting);
+  assert.deepEqual(scheduleActionCard(draft, [awaiting]), awaiting);
+  assert.deepEqual(
+    scheduleActionCard(draft, [{ status: 'awaiting-confirmation', ...awaiting }]),
+    awaiting
+  );
+  assert.equal(
+    scheduleActionCard(draft, [{ ...awaiting, receipt: { id: requestId } }]).status,
+    'unknown'
+  );
+  assert.equal(projectScheduleActionCard({ ...draft, compilation: 'pending' }).status, 'proposed');
+  assert.equal(
+    projectScheduleActionCard({ kind: 'clarification', missing: 'time', requestId }).status,
+    'proposed'
+  );
+  assert.equal(
+    projectScheduleActionCard({ ...draft, compilation: 'unconfirmed' }).status,
+    'awaiting-confirmation'
+  );
+  assert.equal(projectScheduleActionCard({ ...draft, status: 'unknown' }).status, 'unknown');
+  assert.equal(projectScheduleActionCard({ ...draft, status: 'saved' }).status, 'unknown');
+  const saved = projectScheduleActionCard({ ...draft, status: 'saved', enabled: false });
+  assert.deepEqual(saved, {
+    ...awaiting,
+    status: 'succeeded',
+    object: { type: 'scheduled-task', id: requestId },
+    receipt: { id: requestId }
+  });
+  assert.equal(scheduleActionCard(draft, [saved]).status, 'unknown');
+  assert.equal(projectScheduleActionCard({ ...draft, requestId: 'fake' }), undefined);
+  const memory = { decision: 'explicit', status: 'not-saved' };
+  const memoryCard = projectMemoryActionCard(memory);
+  assert.deepEqual(memoryActionCard(memory, [awaiting, memoryCard]), memoryCard);
+  assert.deepEqual(scheduleActionCard(draft, [awaiting, memoryCard]), awaiting);
 });
 
 test('generated modules keep the brand, image, and Markdown JavaScript public exports', () => {

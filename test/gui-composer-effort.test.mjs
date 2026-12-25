@@ -5,7 +5,7 @@ import { createContext, runInContext } from 'node:vm';
 import { createAnswerSources } from '../dist/browser/answer-sources.mjs';
 import { answerControl, answerIcon } from '../dist/browser/answer-controls.mjs';
 import { disposeAnswerFeedback } from '../dist/browser/answer-feedback.mjs';
-import { memoryActionCard } from '../dist/browser/workspace-card.mjs';
+import { memoryActionCard, scheduleActionCard } from '../dist/browser/workspace-card.mjs';
 import { createWorkspaceActionCard } from '../dist/browser/workspace-action-card.mjs';
 import { mountOwnerMemory } from '../dist/browser/owner-memory.mjs';
 import {
@@ -112,6 +112,7 @@ function boot({ realSelect = false } = {}) {
     answerIcon,
     disposeAnswerFeedback,
     memoryActionCard,
+    scheduleActionCard,
     createWorkspaceActionCard,
     mountOwnerMemory,
     mountScheduleManagementPage,
@@ -874,11 +875,11 @@ test('the masthead keeps workspace tools visible, with model mode inside the per
     /<nav[^>]*>[^]*id="owner-memory-link"[^]*id="schedule-management-link"[^]*<\/nav>/
   );
   assert.doesNotMatch(masthead[1], /mode-badge|brand-symbol|subbrand/);
-  assert.match(html, /<title>Fundlix · 财富工作台<\/title>/);
+  assert.match(html, /<title>Fundlix · 私人家办<\/title>/);
   assert.match(masthead[1], /class="workbench-wordmark">Fundlix<\/span>/);
   assert.match(
     html,
-    /<nav class="history-tools"[^>]*>[^]*id="saved-research-link"[^]*hidden>[^]*id="owner-timeline-link"[^]*hidden>[^]*<\/nav>/
+    /<nav class="history-tools"[^>]*>[^]*id="owner-timeline-link"[^]*hidden>[^]*<\/nav>/
   );
   assert.match(html, /<details id="mode-disclosure"[\s\S]*?<p id="mode-badge"/);
 });

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchWindFundDailyClose } from '../src/adapters/wind/wind-fund.mjs';
+import { fetchWindFundDailyClose } from '../src/adapters/wind/wind-fund.mts';
+import { readSource } from '../src/data/owner-sources.mjs';
 
 const query = { windCode: '588200.SH', beginDate: '2026-06-01', endDate: '2026-06-03' };
 const apiKey = 'synthetic-test-key';
@@ -361,4 +362,32 @@ test('rejects invalid response timestamps and duplicates after date normalizatio
       { code: 'WIND_FUND_INVALID_RESPONSE' }
     );
   }
+});
+
+test('the actual authorized Owner catalog read lazily dispatches the Wind adapter without widening access', async () => {
+  const { fetchFn, sends } = mock();
+  const state = { keys: { wind: apiKey }, fetchImpl: fetchFn };
+  const input = {
+    handle: 'wind-close',
+    symbol: query.windCode,
+    from: query.beginDate,
+    on: query.endDate
+  };
+  await assert.rejects(readSource({ ...state, keys: {} }, input, new AbortController().signal));
+  await assert.rejects(
+    readSource(state, { ...input, symbol: 'not-a-wind-code' }, new AbortController().signal)
+  );
+  const cancelled = new AbortController();
+  cancelled.abort(new Error('cancelled before admission'));
+  await assert.rejects(readSource(state, input, cancelled.signal), /cancelled before admission/);
+  assert.deepEqual(sends, []);
+  const result = await readSource(state, input, new AbortController().signal);
+  assert.equal(result.status, 'available');
+  assert.equal(result.identityConfirmation, 'response-column');
+  assert.deepEqual(result.rows, [
+    { date: '2026-06-01', close: 1.25 },
+    { date: '2026-06-03', close: 1.35 }
+  ]);
+  assert.deepEqual(sends, ['initialize', 'notifications/initialized', 'tools/call']);
+  assert.doesNotMatch(JSON.stringify(result), /synthetic-test-key|never expose/);
 });

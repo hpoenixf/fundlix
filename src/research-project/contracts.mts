@@ -102,6 +102,7 @@ export type ConfigInput = Omit<ProjectConfig, 'limits' | 'interaction'> & {
   limits?: Partial<Limits>;
   interaction?: { maxQuestions?: number };
 };
+export const PROJECT_V2 = 'research-project-record@2';
 export type ProjectRecord = {
   schemaVersion: string;
   config: ProjectConfig;
@@ -154,6 +155,8 @@ export type SubmitTask = TaskRef &
     expectedConfigSha256?: string;
     expectedPostgresProjectId?: string;
     enableOwnerClarification?: boolean;
+    enableOwnerScheduleProposal?: true;
+    enableOwnerScheduleCompile?: true;
     ownerMemoryCapture?: unknown;
     specialistSelection?: unknown;
     methodPreview?: unknown;
@@ -180,6 +183,8 @@ export type FrozenTask = UserSelection & {
   specialistSelection?: Fields & { selection: unknown };
   ownerMemoryCaptureBinding?: string;
   ownerClarification?: string;
+  ownerScheduleProposal?: 'owner-schedule-proposal@1';
+  ownerScheduleCompile?: 'owner-schedule-compiled@1';
   researchControl?: string;
   chartPromptRevision?: string;
   financialMethodsRevision?: string;
@@ -218,7 +223,7 @@ export type Controls = {
   dailyPublisherPass?: import('../conversation/daily-publisher-recovery.mts').DailyPublisherPass;
   ownerWindSettings?: unknown;
   ownerSearchSettings?: Parameters<
-    typeof import('../gui-host/owner-web.mts').openOwnerWeb
+    typeof import('../web/owner.mts').openOwnerWeb
   >[0]['searchSettings'];
   ownerWindFetch?: typeof fetch;
   publicSofrHost?: object;

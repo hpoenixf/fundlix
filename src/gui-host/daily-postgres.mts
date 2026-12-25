@@ -121,10 +121,10 @@ export async function openPostgresDailyWatch(
   const definitions = async (tx: Tx) =>
     watchSnapshot(
       (
-        await tx.query<WatchDefinition>(
-          'SELECT id,question,local_time,enabled,question_revision FROM daily_watch'
+        await tx.query<WatchDefinition & { archived_at_ms?: string | null }>(
+          "SELECT id,COALESCE(to_jsonb(w)->>'original_question',question) AS question,local_time,enabled,question_revision,to_jsonb(w)->>'archived_at_ms' AS archived_at_ms FROM daily_watch w"
         )
-      ).rows
+      ).rows.filter((row) => row.archived_at_ms == null)
     );
   type GrantRoute = Pick<ScheduledGrantAuthority, 'route' | 'model'>;
   const authority = (route: GrantRoute, configRevision: string): ScheduledGrantAuthority => ({
@@ -169,6 +169,27 @@ export async function openPostgresDailyWatch(
         if (!rows[0]) reject(409, 'GUI_ONCE_ALREADY_CLAIMED');
         return show(rows[0]);
       }),
+    // Archive is deliberately different from a reversible pause. The scoped
+    // transaction serializes it against claim, never deletes the occurrence or
+    // rewrites an accepted/unknown external receipt. Old writers cannot turn
+    // archived rows back on because the additive SQL constraint also fences them.
+    archive: (id: string) =>
+      perform(false, async (tx) => {
+        const [old] = (await tx.query<WatchRow>('SELECT * FROM daily_watch WHERE id=$1', [id]))
+          .rows;
+        if (!old) reject(404, 'NOT_FOUND');
+        if (!Object.hasOwn(old, 'archived_at_ms')) reject(503, 'GUI_DAILY_ARCHIVE_SCHEMA_REQUIRED');
+        if (onceDay(old)) reject(409, 'GUI_ONCE_IMMUTABLE');
+        if (old.archived_at_ms != null) return show(old);
+        const { rows } = await tx.query<WatchRow>(
+          `UPDATE daily_watch SET archived_at_ms=$2,enabled=0,email_enabled=0,
+           email_version=NULL,email_confirmed_at_ms=NULL,digest_version=NULL
+           WHERE id=$1 AND archived_at_ms IS NULL RETURNING *`,
+          [id, Number(now())]
+        );
+        if (!rows[0]) reject(409, 'GUI_DAILY_WATCH_CHANGED');
+        return show(rows[0]);
+      }),
     close() {
       /* Each operation closes its connection. */
     },
@@ -207,6 +228,20 @@ export async function openPostgresDailyWatch(
         if (id !== undefined && data.requestId !== undefined)
           reject(400, 'GUI_DAILY_WATCH_INVALID');
         if (id !== undefined && !old) reject(404, 'NOT_FOUND');
+        if (old?.archived_at_ms != null) reject(409, 'GUI_DAILY_WATCH_ARCHIVED');
+        const writeOriginal = data.originalQuestion !== undefined;
+        const original = writeOriginal ? data.originalQuestion! : (old?.original_question ?? null);
+        if (writeOriginal) {
+          const schema = old
+            ? Object.hasOwn(old, 'original_question')
+            : (
+                await tx.query<{ present: boolean }>(
+                  "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='open_etf_runtime.daily_watch'::regclass AND attname='original_question' AND NOT attisdropped) AS present"
+                )
+              ).rows[0]?.present;
+          if (!schema) reject(503, 'GUI_DAILY_COMPILED_PROMPT_SCHEMA_REQUIRED');
+        }
+
         if (id && old && onceDay(old)) reject(409, 'GUI_ONCE_IMMUTABLE');
         if (data.onceOn && (id || !configVersion || guard || !data.enabled))
           reject(400, 'GUI_ONCE_INVALID');
@@ -224,6 +259,7 @@ export async function openPostgresDailyWatch(
         if (id === undefined && old) {
           if (
             old.question !== data.question ||
+            (old.original_question ?? null) !== original ||
             old.local_time !== data.localTime ||
             old.enabled !== enabled ||
             old.email_enabled !== mail ||
@@ -255,6 +291,7 @@ export async function openPostgresDailyWatch(
         const changed =
           !old ||
           old.question !== data.question ||
+          (old.original_question ?? null) !== original ||
           old.local_time !== data.localTime ||
           old.enabled !== enabled ||
           old.config_version !== bindingVersion;
@@ -276,14 +313,18 @@ export async function openPostgresDailyWatch(
           bindingVersion,
           digest,
           confirmed,
-          old ? old.question_revision + Number(old.question !== data.question) : 1
+          old
+            ? old.question_revision +
+              Number(old.question !== data.question || (old.original_question ?? null) !== original)
+            : 1,
+          ...(writeOriginal ? [original] : [])
         ];
         const { rows } = await tx.query<WatchRow>(
           old
             ? `UPDATE daily_watch SET question=$2,local_time=$3,enabled=$4,after_ms=$5,email_enabled=$6,
-          email_version=$7,config_version=$8,digest_version=$9,email_confirmed_at_ms=$10,question_revision=$11 WHERE id=$1 RETURNING *`
-            : `INSERT INTO daily_watch(id,question,local_time,enabled,after_ms,email_enabled,email_version,config_version,digest_version,email_confirmed_at_ms,question_revision,position)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,(SELECT COALESCE(max(position),0)+1 FROM daily_watch)) RETURNING *`,
+          email_version=$7,config_version=$8,digest_version=$9,email_confirmed_at_ms=$10,question_revision=$11${writeOriginal ? ',original_question=$12' : ''} WHERE id=$1 RETURNING *`
+            : `INSERT INTO daily_watch(id,question,local_time,enabled,after_ms,email_enabled,email_version,config_version,digest_version,email_confirmed_at_ms,question_revision,position${writeOriginal ? ',original_question' : ''})
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,(SELECT COALESCE(max(position),0)+1 FROM daily_watch)${writeOriginal ? ',$12' : ''}) RETURNING *`,
           values
         );
         return show(rows[0]);

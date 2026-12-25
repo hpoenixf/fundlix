@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { openSyntaxChecker } from './build-syntax.mjs';
-import { safeDirectory } from '../src/tools/host.mts';
+import { safeDirectory } from '../src/storage/files.mts';
 import { browserOnlyTypeSources, browserOutput, verifyBrowserAssets, writeBrowserAssets } from './browser-assets.mjs';
 await writeBrowserAssets();
 await verifyBrowserAssets();

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 610" width="920" height="610" role="img" aria-labelledby="title desc">
+  <title id="title">Fundlix 财富、人生与共同管理的信息架构</title>
+  <desc id="desc">财富和人生两个领域入口，共享对话、个人管理与核对能力。养老结果先展示缺口和最低月储蓄，然后按现在、退休时、退休后三阶段解释。</desc>
+  <defs>
+    <style>
+      text { font-family: 'Noto Sans CJK SC','PingFang SC','Microsoft Yahei',sans-serif; fill:#263b35; }
+      .title {font-size:25px;font-weight:700}
+      .section {font-size:22px;font-weight:650}
+      .item {font-size:17px}
+      .small {font-size:14px;fill:#50675d}
+      .card {fill:#fffdf9;stroke:#cbd5cb;stroke-width:1.5}
+      .flow {stroke:#5a8171;stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+    </style>
+  </defs>
+  <rect width="920" height="610" rx="18" fill="#f6f5ef"/>
+  <text x="34" y="42" class="title">24 小时私人家办</text>
+  <text x="34" y="67" class="small">入口说用户要做什么，不说系统如何实现</text>
+  <rect x="34" y="92" width="408" height="140" rx="13" class="card"/>
+  <text x="55" y="128" class="section">01  财富</text>
+  <text x="55" y="161" class="item">家庭账本 · 三笔钱 · 现金流</text>
+  <text x="55" y="190" class="item">在册保单 · 自选基金 · 研究成果</text>
+  <rect x="478" y="92" width="408" height="140" rx="13" class="card"/>
+  <text x="499" y="128" class="section">02  人生</text>
+  <text x="499" y="161" class="item">养老试算 · 职业变动问题</text>
+  <text x="499" y="190" class="small">按家庭真实情况提出目标</text>
+  <path class="flow" d="M238 232V253H682V232 M460 253V265"/>
+  <rect x="34" y="265" width="852" height="70" rx="13" fill="#e4efe7" stroke="#b7ccc0"/>
+  <text x="55" y="293" class="item" style="font-weight:650">共同管理</text>
+  <text x="55" y="317" class="small">自然对话  /  我的家办：记忆、定时  /  会话历史  /  本次来源核对</text>
+  <text x="34" y="378" class="section">示例：养老结果怎样展开</text>
+  <rect x="34" y="396" width="852" height="64" rx="13" fill="#d9eae0"/>
+  <text x="54" y="423" class="small">首先看到估算结果与可执行的下一步</text>
+  <text x="54" y="447" class="item" style="font-weight:700">养老缺口 · 最低月储蓄</text>
+  <text x="749" y="436" class="item" style="font-weight:650">调整方案</text>
+  <g>
+    <rect x="34" y="472" width="272" height="85" rx="10" class="card"/>
+    <text x="50" y="499" class="item" style="font-weight:650">现在</text>
+    <text x="50" y="525" class="small">已有本金 / 每月储蓄</text>
+    <rect x="324" y="472" width="272" height="85" rx="10" class="card"/>
+    <text x="340" y="499" class="item" style="font-weight:650">退休时</text>
+    <text x="340" y="525" class="small">目标本金 / 预计积累</text>
+    <rect x="614" y="472" width="272" height="85" rx="10" class="card"/>
+    <text x="630" y="499" class="item" style="font-weight:650">退休后</text>
+    <text x="630" y="525" class="small">月支出 / 养老金口径</text>
+  </g>
+  <text x="34" y="585" class="small">Fundlix 原创信息结构示意 · 无第三方原图及私人金额 · 不代表上线状态</text>
+</svg>

@@ -5,6 +5,35 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import { openSyntaxChecker } from '../scripts/build-syntax.mjs';
+import {
+  collectDependencies,
+  inspectDependencies,
+  readSourceTree,
+  formatPath
+} from './helpers/runtime-dependency-graph.mjs';
+
+test('the actual build entry never links a working Agent, host or provider', async () => {
+  const repository = new URL('../', import.meta.url);
+  const files = new Map();
+  for (const directory of ['scripts', 'src', 'packages'])
+    for (const [path, source] of await readSourceTree(repository, directory))
+      files.set(path, source);
+  const entry = 'scripts/build.mjs';
+  assert.ok(files.has(entry));
+  const execution =
+    /^(?:src\/(?:runtime\/driver\.mts|tools\/host\.mts|admission\/owner\.mts|session\/owner\.mts|composition\/runtime\.mts|research-project\/project\.mts|gui-host\/server\.mts|providers\/(?:chat|openai-responses|gemini-free)\.mts)|node:sqlite)$/u;
+  const graph = collectDependencies(files, { terminal: (path) => path === 'node:sqlite' });
+  const { boundary } = inspectDependencies(graph, {
+    entry,
+    includeDynamic: true,
+    denied: (path) => execution.test(path)
+  });
+  assert.deepEqual(
+    [...boundary.edges.values()].map((edge) => formatPath(boundary.witness(edge))),
+    [],
+    'Packaging may consume pure filesystem/schema definitions, not working execution owners'
+  );
+});
 
 // Keep the previous per-file Node invocation as an independent oracle.
 function nodeAccepts(source, text) {

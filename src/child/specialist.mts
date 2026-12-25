@@ -3,7 +3,7 @@ import type { Gateway } from '../runtime/contracts.mts';
 import type { Call, Claim } from '../session/contracts.mts';
 import type { HostSnapshot, ToolExtension, DispatchContext } from '../tools/host-contract.mts';
 import type { ChildRun } from './execution-readback.mts';
-import type { ChildMethod } from './runner.mts';
+import type { ChildMethod, ChildRuntime } from './runner.mts';
 import { childBindings } from './binding-scope.mts';
 
 type ScopeInput = {
@@ -49,6 +49,7 @@ type FactoryInput = ScopeInput & {
   parentRunId?: string;
   outputRoot: string;
   gatewayFactory: () => Gateway;
+  runChild: ChildRuntime;
   checkpointAccess?: string;
 };
 const object = (value: unknown): value is Record<string, unknown> =>
@@ -350,6 +351,7 @@ export function createSpecialistChildBinding({
   parentRunId,
   outputRoot,
   gatewayFactory,
+  runChild,
   question,
   documents,
   documentCatalog,
@@ -366,7 +368,11 @@ export function createSpecialistChildBinding({
         typeof store.readChildParentClaimAsync !== 'function'))
   )
     fail('ASYNC_CHILD_STORAGE_UNAVAILABLE');
-  if (typeof parentClaim !== 'function' || typeof gatewayFactory !== 'function')
+  if (
+    typeof parentClaim !== 'function' ||
+    typeof gatewayFactory !== 'function' ||
+    typeof runChild !== 'function'
+  )
     fail('INVALID_SPECIALIST_ADAPTER');
   const using = <T extends ParentRead, R>(
     value: MaybePromise<T>,
@@ -450,6 +456,7 @@ export function createSpecialistChildBinding({
       )
         fail('SPECIALIST_GATEWAY_BINDING');
       const dispatch = {
+        runChild,
         ...selected,
         taskId: selectedProfile.task,
         localQuestion: value.question,

@@ -22,6 +22,34 @@ export function projectTurnTools(
   eligible: readonly Tool[],
   { controlled, state, researchProfile, offerMidrunIntent, toolMenu }: Turn
 ) {
+  // A genuine first-round native proposal explicitly requests one structured
+  // compilation response. No new lookup or user-owned action is authorized
+  // by this control; the same model turn can only return a final draft.
+  const frames = state.messages;
+  const first = frames.findIndex((message) => message.role === 'assistant');
+  const proposal = frames[first];
+  const call = proposal?.calls?.length === 1 ? proposal.calls[0] : null;
+  const reply = frames[first + 1];
+  const result = reply?.result;
+  const value = result?.value as
+    | {
+        schemaVersion?: unknown;
+        preview?: { kind?: unknown };
+        compilation?: { contract?: unknown };
+      }
+    | undefined;
+  const scheduleCompileOnly =
+    state.rounds === 1 &&
+    call?.name === 'propose_owner_schedule' &&
+    reply?.role === 'tool' &&
+    reply.callId === call.id &&
+    result?.callId === call.id &&
+    result.status === 'succeeded' &&
+    result.dispatched === true &&
+    value?.schemaVersion === 'owner-schedule-proposal@1' &&
+    value.preview?.kind === 'draft' &&
+    value.compilation?.contract === 'owner-schedule-compiled@1';
+  if (scheduleCompileOnly) return { tools: [] as Tool[], rejects: () => true, scheduleCompileOnly };
   const keepIntent = () => {
     const automatic = isAutoResearchProfile(researchProfile);
     if (!controlled && !automatic) return true;
@@ -30,7 +58,7 @@ export function projectTurnTools(
   };
   const selected = eligible.filter(
     ({ name }) =>
-      (name !== 'propose_owner_memory' || state.rounds === 0) &&
+      (!['propose_owner_memory', 'propose_owner_schedule'].includes(name) || state.rounds === 0) &&
       (name !== RESEARCH_INTENT_TOOL || keepIntent()) &&
       (name !== RESEARCH_NEEDS_TOOL || isDeepResearchNeedsActive(researchProfile, state.messages))
   );
@@ -42,6 +70,7 @@ export function projectTurnTools(
     : selected;
   return {
     tools,
+    scheduleCompileOnly: false,
     // A guessed name cannot resurrect a withdrawn tool. Preserve the Host's
     // existing unknown-tool handling and dedicated phase/budget refusals.
     rejects(name: string) {

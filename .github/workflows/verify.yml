@@ -91,7 +91,7 @@ jobs:
           export GUI_OWNER_PREVIEW_PUPPETEER="$GUI_MEMORY_PUPPETEER"
           export GUI_OWNER_PREVIEW_CHROMIUM="$GUI_MEMORY_CHROMIUM"
           export GUI_OWNER_PREVIEW_SHOTS=1
-          node --test --test-reporter=tap --test-concurrency=1 test/owner-workspace-browser.test.mjs test/owner-memory-gui.test.mjs test/schedule-browser.test.mjs | tee "$RUNNER_TEMP/owner-ui-browser.tap"
+          node --test --test-reporter=tap --test-concurrency=1 test/owner-workspace-browser.test.mjs test/owner-memory-gui.test.mjs test/schedule-browser.test.mjs test/family-office-journey-browser.test.mjs | tee "$RUNNER_TEMP/owner-ui-browser.tap"
           grep -Eq '^# tests [1-9][0-9]*$' "$RUNNER_TEMP/owner-ui-browser.tap"
           grep -Fx '# skipped 0' "$RUNNER_TEMP/owner-ui-browser.tap"
       - name: Run one isolated runtime shard

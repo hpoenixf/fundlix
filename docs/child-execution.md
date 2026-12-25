@@ -9,6 +9,8 @@ A research project can admit several immutable read-only methods. Main selects o
 
 Each execution retains its original parent call, Child Run, root grant, method, source scope, deadline and root-budget usage. A failed Child still consumes its execution slot. Reading or restarting a task cannot turn unknown dispatched work into a fresh attempt.
 
+The composing host supplies its existing Runtime to the internal Child execution adapter. The Child method/descriptor module no longer selects or loads a product Runtime. The callback is not model input, project JSON or a new public tool; completion is still read from the original durable Child Run, not from the callback return value.
+
 ## Opt into the new contract
 Use the existing project initializer/update API or JSON CLI configuration. Keep your selected Gateway, limits and data approvals. Add the `child` capability and this field:
 

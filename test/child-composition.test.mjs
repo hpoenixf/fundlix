@@ -34,6 +34,7 @@ test('versioned Child binding composes custom catalog while retaining original r
       documents = ['custom-child-doc'];
     const selected = { question, documents, documentCatalog };
     const binding = createSpecialistChildBinding({
+      runChild: run,
       store,
       parentClaim: () => token,
       outputRoot: join(dir, 'runs'),

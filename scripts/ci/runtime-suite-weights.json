@@ -176,7 +176,6 @@
   "test/owner-allocation.test.mjs": 30,
   "test/owner-chat-clarification.test.mjs": 5289,
   "test/owner-followups.test.mjs": 5190,
-  "test/owner-portfolio-http.test.mjs": 66,
   "test/owner-portfolio-snapshot.test.mjs": 157,
   "test/parent-child-abort.test.mjs": 1170,
   "test/pdf-cli.test.mjs": 1321,

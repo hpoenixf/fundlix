@@ -503,6 +503,81 @@ async function exerciseHostedOpenAI({ admin, at, getRuntimeOptions, users, subje
     );
     assert.equal(row.emailConfirmed, false);
     assert.deepEqual(row.history, []);
+    const { usageScope } = (await call(app, '/api/workspace', { cookie: owner })).data;
+    const blocked = await call(app, api + '/' + saved + '/archive', {
+      cookie: owner,
+      body: {},
+      headers: { 'x-owner-timeline-workspace': usageScope }
+    });
+    assert.equal(blocked.status, 503);
+    assert.equal(blocked.data.error, 'GUI_DAILY_ARCHIVE_SCHEMA_REQUIRED');
+    assert.equal(
+      (await call(app, api, { cookie: owner })).data.items.find((x) => x.id === saved).archived,
+      undefined
+    );
+  } finally {
+    await app.close();
+  }
+  // Apply the new additive asset to an existing real Watch, not a fresh-only schema.
+  const archiveMigration = await readFile(
+    'scripts/deploy/postgres-daily-watch-archive.sql',
+    'utf8'
+  );
+  await admin.query(archiveMigration.replace('\\set ON_ERROR_STOP on\n', ''));
+  app = await openConsent(productionEnv);
+  try {
+    const scope = (await call(app, '/api/workspace', { cookie: owner })).data.usageScope;
+    const archive = api + '/' + saved + '/archive';
+    assert.equal((await call(app, archive, { body: {} })).status, 401);
+    assert.equal((await call(app, archive, { cookie: owner, body: {} })).status, 412);
+    assert.equal(
+      (
+        await call(app, archive, {
+          cookie: owner,
+          body: {},
+          headers: { 'x-owner-timeline-workspace': 'f'.repeat(64) }
+        })
+      ).status,
+      412
+    );
+    const active = await call(app, '/api/schedule-management', { cookie: owner });
+    assert.equal(active.data.items.find((x) => x.id === saved).capabilities.delete, true);
+    const owned = { cookie: owner, body: {}, headers: { 'x-owner-timeline-workspace': scope } };
+    const archived = await call(app, archive, owned);
+    assert.equal(archived.status, 200, archived.text);
+    assert.equal(archived.data.id, saved);
+    assert.equal(archived.data.archived, true);
+    assert.equal(archived.data.enabled, false);
+    assert.equal(archived.data.emailEnabled, false);
+    assert.deepEqual((await call(app, archive, owned)).data, archived.data);
+    const oldEdit = await call(app, api + '/' + saved, {
+      cookie: owner,
+      body: { question: next.question, localTime: next.localTime, enabled: true }
+    });
+    assert.equal(oldEdit.status, 409);
+    assert.equal(oldEdit.data.error, 'GUI_DAILY_WATCH_ARCHIVED');
+    const visible = await call(app, '/api/schedule-management', { cookie: owner });
+    assert.equal(visible.status, 200);
+    assert.equal(
+      visible.data.items.some((x) => x.id === saved),
+      false
+    );
+  } finally {
+    await app.close();
+  }
+  app = await openConsent(productionEnv);
+  try {
+    const original = await call(app, api, { cookie: owner });
+    const row = original.data.items.find((x) => x.id === saved);
+    assert.equal(row.archived, true);
+    assert.equal(row.enabled, false);
+    assert.deepEqual(row.history, []);
+    assert.equal(
+      (await call(app, '/api/schedule-management', { cookie: owner })).data.items.some(
+        (x) => x.id === saved
+      ),
+      false
+    );
   } finally {
     await app.close();
   }

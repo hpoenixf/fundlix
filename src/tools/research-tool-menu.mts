@@ -203,7 +203,10 @@ export function projectResearchToolMenu<Tool extends EligibleTool>(
   { controlled, rounds }: ProjectionPhase
 ): Tool[] {
   const names = new Set(controls);
-  if (rounds === 0) names.add('propose_owner_memory');
+  if (rounds === 0) {
+    names.add('propose_owner_memory');
+    names.add('propose_owner_schedule');
+  }
   for (const family of menu.initial) {
     if (!menu.online && ['web-read', 'web-search', 'linked-pdf', 'market-data'].includes(family))
       continue;

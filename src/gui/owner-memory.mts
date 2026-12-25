@@ -829,7 +829,7 @@ export function mountOwnerMemory({
   node('refresh').addEventListener('click', () => void refresh());
   node('back').addEventListener('click', () => {
     hide();
-    document.getElementById('owner-memory-link')?.focus();
+    document.getElementById('office-personal-toggle')?.focus();
   });
   function hide() {
     if (!visible) return;

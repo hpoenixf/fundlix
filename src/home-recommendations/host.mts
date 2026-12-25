@@ -95,7 +95,11 @@ export function bindHome(
         typeof input.question !== 'string'
       )
         return null;
-      const expectedHash = await lookup(request(req, origin), ref, input.question);
+      const expectedHash = await lookup(
+        request(req, origin),
+        ref,
+        typeof input.originalQuestion === 'string' ? input.originalQuestion : input.question
+      );
       // Null means replay-only: an exact same-card retry can return the durable
       // Watch; a new insert fails closed under the native ledger lock.
       return { expectedHash };

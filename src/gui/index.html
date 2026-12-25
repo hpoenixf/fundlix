@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="color-scheme" content="light">
-  <title>Fundlix · 财富工作台</title>
+  <title>Fundlix · 私人家办</title>
   <link rel="stylesheet" href="/gui.css">
   <link rel="stylesheet" href="/schedule-management-page.css">
   <script type="module" src="/gui.mjs"></script>
 </head>
 <body>
-  <header class="masthead" aria-label="Fundlix 财富工作台">
+  <header class="masthead" aria-label="Fundlix 私人家办">
     <div class="masthead-start">
     <button id="history-toggle" type="button" class="panel-toggle" aria-label="会话历史" aria-controls="history" aria-expanded="true">
       <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 3.75h10a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H9L5.5 17v-2.75H5a2 2 0 0 1-2-2v-6.5a2 2 0 0 1 2-2Z"/><path d="M6.5 7.5h7m-7 3h4"/></svg>
@@ -18,9 +18,43 @@
     </button>
     <span class="workbench-brand"><span class="workbench-mark" aria-hidden="true">F</span><span class="workbench-wordmark">Fundlix</span></span>
     </div>
-    <nav class="workspace-tools" aria-label="工作台工具">
-      <button id="owner-memory-link" class="secondary memory-nav" type="button" aria-controls="owner-memory-page" hidden>记忆管理</button>
-      <button id="schedule-management-link" type="button" class="secondary schedule-nav" aria-controls="schedule-management-page" hidden>定时任务</button>
+    <nav class="workspace-tools" aria-label="私人家办">
+      <div class="office-tracks" role="group" aria-label="财富与人生">
+        <button id="office-wealth-toggle" type="button" class="secondary office-track" popovertarget="office-wealth" hidden>财富</button>
+        <button id="office-life-toggle" type="button" class="secondary office-track" popovertarget="office-life" hidden>人生</button>
+      </div>
+      <button id="office-personal-toggle" type="button" class="secondary office-personal" popovertarget="office-personal" aria-label="我的家办" hidden>
+        <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10" cy="6" r="3"/><path d="M3.5 16c0-3.1 2.9-4.8 6.5-4.8s6.5 1.7 6.5 4.8"/></svg>
+        <span>我的<span class="office-desktop-label">家办</span></span>
+      </button>
+      <section id="office-life" class="office-menu" popover="auto" aria-labelledby="office-life-title">
+        <h2 id="office-life-title">人生规划</h2>
+        <p>先想清楚要过怎样的生活，再算是否负担得起。</p>
+        <div id="office-life-destinations" class="office-destinations"></div>
+        <div class="office-questions" hidden>
+          <small>准备一个问题 · 可修改，不会自动发送</small>
+          <button type="button" class="secondary" data-office-prompt>如果换工作，我家需要留几个月的备用金？</button>
+        </div>
+      </section>
+      <section id="office-wealth" class="office-menu" popover="auto" aria-labelledby="office-wealth-title">
+        <h2 id="office-wealth-title">财富管理</h2>
+        <p>盘点家庭收支，再查看关注的基金和已有研究。</p>
+        <div id="office-wealth-destinations" class="office-destinations">
+          <a id="saved-research-link" href="/saved-research" hidden>查看研究成果</a>
+        </div>
+        <div class="office-questions" hidden>
+          <small>准备一个问题 · 可修改，不会自动发送</small>
+          <button type="button" class="secondary" data-office-prompt>比较两只基金前，应先核对哪些费用和持仓？</button>
+        </div>
+      </section>
+      <section id="office-personal" class="office-menu" popover="auto" aria-labelledby="office-personal-title">
+        <h2 id="office-personal-title">我的家办</h2>
+        <p>管理你让家办记住的事，以及需要定期跟进的事。</p>
+        <div class="office-destinations">
+          <button id="owner-memory-link" class="secondary memory-nav" type="button" aria-controls="owner-memory-page" hidden>记忆管理</button>
+          <button id="schedule-management-link" type="button" class="secondary schedule-nav" aria-controls="schedule-management-page" hidden>定时任务</button>
+        </div>
+      </section>
     </nav>
     <button id="evidence-toggle" type="button" class="panel-toggle" aria-label="来源与核对" aria-controls="desktop-evidence" aria-expanded="false">
       <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 2.75h6.5L16 7.2v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3.75a1 1 0 0 1 1-1Z"/><path d="M11 3v4.5h4.5M7 10.5h6M7 13.5h4"/></svg>
@@ -30,8 +64,7 @@
   <div id="workspace" class="workspace" data-history="true" data-evidence="false">
     <aside id="history" class="history" aria-label="会话历史">
       <header><h2>会话</h2><button id="new" type="button" class="secondary" disabled>＋ 新会话</button></header>
-      <nav class="history-tools" aria-label="历史消息、研究与资产">
-        <a id="saved-research-link" href="/saved-research" hidden>研究成果</a>
+      <nav class="history-tools" aria-label="历史消息">
         <a id="owner-timeline-link" href="/timeline" title="跨会话按时间查看以前的普通问答" hidden>按时间找消息</a>
       </nav>
       <label for="history-search" class="visually-hidden">搜索会话</label>
@@ -48,6 +81,10 @@
         <div id="daily-watch" hidden>
             <form id="daily-form">
               <label for="daily-question">追踪问题</label><input id="daily-question" type="text" required maxlength="3000" placeholder="例如：今天黄金 ETF 有什么值得关注的变化？">
+              <label for="daily-compiled-prompt">实际执行提示词（可编辑）</label><textarea id="daily-compiled-prompt" rows="6" maxlength="3000"></textarea>
+              <p id="daily-compile-status" class="muted" role="status"></p>
+              <button id="daily-optimize" type="button" class="secondary" hidden>优化执行提示词</button>
+              <label><input id="daily-use-original" type="checkbox">未优化，明确使用原需求执行</label>
               <label for="daily-time">北京时间</label><input id="daily-time" type="time" required>
               <label><input id="daily-enabled" type="checkbox">启用自动执行</label>
               <label id="daily-digest-watch-choice" hidden><input id="daily-digest-watch" type="checkbox">纳入每日邮件摘要</label>

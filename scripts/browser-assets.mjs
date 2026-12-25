@@ -22,6 +22,8 @@ const browserAssets = new Map(
     'saved-research',
     'planning-panel',
     'household-entry',
+    'household-finance',
+    'household-funds',
     'portfolio-intent',
     'public-pdf-navigation',
     'guest',

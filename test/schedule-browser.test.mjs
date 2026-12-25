@@ -97,17 +97,12 @@ test(
     page.on('pageerror', (e) => unexpected.push(e.message));
     await page.setViewport({ width: 1440, height: 930 });
     await page.goto('http://127.0.0.1:' + server.address().port);
-    const button = (label) =>
-      page.$$eval(
-        'button',
-        (buttons, text) => buttons.find((b) => !b.hidden && b.textContent.trim() === text)?.id,
-        label
-      );
     const expected = ['/api/schedule-management', '/api/daily-watch'];
     const readPage = async () => {
-      const nav = await button('定时任务');
-      assert.ok(nav);
-      await page.click('#' + nav);
+      await page.waitForSelector('#office-personal-toggle', { visible: true });
+      await page.click('#office-personal-toggle');
+      await page.waitForSelector('#schedule-management-link', { visible: true });
+      await page.click('#schedule-management-link');
       await page.waitForFunction(() =>
         document.querySelector('#schedule-management-pane')?.innerText.includes('共 9 项任务')
       );

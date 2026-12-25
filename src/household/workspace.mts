@@ -1,3 +1,19 @@
+import {
+  fundsBoard,
+  assignFund,
+  fundAssignmentRequest,
+  type FundAssignment
+} from './funds-allocation.mts';
+import {
+  changePolicy,
+  latestPolicies,
+  policyView,
+  policyMatrix,
+  policySave,
+  policyArchive,
+  type PolicyEvent
+} from './coverage-record.mts';
+import { cashflowPeriod } from './cashflow-period.mts';
 import { householdError, openHouseholdHistory } from './history.mts';
 import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -23,6 +39,12 @@ const binding = z.strictObject({
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const request = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('open') }),
+  z.strictObject({ action: z.literal('funds-board') }),
+  fundAssignmentRequest,
+  policySave,
+  policyArchive,
+  z.strictObject({ action: z.literal('policies'), asOf: z.iso.date().optional() }),
+  z.strictObject({ action: z.literal('cashflow-period'), from: month, through: month }),
   z.strictObject({ action: z.literal('prepare'), input: facts, parent: hash.nullable() }),
   z.strictObject({ action: z.literal('review'), draft: uuid }),
   z.strictObject({
@@ -55,6 +77,8 @@ type Draft = {
   preview: string;
 };
 type Event =
+  | FundAssignment
+  | PolicyEvent
   | Draft
   | { kind: 'review' | 'confirm'; draft: string; version: string }
   | { kind: 'resolve'; version: string; month: string; handled: boolean }
@@ -80,7 +104,16 @@ export async function householdAuthority(host: Host, write: boolean, now: () => 
 
 export async function household(host: Host, raw: unknown, now = Date.now) {
   const body = request.parse(raw);
-  const write = ['prepare', 'review', 'confirm', 'resolve', 'baseline'].includes(body.action);
+  const write = [
+    'prepare',
+    'review',
+    'confirm',
+    'resolve',
+    'baseline',
+    'policy-save',
+    'policy-archive',
+    'assign-fund'
+  ].includes(body.action);
   const { projectDir, projectId, connectionString } = host;
   const authorize = () => householdAuthority(host, write, now);
   const authority = await authorize();
@@ -114,6 +147,77 @@ export async function household(host: Host, raw: unknown, now = Date.now) {
           throw householdError('INVALID', 'Invalid revision');
         return facts.parse(d.input);
       };
+      if (body.action === 'funds-board' || body.action === 'assign-fund') {
+        // Use only currently granted snapshots; never revive revoked household balances.
+        const current = head && allowed(head) ? read(head) : null;
+        // Portfolio snapshots are already read-only, authenticated and dated; no new provider calls.
+        const granted = await readGrant(projectDir, projectId, now()).catch(() => null);
+        const portfolio = granted?.versions[0] ?? null;
+        const board = fundsBoard(
+          current,
+          head && allowed(head) ? head : null,
+          portfolio,
+          events.filter((e): e is FundAssignment => e.kind === 'fund-assignment'),
+          allowed
+        );
+        if (body.action === 'funds-board') return board;
+        const stored = events.findLast((e) => e.kind === 'fund-assignment' && e.key === body.key);
+        if (stored?.kind === 'fund-assignment' && !allowed(stored.revision))
+          throw householdError('REVOKED', 'Revoked');
+        const change = assignFund(body, board);
+        if (
+          stored?.kind === 'fund-assignment' &&
+          stored.group === change.group &&
+          stored.member === change.member
+        )
+          return { revision: stored.revision };
+        if (digest(await authorize()) !== digest(authority))
+          throw householdError('DENIED', 'Denied');
+        // Recheck the portfolio source identity just before saving a classification.
+        const refreshed = await readGrant(projectDir, projectId, now()).catch(() => null);
+        if ((refreshed?.versions[0]?.versionId ?? null) !== (portfolio?.versionId ?? null))
+          throw householdError('CONFLICT', 'Portfolio changed');
+        await append(change);
+        return { revision: change.revision };
+      }
+      if (
+        body.action === 'policies' ||
+        body.action === 'policy-save' ||
+        body.action === 'policy-archive'
+      ) {
+        const policies = latestPolicies(
+          events.filter((e): e is PolicyEvent => e.kind === 'policy')
+        );
+        if (body.action === 'policies') {
+          const today = body.asOf ?? new Date(now()).toISOString().slice(0, 10);
+          const records = [...policies.values()]
+            .filter((r) => allowed(r.revision))
+            .map((r) => policyView(r, today));
+          return { policies: records, matrix: policyMatrix(records, today) };
+        }
+        const change = changePolicy(body, policies.get(body.id), allowed);
+        await append(change);
+        return { id: change.id, revision: change.revision, archived: change.archived };
+      }
+      if (body.action === 'cashflow-period') {
+        const byDraft = new Map(drafts.map((d) => [d.draft, d]));
+        const indexed = committed.map((c) => ({ commit: c, draft: byDraft.get(c.draft) }));
+        // Pick the newest revision that covers each requested month BEFORE applying revocation;
+        // a revoked correction must not resurrect that month's older data.
+        const checked = new Map<string, Facts>();
+        return cashflowPeriod(body.from, body.through, (month) => {
+          const row = indexed.findLast(
+            ({ draft }) =>
+              draft &&
+              draft.input.from.slice(0, 7) <= month &&
+              month <= draft.input.asOf.slice(0, 7)
+          );
+          if (!row?.draft || !allowed(row.commit.version)) return null;
+          const v = row.commit.version;
+          if (!checked.has(v)) checked.set(v, read(v));
+          return checked.get(v)!;
+        });
+      }
       if (body.action === 'open') {
         const baseline = events.findLast((e) => e.kind === 'baseline');
         const current = head && allowed(head) ? head : null;

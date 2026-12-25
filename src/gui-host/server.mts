@@ -46,7 +46,7 @@ import {
   confirmSuggestedConversationMemory
 } from '../owner-memory/conversation-capture.mjs';
 import { ownerToolCatalog } from './tool-catalog.mts';
-import { projectMemoryActionCard } from '../actions/workspace-card.mts';
+import { projectMemoryActionCard, projectScheduleActionCard } from '../actions/workspace-card.mts';
 import { isResearchSkillChoice } from '../finance/financial-analysis-methods.mts';
 import {
   INPUT_CHART_SKILL,
@@ -76,7 +76,7 @@ import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:
 import type { Dirent } from 'node:fs';
 import { createServer } from 'node:http';
 import { isDeepStrictEqual } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -104,6 +104,8 @@ import {
   dailyWatchConfigVersion,
   inspectResearchProject,
   inspectResearchTask,
+  submitResearchTask,
+  workResearchTask,
   maintainOwnerGuiAdmission,
   readProjectJson,
   supportsOwnerFreeform,
@@ -121,7 +123,7 @@ import {
   OWNER_LINKED_PDF_LOCAL_MISS,
   OWNER_LINKED_PDF_INDEXED_CELLS,
   prepareOwnerSearch
-} from './owner-web.mts';
+} from '../web/owner.mts';
 import { prepareOwnerDailyDigest } from './daily-digest-delivery.mts';
 import { prepareBriefCopy, prepareScheduledSmtp } from '../schedule/smtp.mts';
 import {
@@ -134,6 +136,8 @@ import {
 } from '../schedule/report-email.mts';
 import { openPostgresDailyWatch } from './daily-postgres.mts';
 import { DAILY_TIME_ZONE, dailySlot } from './daily-watch.mts';
+import { readOwnerScheduleProposal } from '../schedule/owner-proposal.mts';
+import { compileSchedulePrompt, SCHEDULE_COMPILATION } from '../schedule/compile-prompt.mts';
 import type { ScheduledWatchRunBinding } from './daily-scheduled-grant-binding.mts';
 import {
   dailyBriefDiagnostics,
@@ -226,6 +230,7 @@ type WebSubmission = {
   skillId?: string;
   approveGeminiPublic?: true;
   ownerMemoryCapture?: ConversationBinding;
+  enableOwnerScheduleProposal?: true;
   materialSelectionId?: string;
   authorization?: {
     ownerData?: 'fundlix-public-sofr@1' | 'fundlix-owner-sources@1';
@@ -249,6 +254,7 @@ function submitWebTurn(binding: WebSubmission): Promise<SubmittedTurn> {
     skillId: undefined,
     approveGeminiPublic: undefined,
     enableOwnerClarification: undefined,
+    enableOwnerScheduleProposal: undefined,
     ownerMemoryCapture: undefined,
     ...binding
   });
@@ -385,6 +391,8 @@ const assets = new Map([
   ['/markdown.mjs', ['markdown.mjs', 'text/javascript']],
   ['/markdown-citations.mjs', ['markdown-citations.mjs', 'text/javascript']],
   ['/planning-panel.mjs', ['planning-panel.mjs', 'text/javascript']],
+  ['/household-funds.mjs', ['household-funds.mjs', 'text/javascript']],
+  ['/household-finance.mjs', ['household-finance.mjs', 'text/javascript']],
   ['/household-entry.mjs', ['household-entry.mjs', 'text/javascript']],
   ['/portfolio-intent.mjs', ['portfolio-intent.mjs', 'text/javascript']],
   ['/answer-sources.mjs', ['answer-sources.mjs', 'text/javascript']],
@@ -1105,6 +1113,9 @@ async function openWorkspace(
   }
   async function detail(conversationId: string, req: IncomingMessage, paging?: Paging) {
     const messages = [];
+    // Read the saved Watch ledger at most once for this page, and only if
+    // an actual structured proposal needs its original write receipt.
+    let scheduleReadback: ReturnType<NonNullable<typeof accountDaily>['list']> | undefined;
     const isWorking = (messageId?: string) =>
       messageId !== undefined && working.has(workKey(conversationId, messageId));
     const options = { projectDir, conversationId, isWorking };
@@ -1149,6 +1160,51 @@ async function openWorkspace(
             );
         } catch {}
       }
+      let scheduleProposal;
+      if (
+        accountDaily &&
+        input.enableOwnerScheduleProposal &&
+        run &&
+        Number.isSafeInteger(m.scheduleProposalAnchor) &&
+        (await accountOwnerSession?.(req)?.())
+      ) {
+        const proposal = readOwnerScheduleProposal(
+          run.snapshot,
+          m.scheduleProposalAnchor!,
+          {
+            projectId: demo.projectId,
+            conversationId,
+            messageId: m.messageId
+          },
+          run.status
+        );
+        if (proposal?.kind === 'draft') {
+          try {
+            scheduleReadback ??= accountDaily.list();
+            const saved = (await scheduleReadback).find((item) => item.id === proposal.requestId);
+            // The proposal is historical; the ledger is authoritative after confirmation,
+            // including subsequent edits or archive. Never show the original draft as live.
+            scheduleProposal = saved
+              ? {
+                  kind: 'draft' as const,
+                  requestId: proposal.requestId,
+                  status: 'saved' as const,
+                  compilation: proposal.compilation,
+                  question: saved.originalQuestion ?? saved.question,
+                  localTime: saved.localTime,
+                  ...(saved.onceOn ? { onceOn: saved.onceOn } : {}),
+                  ...(saved.originalQuestion && saved.question !== saved.originalQuestion
+                    ? { compiledPrompt: saved.question }
+                    : {}),
+                  enabled: saved.enabled,
+                  ...(saved.archived ? { archived: true as const } : {})
+                }
+              : { ...proposal, status: 'draft' };
+          } catch {
+            scheduleProposal = { ...proposal, status: 'unknown' };
+          }
+        } else if (proposal) scheduleProposal = proposal;
+      }
       const attachment =
         acceptsPdf && input.sourceManifestSha256 && !sourceFor(input.sourceManifestSha256)
           ? await pdfAttachment(conversationId, input.sourceManifestSha256)
@@ -1184,10 +1240,14 @@ async function openWorkspace(
           else canAnswer = question?.view.state === 'waiting';
         }
       }
-      const memoryAction = projectMemoryActionCard(memoryCapture);
+      const actionCards = [
+        projectMemoryActionCard(memoryCapture),
+        projectScheduleActionCard(scheduleProposal)
+      ].filter((card) => card !== undefined);
       messages.push({
         ...(memoryCapture ? { memoryCapture } : {}),
-        ...(memoryAction ? { actionCards: [memoryAction] } : {}),
+        ...(scheduleProposal ? { scheduleProposal } : {}),
+        ...(actionCards.length ? { actionCards } : {}),
         id: m.messageId,
         runId: m.runId,
         ...(source
@@ -2026,6 +2086,142 @@ async function openWorkspace(
       // Only the authenticated mount's own Project can satisfy it.
       if (requestedTimelineScope !== undefined && requestedTimelineScope !== timelineScope)
         return send(412, { error: 'OWNER_TIMELINE_WORKSPACE_CHANGED' }, undefined, timelineHeaders);
+      // A direct, one-round owner-requested prompt compiler is not a normal chat
+      // turn. Its own immutable Project Run is the only readback/usage authority.
+      const compileRequest = /^\/api\/daily-watch\/compile(?:\/(p[0-9a-f]{32}))?$/u.exec(target);
+      if (compileRequest) {
+        if (
+          !accountDaily ||
+          !primaryOwner ||
+          !live ||
+          processRole !== 'web' ||
+          !timelineScope ||
+          !(await accountOwnerSession?.(req)?.())
+        )
+          reject(404, 'NOT_FOUND');
+        if (requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+        const readCompile = async (requestId: string, question?: string) => {
+          let found;
+          try {
+            found = await inspectResearchTask({
+              projectDir,
+              runId: 'schedule-prompt-' + requestId
+            });
+          } catch (error) {
+            if (errorCode(error) === 'ENOENT') return null;
+            throw error;
+          }
+          const { definition, run } = found;
+          if (
+            definition.projectId !== demo.projectId ||
+            definition.ownerScheduleCompile !== SCHEDULE_COMPILATION ||
+            (question !== undefined && definition.question !== question)
+          )
+            reject(409, 'GUI_SCHEDULE_COMPILE_CONFLICT');
+          const settled =
+            !working.has('schedule-compile/' + requestId) &&
+            run?.snapshot.phase === 'terminal' &&
+            run.status === run.snapshot.status &&
+            ['completed', 'failed', 'cancelled'].includes(run.status);
+          const prompt =
+            settled &&
+            run?.status === 'completed' &&
+            run.snapshot.rounds === 1 &&
+            run.rootUsage.model === 1 &&
+            run.rootUsage.tool === 0
+              ? compileSchedulePrompt(run.snapshot.answer)
+              : null;
+          return {
+            requestId,
+            runId: definition.runId,
+            status: prompt
+              ? ('compiled' as const)
+              : settled
+                ? ('unconfirmed' as const)
+                : ('pending' as const),
+            ...(prompt ? { compiledPrompt: prompt } : {})
+          };
+        };
+        if (req.method === 'GET' && compileRequest[1]) {
+          const found = await readCompile(compileRequest[1]);
+          if (!found) reject(404, 'NOT_FOUND');
+          return send(200, found, undefined, timelineHeaders);
+        }
+        if (req.method !== 'POST' || compileRequest[1]) reject(405, 'METHOD_NOT_ALLOWED');
+        const input = await inputFor(req);
+        if (
+          !exact(input, ['question', 'requestId']) ||
+          typeof input.requestId !== 'string' ||
+          !/^p[0-9a-f]{32}$/u.test(input.requestId) ||
+          typeof input.question !== 'string' ||
+          !input.question ||
+          input.question !== input.question.trim() ||
+          input.question.length > 3000 ||
+          Buffer.byteLength(input.question) > 12000 ||
+          input.question.includes('\0') ||
+          Buffer.from(input.question).toString() !== input.question
+        )
+          reject(400, 'GUI_SCHEDULE_COMPILE_INVALID');
+        if (privateHoldingIntent(input.question)) reject(400, 'LOCAL_PORTFOLIO_QUERY_REQUIRED');
+        const { requestId, question } = input;
+        const expectedId =
+          'p' +
+          createHash('sha256')
+            .update(JSON.stringify([SCHEDULE_COMPILATION, demo.projectId, question]))
+            .digest('hex')
+            .slice(0, 32);
+        if (requestId !== expectedId) reject(409, 'GUI_SCHEDULE_COMPILE_CONFLICT');
+        const key = 'schedule-compile/' + requestId;
+        reserve(key);
+        try {
+          const prior = await readCompile(requestId, question);
+          if (prior) return send(200, prior, undefined, timelineHeaders);
+          if (
+            !isDeepStrictEqual(
+              (await inspectResearchProject({ projectDir })).config,
+              expectedConfig
+            )
+          )
+            reject(409, wrongProject);
+          const runId = 'schedule-prompt-' + requestId;
+          await submitResearchTask({
+            projectDir,
+            runId,
+            question,
+            sourceManifestSha256: null,
+            enableOwnerScheduleCompile: true,
+            requireUnusedRunId: true,
+            expectedConfigSha256: demo.configSha256,
+            expectedPostgresProjectId: demo.projectId,
+            authorization: { providerApproved: true, dataApproved: true, costApproved: true }
+          });
+          const after = await readCompile(requestId, question);
+          if (!after) reject(503, 'GUI_SCHEDULE_COMPILE_UNCONFIRMED');
+          if (after.status === 'pending') {
+            // Fresh admission only. A duplicate or lost acknowledgement may read
+            // the original Run but must never call workResearchTask a second time.
+            const task = Promise.resolve()
+              .then(() =>
+                workResearchTask({
+                  projectDir,
+                  runId,
+                  apiKey: live.apiKey,
+                  fetchImpl,
+                  ownerAdmission,
+                  expectedLiveConfigSha256: demo.configSha256,
+                  hostSignal: hostSignal.signal
+                })
+              )
+              .catch(() => {})
+              .finally(() => working.delete(key));
+            working.set(key, task);
+          }
+          return send(202, after, undefined, timelineHeaders);
+        } finally {
+          submitting.delete(key);
+        }
+      }
       if (pathname === '/api/owner-timeline') {
         if (!timelineScope) reject(404, 'NOT_FOUND');
         if (req.method !== 'GET' && req.method !== 'HEAD') reject(405, 'METHOD_NOT_ALLOWED');
@@ -2332,6 +2528,7 @@ async function openWorkspace(
               ...(acceptsPdf ? ['pdf-attachment'] : []),
               ...(materialPreflight ? ['research-material-preflight'] : []),
               ...(daily ? ['daily-watch'] : []),
+              ...(accountDaily && primaryOwner && live ? ['owner-schedule-compile'] : []),
               ...(freeform ? ['deep-research', 'research-intent'] : []),
               ...(chartAvailable ? ['financial-chart-skill'] : []),
               ...(chartAuto || agentChart ? ['financial-chart-auto'] : [])
@@ -2535,6 +2732,15 @@ async function openWorkspace(
           30
         );
         return send(200, { activeGrantId, delivery: 'research-only' });
+      }
+      const archiveWatch = /^\/api\/daily-watch\/(w[0-9a-f]{24})\/archive$/.exec(target);
+      if (archiveWatch && accountDaily) {
+        // The signed-in mount chooses the Project. Reject a stale page from
+        // another workspace, even if it happens to carry the same Watch ID.
+        if (!timelineScope || requestedTimelineScope !== timelineScope)
+          reject(412, 'OWNER_TIMELINE_WORKSPACE_CHANGED');
+        if (!exact(await inputFor(req), [])) reject(400, 'GUI_DAILY_WATCH_INVALID');
+        return send(200, await accountDaily.archive(archiveWatch[1]));
       }
       const cancelOnce = /^\/api\/daily-watch\/(w[0-9a-f]{24})\/cancel-once$/.exec(target);
       if (cancelOnce && accountDaily) {
@@ -2881,8 +3087,20 @@ async function openWorkspace(
             priorInput?.ownerMemoryCaptureBinding !== ownerCaptureBinding(ownerMemoryCapture)
           )
             reject(409, 'GUI_MEMORY_CAPTURE_AUTHORITY_CHANGED');
+          const enableOwnerScheduleProposal = retry
+            ? priorInput?.enableOwnerScheduleProposal
+            : accountDaily &&
+                sourceId === null &&
+                !attachment &&
+                !selectionId &&
+                !answerReference &&
+                !input.approveGeminiPublic &&
+                (await accountOwnerSession?.(req)?.())
+              ? (true as const)
+              : undefined;
           const m = await submitWebTurn({
             projectDir,
+            enableOwnerScheduleProposal,
             conversationId,
             messageId: input.messageId,
             ...(answerReference ? { answerReference } : {}),

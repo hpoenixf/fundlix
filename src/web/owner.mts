@@ -1,4 +1,4 @@
-import type { acquireApprovedWebPdf } from '../web/transport.mts';
+import type { acquireApprovedWebPdf } from './transport.mts';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -8,22 +8,21 @@ import {
   webTextPageSizes
 } from '../artifacts/web-text-pages.mts';
 import { createHash } from 'node:crypto';
-import { acquireProjectWebSources, inspectWebAcquisition } from '../web/acquisition.mts';
-import { extractWebPdfLinks } from '../web/extraction.mts';
+import { acquireProjectWebSources, inspectWebAcquisition } from './acquisition.mts';
+import { extractWebPdfLinks } from './extraction.mts';
 import { LINKED_PDF_NATIVE_TABLES, openLinkedWebPdfOwner } from '../pdf/linked.mts';
 import { loadProjectSources } from '../research-project/sources.mts';
 import { readProjectJson } from '../research-project/project-json.mts';
-import { normalizeWebUrl, ownerDocumentUrl, validateOwnerWebPageInput } from '../web/policy.mts';
-import { OWNER_SEARCH_PROVIDERS, paidSearch } from '../web/search-providers.mts';
-export { OWNER_SEARCH_PROVIDERS };
-import { callYuanbaoSearchMcp } from '../web/yuanbao-search-mcp.mts';
+import { normalizeWebUrl, ownerDocumentUrl, validateOwnerWebPageInput } from './policy.mts';
+import { OWNER_SEARCH_PROVIDERS, paidSearch } from './search-providers.mts';
+import { callYuanbaoSearchMcp } from './yuanbao-search-mcp.mts';
 import { ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
 import {
   ORIGINAL_READ_OUTCOME,
   heldOriginalRead,
   originalReadValue,
   previousOriginalRead
-} from '../web/original-read-outcome.mts';
+} from './original-read-outcome.mts';
 
 type QueryArgs = { query: string };
 type PageArgs = { url: string };
