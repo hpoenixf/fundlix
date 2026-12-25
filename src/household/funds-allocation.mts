@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { digest, type PortfolioVersion } from '../portfolio-ledger/model.mts';
+import {
+  digest,
+  portfolioValueCoverageComplete,
+  type PortfolioVersion
+} from '../portfolio-ledger/model.mts';
 import type { Facts } from './facts.mts';
 import { householdError } from './history.mts';
 
@@ -104,7 +108,8 @@ export function fundsBoard(
     portfolioAsOf: portfolio?.input.asOf ?? null,
     partial:
       !input?.complete ||
-      !portfolio?.input.complete ||
+      !portfolio ||
+      !portfolioValueCoverageComplete(portfolio.input) ||
       !!input.uncovered.length ||
       overlap.length > 0 ||
       dates.length !== 1 ||

@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { digest, inspectPortfolioInput } from '../src/portfolio-ledger/model.mts';
+import {
+  digest,
+  inspectPortfolioInput,
+  portfolioOverview
+} from '../src/portfolio-ledger/model.mts';
+import { overview } from '../src/household/review.mts';
 import { facts } from '../src/household/facts.mts';
 import {
   fundsBoard,
@@ -94,6 +99,32 @@ test('assign purposes to existing balances once; no automatic advice and member 
       (t) => t.knownCents === null && t.count === 0
     )
   );
+});
+
+test('a partial source account remains partial on the funds board without changing known amounts', async () => {
+  const input = facts.parse(sample());
+  const raw = JSON.parse(await readFile('fixtures/portfolio-ledger/january.json'));
+  raw.asOf = input.asOf;
+  for (const account of raw.accounts)
+    for (const position of account.positions) position.navDate = input.asOf;
+  const published = () => {
+    const { input: holding, anomalies } = inspectPortfolioInput(raw);
+    const snapshot = { versionId: 'portfolio:' + digest(holding), input: holding };
+    return { snapshot, anomalies, board: fundsBoard(input, 'head', snapshot, [], () => true) };
+  };
+  const full = published();
+  assert.equal(full.board.partial, false);
+  assert.equal(portfolioOverview(full.snapshot.input, full.snapshot.versionId).complete, true);
+  raw.accounts[0].complete = false;
+  const incomplete = published();
+  assert.ok(incomplete.anomalies.some((a) => a.code === 'PARTIAL_ACCOUNT'));
+  assert.equal(
+    portfolioOverview(incomplete.snapshot.input, incomplete.snapshot.versionId).complete,
+    false
+  );
+  assert.equal(overview(input, [incomplete.snapshot]).coverage, 'partial');
+  assert.equal(incomplete.board.partial, true);
+  assert.deepEqual(incomplete.board.groupTotals, full.board.groupTotals);
 });
 
 test('matrix counts recorded policies and scheduled annual premiums; not actual payments or coverage adequacy', () => {

@@ -360,13 +360,19 @@ export function statementForKnownValues(input: PortfolioInput): FundStatement | 
       }
     : null;
 }
+// All accounts and their values must be covered before claiming a complete portfolio total.
+export function portfolioValueCoverageComplete(input: PortfolioInput) {
+  return (
+    input.complete &&
+    input.accounts.every((a) => a.complete && a.positions.every((p) => p.valueCents !== null))
+  );
+}
 export function portfolioOverview(input: PortfolioInput, versionId: string) {
   const reconciliation = reconcile(input),
     statement = statementForKnownValues(input);
   const projected = statement ? projectFundStatement(statement) : null;
   const rows = rowEvidence(versionId, input);
-  const complete =
-    input.complete && input.accounts.every((a) => a.complete) && reconciliation.missingValues === 0;
+  const complete = portfolioValueCoverageComplete(input);
   return {
     schemaVersion: 'portfolio-ledger-overview@1',
     versionId,
@@ -574,8 +580,7 @@ export function portfolioLookThrough(
       };
     })
   );
-  const complete =
-    reconciliation.missingValues === 0 && input.complete && input.accounts.every((a) => a.complete);
+  const complete = portfolioValueCoverageComplete(input);
   return {
     ...projected,
     schemaVersion: 'portfolio-ledger-look-through@1',

@@ -1,5 +1,8 @@
 import { balances, monthView, type Facts } from './facts.mts';
-import type { PortfolioVersion } from '../portfolio-ledger/model.mts';
+import {
+  portfolioValueCoverageComplete,
+  type PortfolioVersion
+} from '../portfolio-ledger/model.mts';
 
 export function overview(input: Facts, versions: PortfolioVersion[]) {
   const accounts = new Set(input.balances.map((b) => b.id));
@@ -10,14 +13,13 @@ export function overview(input: Facts, versions: PortfolioVersion[]) {
   const unique = [...new Map(versions.map((v) => [v.versionId, v])).values()];
   for (const v of unique) {
     if (v.input.asOf > input.asOf) throw Error('Future snapshot');
-    if (!v.input.complete) partial = true;
+    if (!portfolioValueCoverageComplete(v.input)) partial = true;
     for (const a of v.input.accounts) {
       if (accounts.has(a.accountId)) duplicates.add(a.accountId);
       accounts.add(a.accountId);
-      if (!a.complete) partial = true;
       for (const p of a.positions) {
-        if (p.valueCents === null) partial = true;
-        else if (p.bucket === 'cash') cash += p.valueCents;
+        if (p.valueCents === null) continue;
+        if (p.bucket === 'cash') cash += p.valueCents;
         else securities += p.valueCents;
       }
     }
