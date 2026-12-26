@@ -15,12 +15,18 @@ import { ownerDataAuthority } from '../data/owner-readonly.mjs';
 import { openPostgresBetterAuth, type PostgresAccountDatabaseOptions } from './postgres.mts';
 import {
   accountProjectBasename,
+  accountRequestOrigin,
   accountRequestSession,
   canonicalAccountOrigin,
   MAX_ACCOUNT_WORKSPACES,
   startAccountSite,
   type AccountWorkspace
 } from './site.mts';
+import {
+  configuredAccountOriginAliases,
+  type AccountOriginAliases
+} from '../gui-host/origin-policy.mts';
+import type { IncomingMessage } from 'node:http';
 
 type Owner = Readonly<{ subject: string; projectId: string }>;
 type LiveOwner = Readonly<{
@@ -41,6 +47,7 @@ interface PostgresAccountSiteOptions extends PostgresAccountDatabaseOptions {
   readonly loginMode?: 'single-password';
   readonly ownerOpenAI?: LiveOwner;
   readonly ownerData?: OwnerData;
+  readonly appOriginAliases?: AccountOriginAliases;
 }
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -60,7 +67,8 @@ function parse(value: unknown): PostgresAccountSiteOptions {
         'storeId',
         ...(Object.hasOwn(value, 'loginMode') ? ['loginMode'] : []),
         ...(Object.hasOwn(value, 'ownerOpenAI') ? ['ownerOpenAI'] : []),
-        ...(Object.hasOwn(value, 'ownerData') ? ['ownerData'] : [])
+        ...(Object.hasOwn(value, 'ownerData') ? ['ownerData'] : []),
+        ...(Object.hasOwn(value, 'appOriginAliases') ? ['appOriginAliases'] : [])
       ]
         .sort()
         .join(',') ||
@@ -146,6 +154,9 @@ function parse(value: unknown): PostgresAccountSiteOptions {
     ids.add(owner.projectId);
     owners.push({ subject: owner.subject, projectId: owner.projectId });
   }
+  const appOriginAliases = Object.hasOwn(value, 'appOriginAliases')
+    ? configuredAccountOriginAliases(value.origin, value.appOriginAliases, ownerOpenAI?.environment)
+    : undefined;
   return {
     origin: value.origin,
     projectRoot: value.projectRoot,
@@ -156,7 +167,8 @@ function parse(value: unknown): PostgresAccountSiteOptions {
     owners,
     ...(value.loginMode === 'single-password' ? { loginMode: value.loginMode } : {}),
     ...(ownerOpenAI ? { ownerOpenAI } : {}),
-    ...(ownerData ? { ownerData } : {})
+    ...(ownerData ? { ownerData } : {}),
+    ...(appOriginAliases ? { appOriginAliases } : {})
   };
 }
 
@@ -293,6 +305,12 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
         projectDir,
         expectedExistingProjectId: projectId,
         origin: config.origin,
+        ...(config.appOriginAliases
+          ? {
+              accountOriginAliases: config.appOriginAliases.origins,
+              accountOwnerOrigin: (req: IncomingMessage) => accountRequestOrigin(req, subject)
+            }
+          : {}),
         ...(config.ownerOpenAI
           ? await existingOwnerOpenAIMount(
               config.ownerOpenAI,
@@ -313,6 +331,7 @@ export async function startPostgresAccountSite(input: PostgresAccountSiteOptions
     }
     const site = await startAccountSite({
       origin: config.origin,
+      ...(config.appOriginAliases ? { originAliases: config.appOriginAliases.origins } : {}),
       port: config.port,
       auth,
       ...(auth.singleAccountEmail !== undefined
