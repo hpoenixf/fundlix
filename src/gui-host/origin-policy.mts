@@ -50,10 +50,11 @@ export function accountOriginPolicy(primary: string, aliases: readonly string[] 
           (n, value, index) => n + Number(index % 2 === 0 && value.toLowerCase() === name),
           0
         );
-      if (count('host') !== 1 || count('origin') > 1 || typeof req.headers.host !== 'string')
+      const originCount = count('origin');
+      if (count('host') !== 1 || originCount > 1 || typeof req.headers.host !== 'string')
         throw forbidden();
       const selected = byHost.get(req.headers.host);
-      if (!selected || (req.headers.origin && req.headers.origin !== selected)) throw forbidden();
+      if (!selected || (originCount === 1 && req.headers.origin !== selected)) throw forbidden();
       return new URL(selected);
     }
   });

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { scheduleRows, readScheduleManagement } from '../dist/browser/schedule-management-page.mjs';
+import {
+  scheduleRows,
+  readScheduleManagement,
+  researchQuestionRevisionLabel
+} from '../dist/browser/schedule-management-page.mjs';
 
 test('management has readable status, schedule and last execution for different task kinds', () => {
   const rows = scheduleRows({
@@ -24,7 +28,7 @@ test('management has readable status, schedule and last execution for different 
   assert.equal(rows[0].stateTone, 'positive');
   assert.equal(rows[0].lastRunTone, 'positive');
   assert.equal(rows[0].when, '08:00 · 北京时间');
-  assert.equal(rows[0].lastRun, '2026-12-10 · 已完成');
+  assert.equal(rows[0].lastRun, '2026-12-10 · 已完成 · 当时研究问题版本未核实');
   assert.equal(rows[0].capabilities.edit, true);
   assert.equal(rows[1].title, '邮件摘要');
   assert.equal(rows[1].lastRun, '还没有执行记录');
@@ -62,7 +66,7 @@ test('configuration and latest execution use independent status tones; unknown n
     states.map(([, tone]) => tone)
   );
   assert.equal(rows[0].stateLabel, '已启用');
-  assert.equal(rows[0].lastRun, '2026-12-10 · 未完成');
+  assert.equal(rows[0].lastRun, '2026-12-10 · 未完成 · 当时研究问题版本未核实');
   assert.equal(rows[0].lastRunTone, 'error');
   assert.equal(rows.at(-1).stateLabel, '等待更新');
 });
@@ -154,12 +158,12 @@ test('reads the required list first before opening a competing details connectio
     readMain: async () => {
       calls.push('main');
       await held;
-      return { items: [{ kind: 'daily-watch', id: 'watch' }] };
+      return { items: [{ kind: 'daily-watch', id: 'watch', questionRevision: 1 }] };
     },
     readDetails: async () => {
       calls.push('details');
       return {
-        items: [{ id: 'watch', question: '合成追踪' }],
+        items: [{ id: 'watch', question: '合成追踪', questionRevision: 1 }],
         digest: { available: true }
       };
     }
@@ -201,5 +205,97 @@ test('failed, stale or unavailable details cannot erase the verified required li
       readDetails: () => assert.fail('redundant detail fetch')
     }),
     /authoritative list unavailable/
+  );
+});
+
+test('historical question revisions are visible, but do not stand for the whole task configuration', () => {
+  const item = { kind: 'daily-watch', id: 'fixture', state: 'enabled', questionRevision: 3 };
+  const rows = scheduleRows({
+    schemaVersion: 'schedule-management-view@1',
+    items: [1, 3, undefined, 5].map((questionRevision) => ({
+      ...item,
+      latest: { date: '2026-12-10', state: 'completed', questionRevision }
+    }))
+  });
+  assert.match(rows[0].lastRun, /研究问题第 1 版（旧版）/);
+  assert.match(rows[1].lastRun, /研究问题第 3 版$/);
+  assert.match(rows[2].lastRun, /当时研究问题版本未核实/);
+  assert.match(rows[3].lastRun, /当时研究问题版本未核实/);
+  assert.equal(researchQuestionRevisionLabel(undefined, 1), '当时研究问题版本未核实');
+});
+test('optional later details cannot label the earlier management projection after a question change', async () => {
+  const item = {
+    kind: 'daily-watch',
+    id: 'fixture',
+    state: 'enabled',
+    questionRevision: 1,
+    latest: { date: '2026-12-10', state: 'completed', questionRevision: 1 }
+  };
+  const data = { schemaVersion: 'schedule-management-view@1', items: [item] };
+  const read = (questionRevision, question) =>
+    readScheduleManagement({
+      readMain: async () => data,
+      readDetails: async () => ({ items: [{ id: 'fixture', questionRevision, question }] })
+    });
+  const stale = await read(2, 'different current entity');
+  assert.deepEqual(stale.data, { ...data, detailsUnavailable: true });
+  const current = await read(1, 'same question');
+  assert.equal(current.data.items[0].title, 'same question');
+});
+
+test('unknown revisions cannot attach a Daily Watch label; an immutable once and digest keep their existing behavior', async () => {
+  const items = [
+    { kind: 'daily-watch', id: 'daily', state: 'enabled' },
+    { kind: 'once', id: 'once', state: 'confirmed' },
+    { kind: 'daily-digest', id: 'digest', state: 'enabled' }
+  ];
+  const view = { schemaVersion: 'schedule-management-view@1', items };
+  const details = [
+    { id: 'daily', question: 'unverified later title' },
+    { id: 'once', question: 'immutable one-time title' },
+    { id: 'digest', question: 'not a Watch title' }
+  ];
+  const result = await readScheduleManagement({
+    readMain: async () => view,
+    readDetails: async () => ({ items: details })
+  });
+  assert.equal(result.data.detailsUnavailable, true);
+  assert.equal(result.data.items[0].title, undefined);
+  assert.equal(result.data.items[1].title, 'immutable one-time title');
+  assert.equal(result.data.items[2].title, undefined);
+  for (const malformed of [0, -1, 1.5, '1', null]) {
+    const data = { ...view, items: [{ ...items[0], questionRevision: malformed }] };
+    const checked = await readScheduleManagement({
+      readMain: async () => data,
+      readDetails: async () => ({ items: [{ ...details[0], questionRevision: malformed }] })
+    });
+    assert.equal(checked.data.items[0].title, undefined);
+    assert.equal(checked.data.detailsUnavailable, true);
+  }
+});
+
+test('an immutable once keeps the original date/state and title despite surplus revision metadata', async () => {
+  const once = {
+    kind: 'once',
+    id: 'once',
+    state: 'completed',
+    latest: { date: '2027-03-04', state: 'completed' }
+  };
+  const data = { schemaVersion: 'schedule-management-view@1', items: [once] };
+  const result = await readScheduleManagement({
+    readMain: async () => data,
+    readDetails: async () => ({
+      items: [{ id: 'once', question: 'immutable once', questionRevision: 1 }]
+    })
+  });
+  assert.equal(result.data.items[0].title, 'immutable once');
+  assert.equal(result.data.detailsUnavailable, undefined);
+  assert.equal(scheduleRows(result.data)[0].lastRun, '2027-03-04 · 已完成');
+  assert.equal(
+    scheduleRows({
+      ...data,
+      items: [{ ...once, questionRevision: 1, latest: { ...once.latest, questionRevision: 1 } }]
+    })[0].lastRun,
+    '2027-03-04 · 已完成'
   );
 });

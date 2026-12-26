@@ -32,10 +32,10 @@ import {
 } from './daily-watch.mts';
 import {
   digestRow,
+  digestRowsCurrent,
   validateDigest,
   type DigestConfig,
   type DigestDay,
-  type DigestRow,
   type SlotWatch
 } from './daily-digest.mts';
 import {
@@ -518,6 +518,7 @@ export async function openPostgresDailyWatch(
           `SELECT 1 FROM daily_occurrence o JOIN daily_watch w ON w.id=o.watch_id
         WHERE o.watch_id=$1 AND o.day=$2 AND o.status='completed' AND o.email_state='pending'
         AND NOT o.imported AND w.email_enabled=1 AND o.email_version=$3 AND w.email_version=$3
+        AND w.question_revision=o.question_revision
         AND (NOT $4::boolean OR (w.enabled=1 AND w.email_confirmed_at_ms<=o.instant))`,
           [id, date, version, fullWatchEmail]
         );
@@ -582,16 +583,15 @@ export async function openPostgresDailyWatch(
             )
           ).rows;
           if (!day) return false;
-          const confirmed = new Set(
+          const confirmed = new Map(
             (
-              await tx.query<{ id: string }>('SELECT id FROM daily_watch WHERE digest_version=$1', [
-                version
-              ])
-            ).rows.map((x) => x.id)
+              await tx.query<{ id: string; question_revision: number }>(
+                'SELECT id,question_revision FROM daily_watch WHERE digest_version=$1',
+                [version]
+              )
+            ).rows.map((x) => [x.id, x.question_revision] as const)
           );
-          return (JSON.parse(day.rows_json) as DigestRow[]).every((row) =>
-            confirmed.has(row.watchId)
-          );
+          return digestRowsCurrent(day.rows_json, confirmed);
         }),
       claim: (version: string | null, profile: string | null, autorun: boolean) =>
         perform(false, async (tx) => {
@@ -608,15 +608,26 @@ export async function openPostgresDailyWatch(
             return null;
           const grantStore = await hasScheduledGrantStore(tx);
           const watches = await tx.query<SlotWatch>(
-            `SELECT w.id,w.local_time,w.enabled,w.config_version,w.after_ms,o.status,o.conversation_id,o.message_id,o.run_id
+            `SELECT w.id,w.local_time,w.enabled,w.config_version,w.after_ms,w.question_revision,
+         o.status,o.conversation_id,o.message_id,o.run_id,o.question_revision AS occurrence_question_revision
          FROM daily_watch w LEFT JOIN daily_occurrence o ON o.watch_id=w.id AND o.day=$1
          WHERE w.digest_version=$2 ${grantStore ? 'AND o.scheduled_grant_id IS NULL' : ''} ORDER BY w.local_time,w.position`,
             [date, version]
           );
-          const rows = watches.rows.map((x) => digestRow(x, current, dailySlot, profile, autorun));
+          const entries = watches.rows.map((x) => ({
+            row: digestRow(x, current, dailySlot, profile, autorun),
+            questionRevision: x.question_revision
+          }));
+          const rows = entries.map(({ row }) => row);
+          // Retain consent provenance in the existing internal frozen day.
+          // The returned delivery rows and original outbox identity are unchanged.
+          const frozenRows = entries.map(({ row, questionRevision }) => ({
+            ...row,
+            questionRevision
+          }));
           const result = await tx.query(
             `INSERT INTO daily_digest_day(day,instant,status,recipient_version,rows_json) VALUES ($1,$2,'claimed',$3,$4) ON CONFLICT(scope,day) DO NOTHING`,
-            [date, instant, version, JSON.stringify(rows)]
+            [date, instant, version, JSON.stringify(frozenRows)]
           );
           return result.rowCount === 1 ? { date, rows } : null;
         }),

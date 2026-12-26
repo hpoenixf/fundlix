@@ -34,7 +34,7 @@ Choose by shipped behavior, never by the previous score or remaining budget.
 Every row must have one independently captured original tied to its own Run in the same batch.
 An unknown, missing score, blocked/red-line verdict or runtime/process failure is **never**
 one of the ordinary quality misses allowed by 90%. Keep incomplete and failed receipts; do
-not switch tiers after freezing. The public planner is offline and cannot prove a live run.
+not switch tiers after freezing. Bind the approved cumulative `maxRequestsPerVersion` in the request and plan profile: for a new managed release it is at least the frozen question count and at most 30 (default 30). The current standalone public planner retains its older 200 default for byte-compatible historical inputs; that default is not authority to dispatch. The authorized Stage budget must equal the exact frozen profile, and any later approved repair must keep the original cumulative cap. The public planner is offline and cannot prove a live run.
 
 The layout and field types below still apply, except that the seeded pool must
 have at least the selected number of eligible cases, and `changes` must contain
@@ -134,7 +134,7 @@ node "$OBSERVER_CHECKOUT/integrations/observe.mjs" once "$NEW_PRIVATE_BATCH" \
   --casebook release-casebook.json
 ```
 
-Use an observer build supporting `--casebook` ([Eval #49](https://github.com/hpoenixf/fundlix-eval/pull/49)); substitute `watch` for `once` to score originals as they arrive. With the [opt-in CLI handoff](https://github.com/hpoenixf/fundlix/pull/500), the operator can add `--eval-batch "$NEW_PRIVATE_BATCH"` to an already authorized submission or to `run report` when reading back that same Run. Use only each task's original `runId` and verbatim question file. Do not resubmit a question to fill in a report. The observer's answer verification and offline score do not read provider billing or change the ten-case denominator. No commands here grant spending, permit file sharing, operate on archived batches, or change the fixed-casebook publisher gate.
+Use an observer build supporting `--casebook` ([Eval #49](https://github.com/hpoenixf/fundlix-eval/pull/49)); substitute `watch` for `once` to score originals as they arrive. With the [opt-in CLI handoff](https://github.com/hpoenixf/fundlix/pull/500), the operator can add `--eval-batch "$NEW_PRIVATE_BATCH"` to an already authorized submission or to `run report` when reading back that same Run. Use only each task's original `runId` and verbatim question file. Do not resubmit a question to fill in a report. The observer's answer verification and offline score do not read provider billing or change the frozen batch denominator. No commands here grant spending, permit file sharing, operate on archived batches, or change the fixed-casebook publisher gate.
 
 ## Provider-free verification
 
@@ -148,14 +148,14 @@ The second command additionally exercises generation and byte-identical verifica
 
 ## Optional provider-free rehearsal
 
-`release-preflight-rehearse.mjs` runs the exact projected ten with the pinned public Evaluator and Observer. It does not call a model, access a credential, provision a database, claim a Run, or publish anything. Run it only when an operator wants to inspect the frozen samples. No CI, Stage admission or publisher step requires or consumes its output. The runner copies only byte-verified Eval code into a temporary local directory. Its fake native originals and scores use `sourceType: synthetic-fixture` and never enter the live batch or denominator.
+`release-preflight-rehearse.mjs` runs the exact projected cases with the pinned public Evaluator and Observer. It does not call a model, access a credential, provision a database, claim a Run, or publish anything. Run it only when an operator wants to inspect the frozen samples. No CI, Stage admission or publisher step requires or consumes its output. The runner copies only byte-verified Eval code into a temporary local directory. Its fake native originals and scores use `sourceType: synthetic-fixture` and never enter the live batch or denominator.
 
 Inputs are the same frozen plan, request, and complete bank used by `prepare-native`, plus the fixture file, authorized upstream ref readback, the exact Linux archive from the verified candidate build, its independently observed SHA-256, a fresh extraction of that archive, and a dedicated absolute scratch directory **outside** the candidate, extraction and two Eval checkouts. The candidate checkout must be clean and its HEAD, tree, and package version must match the plan. Although `build` can prepare a planning artifact before the version bump, this optional audit rejects an installed package whose version does not match the plan.
 
 1. Obtain raw, fresh `git ls-remote --exit-code origin refs/heads/release/$VERSION` stdout through the already-authorized GitHub route. Save the one tab-delimited line verbatim. The offline command verifies that the observed ref and commit match the plan; it does not contact GitHub, prove the age or origin of a caller-supplied file, or replace the release workflow’s own ref checks.
 2. Use the [selector commit](https://github.com/hpoenixf/fundlix-eval/tree/5d5c7f2f83ba06f8aa537e71c360c398e110284a) already pinned by the planner, and [Observer commit](https://github.com/hpoenixf/fundlix-eval/tree/5784d8239bef35aae05135d39d3674c36889354c) for this rehearsal. Use separate local checkouts if required. Never silently substitute another installed version.
 3. Write `fundlix-release-rehearsal-fixtures@1`: an object with `schema` and `cases`, exactly one synthetic fixture for every selected projected case and none for unused pool entries. Each fixture has `caseId`, `caseVersion`, `rubricVersion`, `promptSha256`, `rubricSha256` copied from its frozen plan row, plus `positive` and `negative` strings. Use a prompt-compliant, complete positive without a trailing Chinese full stop, and a nonempty one-line answer with a wrong value or omitted field for the negative. These inputs are synthetic examples, not captured original answers.
-4. End each of the four release-linked prompts with one exact, standalone directive: `Output contract: exactly one physical line, without Markdown or extra text.` or `输出契约：整个答案只能是一条物理行，不换行、不加 Markdown 或解释。` Review the rest of the prompt for conflicting prose; the command rejects explicit multi-line directions, but does not infer every possible natural-language constraint. The v2 limit applies to the **whole answer**, not separately to each rubric criterion. Multi-line context in the prompt is fine.
+4. End each release-linked prompt with one exact, standalone directive: `Output contract: exactly one physical line, without Markdown or extra text.` or `输出契约：整个答案只能是一条物理行，不换行、不加 Markdown 或解释。` Review the rest of the prompt for conflicting prose; the command rejects explicit multi-line directions, but does not infer every possible natural-language constraint. The v2 limit applies to the **whole answer**, not separately to each rubric criterion. Multi-line context in the prompt is fine.
 
 ```sh
 # Use absolute paths except for the trusted SHA-256. Use the archive from exact candidate CI, not a tag or a later rebuild.
@@ -167,7 +167,7 @@ Inputs are the same frozen plan, request, and complete bank used by `prepare-nat
 
 The operator verifies the publishing artifact through the existing Actions and installer checks before supplying the checksum. The rehearsal verifies it again and compares the embedded build receipt, package manifest, lock and research CLI entry point to the extracted files. It checks the receipt against the same frozen candidate commit, tree and package version, and compares the lock to the source commit. It does not execute the archive, authenticate the caller-supplied checksum, or attest every file on a modified server. For this comparison, use a fresh extraction rather than a running installation. The archive checksum covers the tarball; comparisons against the extraction sample only the four files listed above.
 
-Successful rehearsal gives a deterministic `fundlix-release-rehearsal-proof@2` with source, plan, projected casebook, fixture, observed-ref, archive, receipt, lock and installed research CLI hashes; the two Eval pins; and counts, not answers. For all ten, the pinned evaluator and observer must agree in five scenarios: correct, wrong or missing, optional final Chinese `。`, an internal newline, and an extra conflicting value. This is evidence about synthetic scoring and those sampled files, not a release qualification, a full installation attestation, or publication approval.
+Successful rehearsal gives a deterministic `fundlix-release-rehearsal-proof@2` with source, plan, projected casebook, fixture, observed-ref, archive, receipt, lock and installed research CLI hashes; the two Eval pins; and counts, not answers. For all frozen cases, the pinned evaluator and observer must agree in five scenarios: correct, wrong or missing, optional final Chinese `。`, an internal newline, and an extra conflicting value. This is evidence about synthetic scoring and those sampled files, not a release qualification, a full installation attestation, or publication approval.
 
 To repeat the opt-in audit, append `--expect-proof "$REHEARSAL_PROOF"` to check the recorded proof against the current inputs. A mismatched plan, fixture, grader, version, ref, archive or sampled installed file makes this command fail closed without a valid proof. That failure does not authorize another paid attempt or add a new publishing or Stage requirement.
 
@@ -215,7 +215,9 @@ node scripts/release-scope-notes.mjs verify-upgrade "$FUNDLIX_CHECKOUT" "$PLAN" 
 
 Expect `UPGRADE_NOTES_MATCHED`. Resolve any mismatch before publishing. The check compares the version, candidate and unique rendered upgrade section. Review other prose separately for contradictions. Historical @1 notes remain readable. This command makes no network calls and leaves the publisher, request format and past releases unchanged.
 
-## Report the three counts without importing previous usage
+<a id="report-the-three-counts-without-importing-previous-usage"></a>
+
+## Report the four counts without importing previous usage
 
 ```sh
 node scripts/release-scope-notes.mjs report "$PLAN" "$RESULT_ROWS"
@@ -233,7 +235,7 @@ node scripts/release-scope-notes.mjs report "$PLAN" "$RESULT_ROWS"
 }
 ```
 
-Other dispatch states are `sent` (confirmed) and `unknown` (not counted as sent). Use `original: {runId, answerSha256}` only for an independently read-back same-Run answer. A scored row's Eval verdict (`pass`/`fail`) binds to that answer hash and the frozen rubric hash. Report sent/original answers/Eval passes separately, alongside planned and unknown. No raw answer, token counts, receipt lookup, price, or previous-version budget belongs in the report. The new per-version ceiling is 200 Astra requests; the frozen batch still has ten cases and permits at most one request per case. Neither the plan nor this report authorizes spending, retries, or release.
+Other dispatch states are `sent` (confirmed) and `unknown` (not counted as sent). Use `original: {runId, answerSha256}` only for an independently read-back same-Run answer. A scored row's Eval verdict (`pass`/`fail`) binds to that answer hash and the frozen rubric hash. Report sent/original answers/Eval passes separately, alongside planned and unknown. No raw answer, token counts, receipt lookup, price, or previous-version budget belongs in the report. A new managed version binds an approved cumulative cap of at most 30 Astra question dispatches; the frozen batch has 10, 20, or 30 distinct cases and permits at most one real dispatch per case. Keep historical 200-request ceilings and their plan bytes unchanged; they do not authorize a new batch. Neither the plan nor this report authorizes spending, retries, or release.
 
 ### Versioned risk and pass-rate policy
 

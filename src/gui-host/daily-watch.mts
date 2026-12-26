@@ -65,6 +65,7 @@ export type OccurrenceRow = {
   message_id: string;
   run_id: string | null;
   question: string;
+  question_revision?: number | null;
   baseline: string | null;
   email_state: string;
   status: string;
@@ -182,17 +183,27 @@ export function watchView(
   history: OccurrenceRow[],
   { emailVersion = null, configVersion = null, digestVersion = null }: ReadOptions
 ) {
+  const oneTime = onceDay(row);
   return {
     ...show(row),
-    ...(Object.hasOwn(row, 'archived_at_ms') && row.archived_at_ms == null && !onceDay(row)
+    ...(!oneTime ? { questionRevision: row.question_revision } : {}),
+    ...(Object.hasOwn(row, 'archived_at_ms') && row.archived_at_ms == null && !oneTime
       ? { canArchive: true as const }
       : {}),
     digestEnabled: row.digest_version != null,
     digestConfirmed: digestVersion !== null && row.digest_version === digestVersion,
     emailConfirmed: emailVersion !== null && row.email_version === emailVersion,
     requiresReview:
-      row.enabled === 1 && row.config_version !== watchVersion(configVersion, onceDay(row)),
-    history: history.map(occurrence)
+      row.enabled === 1 && row.config_version !== watchVersion(configVersion, oneTime),
+    history: history.map((entry) => ({
+      ...occurrence(entry),
+      ...(!oneTime &&
+      typeof entry.question_revision === 'number' &&
+      Number.isSafeInteger(entry.question_revision) &&
+      entry.question_revision > 0
+        ? { questionRevision: entry.question_revision }
+        : {})
+    }))
   };
 }
 export function dueWatch(

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { packagePostgresAssets } from '../scripts/package-postgres-assets.mjs';
 import { migration as memoryMigration } from '../scripts/deploy/postgres-owner-memory.mjs';
-import { postgresAssets, postgresPlan } from '../scripts/postgres-assets.mjs';
+import { definePostgresAsset, postgresAssets, postgresPlan } from '../scripts/postgres-assets.mjs';
 
 const dir = new URL('../scripts/deploy/', import.meta.url);
 const cli = new URL('../scripts/postgres-assets.mjs', import.meta.url);
@@ -78,6 +78,7 @@ test('the release inventory describes the exact shipped SQL, including rendered 
   const first = await readFile(inventory, 'utf8');
   const { schemaVersion, assets } = JSON.parse(first);
   assert.equal(schemaVersion, 'fundlix-postgres-assets@1');
+  assert.ok(assets.every((asset) => !Object.hasOwn(asset, 'transactionMode')));
   assert.deepEqual(
     assets.map(({ file }) => file),
     output(postgresAssets)
@@ -105,4 +106,53 @@ test('the release inventory describes the exact shipped SQL, including rendered 
     first,
     'same build must not add timestamps or machine paths'
   );
+});
+
+test('an explicit source asset transaction mode is carried through packaging without changing SQL', async (t) => {
+  await mkdir('test-output', { recursive: true });
+  const out = await mkdtemp('test-output/pg-assets-mode-');
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const index = postgresAssets.findIndex((asset) => asset.id === 'research-delivery');
+  assert.notEqual(index, -1);
+  const original = postgresAssets[index];
+  const source = await readFile(new URL(original.source, dir));
+  try {
+    for (const transactionMode of ['transactional', 'nontransactional']) {
+      postgresAssets[index] = definePostgresAsset(
+        original.id,
+        original.requires,
+        original.profiles,
+        {
+          transactionMode
+        }
+      );
+      await packagePostgresAssets(out);
+      const { assets } = JSON.parse(await readFile(join(out, 'postgres-assets.json'), 'utf8'));
+      assert.deepEqual(
+        assets.filter((asset) => Object.hasOwn(asset, 'transactionMode')),
+        [
+          {
+            id: original.id,
+            file: original.output,
+            requires: original.requires,
+            profiles: original.profiles,
+            transactionMode,
+            sha256: createHash('sha256').update(source).digest('hex')
+          }
+        ]
+      );
+      assert.deepEqual(await readFile(join(out, original.output)), source);
+    }
+    for (const transactionMode of [null, false, 0, {}, '']) {
+      assert.throws(
+        () =>
+          definePostgresAsset(original.id, original.requires, original.profiles, {
+            transactionMode
+          }),
+        /Expected a nonempty PostgreSQL transaction mode/
+      );
+    }
+  } finally {
+    postgresAssets[index] = original;
+  }
 });

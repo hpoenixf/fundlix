@@ -150,13 +150,17 @@ def check_ci(files, flows, runs, n, sha, repoid, branch):
 def scope(p, n, sha, repoid, owner, *, event=None):
     require(
         p["number"] == n
-        and not p["draft"]
-        and p["state"] == "open"
+        and type(p["draft"]) is bool
+        and p["state"] in ("open", "closed")
         and p["base"]["ref"] == "main"
         and p["base"]["repo"]["id"] == repoid
         and (p["head"].get("repo") or {}).get("id") == repoid
         and p["user"]["id"] == owner
-        and not p["head"]["ref"].startswith("release/"),
+        and not p["head"]["ref"].startswith("release/")
+        and isinstance(p["head"]["sha"], str)
+        and re.fullmatch(r"[0-9a-f]{40}", p["head"]["sha"])
+        and isinstance(sha, str)
+        and re.fullmatch(r"[0-9a-f]{40}", sha),
         "not internal ordinary PR",
     )
     require(
@@ -166,6 +170,13 @@ def scope(p, n, sha, repoid, owner, *, event=None):
         ),
         "hold label",
     )
+    if event == "workflow_run" and (p["draft"] or p["state"] == "closed"):
+        # A normal automatic CI completion cannot authorize a draft or closed
+        # PR. Only after verifying the same owner/repository/branch and hold
+        # boundary may the evaluator return an explicit, successful no-op.
+        print("draft/closed workflow_run:", n, sha, "no merge")
+        return False
+    require(not p["draft"] and p["state"] == "open", "not internal ordinary PR")
     if p["head"]["sha"] != sha and event == "workflow_run":
         # A completed CI event can arrive after an update. Never adopt the new
         # head: it must collect its own review receipt and complete its own CI.
@@ -317,7 +328,11 @@ if __name__ == "__main__":
     def readpr():
         p = api(pr)
         for _ in range(2):
-            if p["state"] != "open" or p.get("mergeable_state") != "unknown":
+            if (
+                p["state"] != "open"
+                or p.get("draft") is True
+                or p.get("mergeable_state") != "unknown"
+            ):
                 break
             time.sleep(1)
             p = api(pr)

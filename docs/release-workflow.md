@@ -6,9 +6,9 @@ Starting with the next release, review the scope **before approving a publish re
 
 - Record the base tag and full candidate commit. For each planned delivery, link the actual diff, issue or PR and its verification. Mark work that is deferred, still partial or not yet tested; it cannot support a release claim.
 - List compatibility changes separately: runtime or installation requirements, CLI/API behavior, defaults, and data or configuration changes. Distinguish verified compatibility from untested paths, and note any operator action needed.
-- Choose and record the version number from the actual scope and compatibility impact. Pin the candidate before sending live questions. Map the four change-specific questions below to the real diff, and verify that the complete frozen question set supports the release claim.
+- Choose and record the version number from the actual scope and compatibility impact. Pin the candidate before sending live questions. Map the frozen change-specific group below to the real diff, and verify that the complete frozen question set supports the release claim.
 
-Use the [offline release preflight and scope review](release-preflight-plan.md) to check the frozen ten cases, candidate version, first-parent PR/Issue coverage and the three report counts. It does not approve publication or consume the previous version’s allowance.
+Use the [offline release preflight and scope review](release-preflight-plan.md) to check the frozen case count, candidate version, first-parent PR/Issue coverage and the four report counts. It does not approve publication or consume the previous version’s allowance.
 
 If the roadmap scope, code, version number, question set or available evidence do not line up, stop before approving or updating `.github/release.json`. Correct the scope, version or cases, then re-pin the affected candidate and recheck; **do not create the tag** while the discrepancy is unresolved. This review is a release preparation step, not a change to GitHub protections or a substitute for the normal publisher. Its introduction does not reopen the already completed cohort.
 
@@ -22,7 +22,7 @@ Starting with the next release, include a versioned change list and link to it f
 
 ## Release acceptance for new Fundlix versions
 
-1. Freeze the release candidate, question set, Run IDs, model and scoring rules before dispatch. Use **GPT-6.3 Astra** (`gpt-6.3-astra`) by default. Each release has its own limit of **200 real test requests**, at most **one per question**. This is a cap, not a target or permission to spend. An in-progress batch keeps its frozen scope; do not pull in earlier versions or run extra questions to replace misses.
+1. Freeze the release candidate, question set, Run IDs, model and scoring rules before dispatch. Use **GPT-6.3 Astra** (`gpt-6.3-astra`) by default. Freeze one approved tier of **10, 20 or 30 live questions**, with at most **one real dispatch per question**. For a new managed version, freeze the approved cumulative `profile.maxRequestsPerVersion` (at least the batch size and at most 30) and require the authorized Stage budget to match it exactly. A 30-question batch exhausts a 30-request version allowance; a new candidate cannot increase that allowance. Older frozen plans retain their original 200-request ceiling, which was not authorization to spend or start additional batches. An in-progress batch keeps its frozen scope; do not pull in earlier versions or run extra questions to replace misses.
 2. Use the authorized native Fundlix CLI path. Retain every attempted question and its original outcome. Read the existing Run's original answer, not a new response. A timeout, unknown result or missing original cannot be promoted to a success or replayed just to improve the batch.
 3. Report four counts for the same frozen batch, in order — **requests sent**, **original answers read back on the same Run**, **original answers passed by public Fundlix Eval**, and **unknown dispatches**. Use the original verdict, not a regrade. An unverified send is not counted as known sent; an unscored or failed answer is not a pass. Record the fixed candidate and rubric alongside the counts.
 4. As each original arrives, score it immediately with [public Fundlix Eval](https://github.com/hpoenixf/fundlix-eval), without resending questions. For a new frozen batch, [prepare its exact release casebook and private CLI handoff](release-preflight-plan.md#prepare-an-opt-in-native-eval-batch). When both the CLI handoff and the matching Eval observer are available, the observer can apply the offline rules as each original arrives or reconcile saved originals later. This is opt-in local scoring, not an online judge or a changed release gate. Historic batches and their verdicts stay unchanged.
@@ -31,15 +31,24 @@ Starting with the next release, include a versioned change list and link to it f
 7. A GitHub Release is not authorization to deploy. Follow the [production server rollout](#production-server-rollout-after-a-stable-release) when the owner requests that stable version. One deployment request covers the automatic preflight and handoff.
 8. Update README, article mappings and deployment claims only to proved scope. Norm/metadata correction is not a product release. Historical tags and measurements remain unchanged.
 
-### Ten questions for each subsequent release
+<a id="ten-questions-for-each-subsequent-release"></a>
 
-Freeze exactly **ten distinct questions** before running the next and later release cohorts:
+### Frozen question tiers for new releases
 
-- **3 fixed basics**: repeat the same core questions across versions.
-- **3 seeded draws from the question bank**: freeze the eligible pool/version, sampling method and seed; save the selected IDs so someone can reproduce the draw. Exclude questions already used in the batch. Do not change the seed or selection after seeing results.
-- **4 questions on this release's changes**: link each one to the specific changed behavior (for example a PR, issue or contract) and state what its original answer should demonstrate.
+The managed plan selects a reviewed tier according to the release risk: ordinary releases default to 20, high-risk releases require 30, and 10 is reserved for eligible low-risk documentation-only scope. An explicit selection must not fall below the computed risk floor.
 
-By default, the Eval rubric tolerates at most one optional terminal Chinese full stop (`。`) on a graded line. Do not silently add other tolerances. Keep the original verdicts for already run batches, including the current one; neither this rubric default nor the 3/3/4 split applies retroactively.
+| Frozen questions | Fixed basics | Seeded draws | Release changes | Minimum qualified at 90% |
+| --- | --- | --- | --- | --- |
+| 10 | 3 | 3 | 4 | 9 |
+| 20 | 5 | 5 | 10 | 18 |
+| 30 | 6 | 6 | 18 | 27 |
+
+- Freeze exactly the selected number of distinct questions. Repeat the selected fixed core questions across versions.
+- Freeze the eligible pool/version, sampling method and seed; save the selected IDs so someone can reproduce the draw. Exclude questions already used in the batch. Do not change the seed or selection after seeing results.
+- Link the selected change-specific questions to the actual changed behavior (for example a PR, issue or contract) and state what their original answers should demonstrate. Tool, GUI and delivery behavior that the answers do not prove needs independent evidence.
+- Freeze the score threshold with the plan. `minPassRateBps` is at least 9000 (90%); `minQualified` is rounded up from the frozen count and threshold. Require all questions sent and their same-Run originals read back, zero unknown dispatches, no blocked or unscored results, and no red-line, runtime or process failure. Ordinary answer-quality misses alone may fall within the frozen threshold; low scores never authorize extra requests.
+
+By default, the Eval rubric tolerates at most one optional terminal Chinese full stop (`。`) on a graded line. Do not silently add other tolerances. Keep the original verdicts and plans for already run batches, including the historical fixed ten-question v2 profile and its 3/3/4 split. Neither the new tiers nor this rubric default applies retroactively.
 
 ## Opt-in GitHub Releases
 
@@ -122,10 +131,10 @@ the field continue to use the existing path.
 ## Optional Eval receipt gate
 
 Leave `evalGate` out for the ordinary process. Publishing makes no additional Eval evidence requests
-by default; the publisher still reviews this release's three acceptance counts and the existing safety
+by default; the publisher still reviews the current managed batch's four acceptance counts and the existing safety
 checks. Here a _receipt_ is a sanitized document about saved originals and Eval verdicts, **not
 provider usage**. The existing optional gate is limited to its pre-registered v2 profile below. Do
-not relabel this release's offline results as that evidence, or enter a later 3/3/4 cohort as
+not relabel this release's offline results as that evidence, or enter a later tiered cohort as
 that fixed casebook. Those cohorts use the reviewed original answers and public Eval scores;
 a gate that accepts their per-version plans would be separate work. An interrupted publication
 cannot drop an Eval gate it previously opted into.

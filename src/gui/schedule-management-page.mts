@@ -26,7 +26,8 @@ type ScheduleItem = {
   localTime?: string;
   scheduledAt?: string;
   timeZone?: string;
-  latest?: { date: string; state: string } | null;
+  questionRevision?: number;
+  latest?: { date: string; state: string; questionRevision?: number } | null;
   capabilities?: { edit?: boolean; cancel?: boolean; delete?: boolean };
 };
 type ScheduleView = {
@@ -35,7 +36,7 @@ type ScheduleView = {
   detailsUnavailable?: boolean;
 };
 type WatchDetails = {
-  items?: { id: string; question: string; originalQuestion?: string }[];
+  items?: { id: string; question: string; originalQuestion?: string; questionRevision?: number }[];
   digest?: { available?: boolean };
 };
 type ScheduleReadOptions = {
@@ -77,6 +78,16 @@ const digestReceipts = {
   empty: ['没有纳入摘要的追踪', 'neutral']
 } as const;
 
+// A question revision is narrower than a complete task configuration. Do
+// not imply that time, delivery or authorization were identical as well.
+function knownQuestionRevision(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+export function researchQuestionRevisionLabel(current: unknown, recorded: unknown) {
+  if (!knownQuestionRevision(current) || !knownQuestionRevision(recorded) || recorded > current)
+    return '当时研究问题版本未核实';
+  return '研究问题第 ' + recorded + ' 版' + (recorded < current ? '（旧版）' : '');
+}
 function latestExecution(item: ScheduleItem) {
   if (!item.latest) return { lastRun: '还没有执行记录', lastRunTone: 'neutral' };
   const { date, state } = item.latest;
@@ -84,7 +95,11 @@ function latestExecution(item: ScheduleItem) {
     item.kind === 'daily-digest' && Object.hasOwn(digestReceipts, state)
       ? digestReceipts[state as keyof typeof digestReceipts]
       : [stateLabel(state), stateTone(state)];
-  return { lastRun: [date, label].filter(Boolean).join(' · '), lastRunTone };
+  const identityLabel =
+    item.kind === 'daily-watch'
+      ? researchQuestionRevisionLabel(item.questionRevision, item.latest.questionRevision)
+      : null;
+  return { lastRun: [date, label, identityLabel].filter(Boolean).join(' · '), lastRunTone };
 }
 
 function scheduleTime(item: ScheduleItem) {
@@ -345,17 +360,30 @@ export async function readScheduleManagement({
   if (!readDetails || !isCurrent()) return { data, digestAvailable: false };
   try {
     const watch = await readDetails();
-    const labels = new Map(
-      (watch?.items ?? []).map((item) => [item.id, item.originalQuestion ?? item.question])
-    );
+    const labels = new Map((watch?.items ?? []).map((item) => [item.id, item]));
+    let staleLabels = false;
+    const items = data.items.map((item) => {
+      if (item.kind !== 'daily-watch' && item.kind !== 'once') return item;
+      const detail = labels.get(item.id);
+      if (!detail) return item;
+      // The optional second GET can observe a recurring edit after the
+      // management read. A one-time Watch remains immutable by its ID.
+      if (
+        item.kind === 'daily-watch' &&
+        (!knownQuestionRevision(item.questionRevision) ||
+          !knownQuestionRevision(detail.questionRevision) ||
+          item.questionRevision !== detail.questionRevision)
+      ) {
+        staleLabels = true;
+        return item;
+      }
+      return { ...item, title: detail.originalQuestion ?? detail.question };
+    });
     return {
       data: {
         ...data,
-        items: data.items.map((item) =>
-          (item.kind === 'daily-watch' || item.kind === 'once') && labels.has(item.id)
-            ? { ...item, title: labels.get(item.id) }
-            : item
-        )
+        items,
+        ...(staleLabels ? { detailsUnavailable: true } : {})
       },
       digestAvailable: watch?.digest?.available === true
     };

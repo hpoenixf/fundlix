@@ -27,6 +27,17 @@ digest covers the rendered SQL, not the generator. An empty `profiles` list
 means the asset is shipped for a capability-specific setup, not selected
 by preview or either qualification profile.
 
+When an application's future asset needs to declare a transaction mode, add
+`{ transactionMode: 'transactional' }` as the optional fourth argument of its
+asset row in `scripts/postgres-assets.mjs` (combine it with `extension` for a
+rendered asset). The packager preserves explicitly declared `transactionMode`
+but omits it for existing undeclared rows; asset bytes and their SHA-256 do
+not change. The managed deployment's independently reviewed plan must bind
+the same mode. Its existing PostgreSQL executor supports the ordinary
+transactional mode only; another declaration, such as `nontransactional`,
+is not an authorization to execute it. The offline selector and packager
+remain inventory tools; actual PostgreSQL validation is separate.
+
 From the release root, list just the preview plan without running SQL:
 
 ```sh

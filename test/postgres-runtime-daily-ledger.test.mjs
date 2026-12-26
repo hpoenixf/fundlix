@@ -765,3 +765,157 @@ test(
     }
   }
 );
+
+// No model or provider is used. This exercises the actual scoped PostgreSQL
+// ledger, a cold reopen and the Worker which owns existing pending delivery.
+test(
+  'PG unsent Watch mail and frozen digest remain bound to the executed question revision',
+  limits,
+  async (t) => {
+    const { projectDir, worker, counters } = await fixture(t);
+    const project = await inspectResearchProject({ projectDir });
+    const db = { workspace: project.projectId, connectionString };
+    await initializeEmptyDaily(projectDir);
+    let now = start;
+    const open = () => openPostgresDailyWatch(projectDir, db, false, () => now);
+    const ledger = await open();
+    const configVersion = dailyWatchConfigVersion(project);
+    const emailVersion = 'injected-owner-mail@1';
+    const digestVersion = 'synthetic-digest';
+    const mail = { configVersion, emailVersion, fullWatchEmail: true };
+    const digest = { configVersion, digestVersion };
+    const one = await ledger.save(
+      { ...question, question: 'Synthetic A', emailEnabled: true },
+      undefined,
+      mail
+    );
+    const two = await ledger.save(
+      { ...question, question: 'Synthetic C', emailEnabled: true },
+      undefined,
+      mail
+    );
+    const firstDigest = await ledger.save(
+      { ...question, question: 'Synthetic D', digestEnabled: true },
+      undefined,
+      digest
+    );
+    const secondDigest = await ledger.save(
+      { ...question, question: 'Synthetic E', digestEnabled: true },
+      undefined,
+      digest
+    );
+    await ledger.digest.save({ enabled: true, localTime: '09:30' }, digestVersion);
+    now = at;
+    const claims = new Map();
+    for (let n = 0; n < 4; n++) {
+      const claim = await ledger.claim(configVersion, { emailVersion, fullWatchEmail: true });
+      assert.ok(claim);
+      claims.set(claim.watchId, claim);
+      await ledger.settlement(claim, 'submitted', 'synthetic-run-' + n);
+      if (claim.watchId !== two.id)
+        await ledger.settlement(claim, 'completed', 'synthetic-run-' + n);
+    }
+    assert.equal(await ledger.claim(configVersion), null);
+    const first = claims.get(one.id),
+      second = claims.get(two.id);
+    const oldDigest = claims.get(firstDigest.id),
+      unchangedDigest = claims.get(secondDigest.id);
+    assert.equal(await ledger.emailConfirmed(one.id, first.date, emailVersion), true);
+    assert.equal(
+      await ledger.emailConfirmed(one.id, first.date, emailVersion, { fullWatchEmail: true }),
+      true
+    );
+    now += 1;
+    await ledger.save({ ...question, question: 'Synthetic B' }, one.id, mail);
+    await ledger.save({ ...question, question: 'Synthetic A' }, one.id, mail);
+    await ledger.save({ ...question, question: 'Synthetic F' }, two.id, mail);
+    // Another process may settle the original run after the edit.
+    await ledger.settlement(second, 'completed', 'synthetic-run-1');
+    await ledger.save({ ...question, question: 'Synthetic D changed' }, firstDigest.id, digest);
+    const cold = await open();
+    for (const claim of [first, second]) {
+      assert.equal(await cold.emailConfirmed(claim.watchId, claim.date, emailVersion), false);
+      assert.equal(
+        await cold.emailConfirmed(claim.watchId, claim.date, emailVersion, {
+          fullWatchEmail: true
+        }),
+        false
+      );
+    }
+    const originalOccurrence = (id) =>
+      dailyTransaction(
+        db,
+        true,
+        async (tx) =>
+          (
+            await tx.query(
+              'SELECT question,question_revision,conversation_id,message_id,run_id,status,email_state FROM daily_occurrence WHERE watch_id=$1',
+              [id]
+            )
+          ).rows[0]
+      );
+    const earlier = await originalOccurrence(one.id);
+    assert.deepEqual(earlier, {
+      question: 'Synthetic A',
+      question_revision: 1,
+      conversation_id: first.conversationId,
+      message_id: first.messageId,
+      run_id: 'synthetic-run-0',
+      status: 'completed',
+      email_state: 'pending'
+    });
+    // Existing Worker must settle not-dispatched without invoking its real
+    // delivery hook, or restarting any already claimed research.
+    const svc = await worker();
+    await svc.sweepDaily();
+    await svc.sweepDaily();
+    assert.deepEqual(counters, { models: 0, mail: 0 });
+    assert.deepEqual(await originalOccurrence(one.id), {
+      ...earlier,
+      email_state: 'not-dispatched'
+    });
+    assert.equal((await originalOccurrence(two.id)).email_state, 'not-dispatched');
+    assert.equal(await cold.eligibleBriefCopy(one.id, first.date, emailVersion), null);
+    now = at + 30 * 60_000;
+    const slot = await cold.digest.claim(digestVersion, configVersion, true);
+    assert.ok(slot);
+    assert.deepEqual(
+      slot.rows.find((row) => row.watchId === firstDigest.id),
+      { watchId: firstDigest.id, localTime: '09:00', status: 'not-run' }
+    );
+    assert.deepEqual(
+      slot.rows.find((row) => row.watchId === secondDigest.id),
+      {
+        watchId: secondDigest.id,
+        localTime: '09:00',
+        status: 'completed',
+        conversationId: unchangedDigest.conversationId,
+        messageId: unchangedDigest.messageId,
+        runId: 'synthetic-run-3'
+      }
+    );
+    assert.equal(
+      (await originalOccurrence(firstDigest.id)).conversation_id,
+      oldDigest.conversationId
+    );
+    assert.equal(await cold.digest.confirmed(slot.date, digestVersion), true);
+    await ledger.save({ ...question, question: 'Synthetic E changed' }, secondDigest.id, digest);
+    await ledger.save({ ...question, question: 'Synthetic E' }, secondDigest.id, digest);
+    assert.equal(await cold.digest.confirmed(slot.date, digestVersion), false);
+    assert.equal(await cold.digest.claim(digestVersion, configVersion, true), null);
+    // A later day's genuinely current question remains eligible only once.
+    now = at + 86400000;
+    const next = await cold.claim(configVersion, { emailVersion, fullWatchEmail: true });
+    assert.equal(next.watchId, one.id);
+    assert.equal(next.revision, 3);
+    await cold.settlement(next, 'completed', 'synthetic-next-day');
+    assert.equal(await cold.emailConfirmed(next.watchId, next.date, emailVersion), true);
+    assert.equal(
+      await cold.emailConfirmed(next.watchId, next.date, emailVersion, { fullWatchEmail: true }),
+      true
+    );
+    await cold.emailSettlement(next, 'accepted');
+    assert.equal(await cold.emailConfirmed(next.watchId, next.date, emailVersion), false);
+    assert.deepEqual(counters, { models: 0, mail: 0 });
+  }
+);

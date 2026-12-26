@@ -17,7 +17,7 @@ export async function packagePostgresAssets(directory) {
     return path;
   }
   const assets = [];
-  for (const { id, source, output, requires, profiles } of postgresAssets) {
+  for (const { id, source, output, requires, profiles, transactionMode } of postgresAssets) {
     const input = new URL('./deploy/' + source, import.meta.url);
     if (!(await lstat(input)).isFile())
       throw new Error('Build accepts an ordinary PostgreSQL migration only');
@@ -29,6 +29,7 @@ export async function packagePostgresAssets(directory) {
       file: output,
       requires,
       profiles,
+      ...(transactionMode === undefined ? {} : { transactionMode }),
       sha256: createHash('sha256')
         .update(await readFile(path))
         .digest('hex')

@@ -229,3 +229,31 @@ test('duplicate Host, duplicate Origin and unsealed GUI mount are rejected', () 
     policy.select({ ...valid, rawHeaders: [...valid.rawHeaders, 'Origin', stageAlias] })
   );
 });
+
+test('read requests require an omitted or exact Origin, not a present empty or malformed header', async (t) => {
+  const { site, auth } = await fixture(stage, stageAlias, t);
+  for (const external of [stage, stageAlias]) {
+    for (const method of ['GET', 'HEAD']) {
+      assert.equal((await send(site, external, '/account/login', { method })).status, 200);
+      assert.equal(
+        (await send(site, external, '/account/login', { method, headers: { Origin: external } }))
+          .status,
+        200
+      );
+      for (const origin of [
+        '',
+        'null',
+        stage === external ? stageAlias : stage,
+        prodAlias,
+        external + '/'
+      ]) {
+        assert.equal(
+          (await send(site, external, '/account/login', { method, headers: { Origin: origin } }))
+            .status,
+          403
+        );
+      }
+    }
+  }
+  assert.deepEqual(auth.requests, []);
+});
