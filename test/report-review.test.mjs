@@ -11,10 +11,18 @@ import {
   readReportReview,
   cancelReportReview
 } from '../src/artifacts/review.mts';
-async function setup(onRequest) {
+async function setup(onRequest, sessionClock) {
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/report-review-'));
-  const original = await runSpecialistDemo({ directory: directory + '/source', onRequest });
+  // These review tests need an immutable synthetic source, not a wall-clock
+  // lease stress test. Explicitly advance the original Session clock only in
+  // the dedicated cold-start/expired-writer cases below.
+  const sourceTime = Date.now();
+  const original = await runSpecialistDemo({
+    directory: directory + '/source',
+    onRequest,
+    sessionClock: sessionClock ?? (() => sourceTime)
+  });
   assert.equal(original.status, 'completed', original.code ?? 'specialist demo did not complete');
   assert.ok(original.receipt?.revisionId, 'specialist demo did not publish its report');
   const request = await prepareReportReview({
@@ -32,15 +40,45 @@ const advice = {
   findings: [],
   unchecked: ['No semantic claim checking in this synthetic fixture.']
 };
-test('a brief cold-start pause still produces one reviewable original', async (t) => {
+test('a brief cold-start pause still produces one reviewable original', async () => {
   let now = Date.now();
-  t.mock.method(Date, 'now', () => now);
+  let requests = 0;
+  const { original, request } = await setup(
+    () => {
+      if (++requests === 1) now += 2000;
+    },
+    () => now
+  );
+  assert.equal(requests, 6);
+  assert.equal(request.packet.revision.revisionId, original.receipt.revisionId);
+});
+test('an unrelated wall-clock jump does not invalidate a synthetic review source', async (t) => {
+  let wallTime = Date.now();
+  t.mock.method(Date, 'now', () => wallTime);
   let requests = 0;
   const { original, request } = await setup(() => {
-    if (++requests === 1) now += 2000;
+    if (++requests === 1) wallTime += 6000;
   });
   assert.equal(requests, 6);
   assert.equal(request.packet.revision.revisionId, original.receipt.revisionId);
+});
+test('the expired original fixture writer still rejects rather than publishes', async () => {
+  await mkdir('test-output', { recursive: true });
+  const directory = await mkdtemp(resolve('test-output/report-review-expiry-'));
+  let now = Date.now();
+  let requests = 0;
+  const original = await runSpecialistDemo({
+    directory: directory + '/source',
+    sessionClock: () => now,
+    onRequest() {
+      if (++requests === 1) now += 6000;
+    }
+  });
+  assert.equal(original.status, 'failed');
+  assert.equal(original.code, 'STALE_WRITER');
+  assert.equal(requests, 1);
+  assert.ok(!original.receipt);
+  assert.equal(original.providerCalls, 0);
 });
 test('review submits without dispatch, executes once, reads immutable original and never republishes', async () => {
   const { directory, original, request } = await setup();
