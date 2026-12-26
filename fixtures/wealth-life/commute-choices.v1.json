@@ -1,0 +1,8 @@
+{
+  "month": "2026-01",
+  "onsiteDays": 12,
+  "options": [
+    { "id": "A", "roundTripMinutes": 70, "dailyCostCents": 900, "monthlyFixedCents": 0 },
+    { "id": "B", "roundTripMinutes": 45, "dailyCostCents": 650, "monthlyFixedCents": 3500 }
+  ]
+}
