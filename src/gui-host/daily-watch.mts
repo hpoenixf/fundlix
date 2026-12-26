@@ -183,20 +183,22 @@ export function watchView(
   history: OccurrenceRow[],
   { emailVersion = null, configVersion = null, digestVersion = null }: ReadOptions
 ) {
+  const oneTime = onceDay(row);
   return {
     ...show(row),
-    questionRevision: row.question_revision,
-    ...(Object.hasOwn(row, 'archived_at_ms') && row.archived_at_ms == null && !onceDay(row)
+    ...(!oneTime ? { questionRevision: row.question_revision } : {}),
+    ...(Object.hasOwn(row, 'archived_at_ms') && row.archived_at_ms == null && !oneTime
       ? { canArchive: true as const }
       : {}),
     digestEnabled: row.digest_version != null,
     digestConfirmed: digestVersion !== null && row.digest_version === digestVersion,
     emailConfirmed: emailVersion !== null && row.email_version === emailVersion,
     requiresReview:
-      row.enabled === 1 && row.config_version !== watchVersion(configVersion, onceDay(row)),
+      row.enabled === 1 && row.config_version !== watchVersion(configVersion, oneTime),
     history: history.map((entry) => ({
       ...occurrence(entry),
-      ...(typeof entry.question_revision === 'number' &&
+      ...(!oneTime &&
+      typeof entry.question_revision === 'number' &&
       Number.isSafeInteger(entry.question_revision) &&
       entry.question_revision > 0
         ? { questionRevision: entry.question_revision }
