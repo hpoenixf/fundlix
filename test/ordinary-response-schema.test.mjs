@@ -7,7 +7,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { openSession } from '../src/session/owner.mts';
 import { run } from '../src/composition/runtime.mts';
-import { responseHash } from '../src/human/response.mts';
+import { responseHash, responseId } from '../src/human/response.mts';
 const base = resolve('test-output');
 async function fresh() {
   await mkdir(base, { recursive: true });
@@ -60,24 +60,59 @@ function opts(store, directory, ordinary = true) {
 }
 async function prepared(ordinary = true, adopted = false) {
   const directory = await fresh();
+  // This fixture qualifies stored response semantics, not wall-clock lease expiry.
+  // Keep Session's original lease duration and fence checks; a slow runner must
+  // not consume the fixture's lease while preparing the state to be tampered with.
+  const leaseClock = Date.now();
+  const clock = () => leaseClock;
   const store = await openSession({
     directory,
+    clock,
     ...(ordinary ? { profile: 'ordinary-response@1' } : {})
   });
-  const out = await run(opts(store, directory, ordinary));
-  if (adopted) {
-    store.receiveResponse({
-      runId: out.runId,
-      questionId: out.questionId,
-      responseId: 'r',
-      text: 'original'
-    });
-    const options = opts(store, directory);
-    options.durable.runId = out.runId;
-    await run(options);
+  try {
+    const out = await run(opts(store, directory, ordinary));
+    assert.equal(
+      out.status,
+      ordinary ? 'awaiting-response' : 'completed',
+      `fixture preparation ${out.status}/${out.code ?? 'no-code'}`
+    );
+    assert.equal(out.code, null);
+    assert.doesNotThrow(() => responseId(out.runId), 'fixture must have an original Run ID');
+    if (ordinary) {
+      assert.doesNotThrow(
+        () => responseId(out.questionId),
+        'fixture must have an original question ID'
+      );
+      const saved = store.inspect(out.runId);
+      assert.equal(saved.status, 'active');
+      assert.equal(saved.owner, null);
+      assert.equal(saved.leaseUntil, 0);
+      assert.equal(saved.snapshot.phase, 'awaiting-response');
+      assert.equal(saved.snapshot.responseQuestion, out.questionId);
+    }
+    if (adopted) {
+      store.receiveResponse({
+        runId: out.runId,
+        questionId: out.questionId,
+        responseId: 'r',
+        text: 'original'
+      });
+      const options = opts(store, directory);
+      options.durable.runId = out.runId;
+      const completed = await run(options);
+      assert.equal(
+        completed.status,
+        'completed',
+        `fixture adoption ${completed.status}/${completed.code ?? 'no-code'}`
+      );
+      assert.equal(completed.runId, out.runId);
+      assert.ok(store.response(out.runId, out.questionId).adoption);
+    }
+    return { directory, out, clock, filename: join(directory, 'session.sqlite') };
+  } finally {
+    store.close();
   }
-  store.close();
-  return { directory, out, filename: join(directory, 'session.sqlite') };
 }
 async function unchangedRejection(f, pattern = /ORDINARY|DEFINITION|CHECKPOINT|SCHEMA/) {
   const before = await readFile(f.filename);
@@ -176,7 +211,7 @@ for (const kind of [
   });
 test('OR-18 working-input reply tampering with recomputed hash is rejected before Gateway dispatch', async () => {
   const f = await prepared();
-  let store = await openSession({ directory: f.directory });
+  let store = await openSession({ directory: f.directory, clock: f.clock });
   store.receiveResponse({
     runId: f.out.runId,
     questionId: f.out.questionId,
