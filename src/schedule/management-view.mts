@@ -118,11 +118,11 @@ export function scheduleManagementView({ once, watch }: ManagementSources) {
   return { schemaVersion: 'schedule-management-view@1' as const, items };
 }
 
-// Account-backed one-time watches already have a scoped occurrence history. Expose
-// the same public date/state pair as daily watches, never the rest of an occurrence.
+// An account one-time Watch is immutable. Keep its public date/state pair,
+// without a recurring research-question revision or the rest of an occurrence.
 export function accountOnceScheduleItem(item: Watch, scheduledDay: string, today: string): Item {
   const last = item.history?.[0];
-  const latest = recent(item.history, item.questionRevision);
+  const latest = recent(item.history);
   return {
     kind: 'once',
     id: item.id,
@@ -138,7 +138,6 @@ export function accountOnceScheduleItem(item: Watch, scheduledDay: string, today
             ? 'missed'
             : 'confirmed'),
     ...(latest?.date ? { latest } : {}),
-    ...(knownRevision(item.questionRevision) ? { questionRevision: item.questionRevision } : {}),
     email: 'not-configured',
     capabilities: { cancel: item.enabled && !last && scheduledDay >= today }
   };

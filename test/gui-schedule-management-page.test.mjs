@@ -273,3 +273,29 @@ test('unknown revisions cannot attach a Daily Watch label; an immutable once and
     assert.equal(checked.data.detailsUnavailable, true);
   }
 });
+
+test('an immutable once keeps the original date/state and title despite surplus revision metadata', async () => {
+  const once = {
+    kind: 'once',
+    id: 'once',
+    state: 'completed',
+    latest: { date: '2027-03-04', state: 'completed' }
+  };
+  const data = { schemaVersion: 'schedule-management-view@1', items: [once] };
+  const result = await readScheduleManagement({
+    readMain: async () => data,
+    readDetails: async () => ({
+      items: [{ id: 'once', question: 'immutable once', questionRevision: 1 }]
+    })
+  });
+  assert.equal(result.data.items[0].title, 'immutable once');
+  assert.equal(result.data.detailsUnavailable, undefined);
+  assert.equal(scheduleRows(result.data)[0].lastRun, '2027-03-04 · 已完成');
+  assert.equal(
+    scheduleRows({
+      ...data,
+      items: [{ ...once, questionRevision: 1, latest: { ...once.latest, questionRevision: 1 } }]
+    })[0].lastRun,
+    '2027-03-04 · 已完成'
+  );
+});

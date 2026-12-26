@@ -96,7 +96,7 @@ function latestExecution(item: ScheduleItem) {
       ? digestReceipts[state as keyof typeof digestReceipts]
       : [stateLabel(state), stateTone(state)];
   const identityLabel =
-    item.kind === 'daily-watch' || (item.kind === 'once' && item.questionRevision !== undefined)
+    item.kind === 'daily-watch'
       ? researchQuestionRevisionLabel(item.questionRevision, item.latest.questionRevision)
       : null;
   return { lastRun: [date, label, identityLabel].filter(Boolean).join(' · '), lastRunTone };
@@ -366,13 +366,13 @@ export async function readScheduleManagement({
       if (item.kind !== 'daily-watch' && item.kind !== 'once') return item;
       const detail = labels.get(item.id);
       if (!detail) return item;
-      // The optional second GET can observe an edit after the management read.
-      // Never label an older read model with a newer research question.
+      // The optional second GET can observe a recurring edit after the
+      // management read. A one-time Watch remains immutable by its ID.
       if (
-        (item.kind === 'daily-watch' &&
-          (!knownQuestionRevision(item.questionRevision) ||
-            !knownQuestionRevision(detail.questionRevision))) ||
-        item.questionRevision !== detail.questionRevision
+        item.kind === 'daily-watch' &&
+        (!knownQuestionRevision(item.questionRevision) ||
+          !knownQuestionRevision(detail.questionRevision) ||
+          item.questionRevision !== detail.questionRevision)
       ) {
         staleLabels = true;
         return item;
