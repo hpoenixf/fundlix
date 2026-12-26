@@ -1,8 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { accountReturns } from './account-returns.mts';
 
+const usage =
+  'Usage: account-returns-cli.mts --example | FILE | - (single-currency, dated external cashflows and balances)';
 const args = process.argv.slice(2);
 try {
+  if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) {
+    console.log(usage);
+    process.exit(0);
+  }
   if (args.length !== 1) throw Error();
   const sample = args[0] === '--example';
   const input = sample
@@ -21,8 +27,6 @@ try {
     )
   );
 } catch {
-  console.error(
-    'Usage: account-returns-cli.mts --example | FILE | - (single-currency, dated external cashflows and balances)'
-  );
+  console.error(usage);
   process.exitCode = 1;
 }

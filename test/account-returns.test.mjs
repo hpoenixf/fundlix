@@ -143,6 +143,21 @@ test('offline CLI example prints the actual computed result and labels it synthe
   );
 });
 
+test('CLI help succeeds on stdout while invalid arguments still fail', () => {
+  const cli = new URL('../src/finance/planning/account-returns-cli.mts', import.meta.url);
+  const run = (...args) =>
+    spawnSync(process.execPath, [cli.pathname, ...args], { encoding: 'utf8' });
+  for (const flag of ['--help', '-h']) {
+    const help = run(flag);
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /^Usage: account-returns-cli\.mts --example \| FILE \| -/);
+    assert.equal(help.stderr, '');
+  }
+  const bad = run('--help', 'extra');
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /^Usage:/);
+});
+
 test('a full loss has period TWR -100% and no finite XIRR root; impossible balance is not presented as a valid TWR', () => {
   const loss = get({ cashflows: [], marks: [], closing: { date: '2026-01-01', valueCents: 0 } });
   assert.equal(loss.twr.rate, -1);
