@@ -21,6 +21,9 @@ const execution = {
   methods: [CLAIM_COMPARISON_METHOD]
 };
 const selection = { question, documents, execution };
+// This fixture exercises ordinary async Child semantics, not lease expiry.
+// Match child-execution.test.mjs; genuine expiry/fence tests use a controlled clock.
+const normalLeaseMs = 5000;
 const call = (id, name, args) => ({ kind: 'calls', calls: [{ id, name, arguments: args }] });
 const spawn = (id) =>
   call(id, 'spawn_child', {
@@ -42,7 +45,7 @@ async function harness(
   const selection = { question, documents, execution: executionConfig };
   await mkdir('test-output', { recursive: true });
   const directory = await mkdtemp(resolve('test-output/async-child-'));
-  let store = await openSession({ directory, leaseMs: 1000 }),
+  let store = await openSession({ directory, leaseMs: normalLeaseMs }),
     token,
     mainCalls = 0,
     childCalls = 0;
@@ -120,7 +123,7 @@ async function harness(
     },
     restart: async () => {
       store.close();
-      store = await openSession({ directory, leaseMs: 1000 });
+      store = await openSession({ directory, leaseMs: normalLeaseMs });
       token = undefined;
     },
     resume: (controls) => run(options(result.runId, controls)),

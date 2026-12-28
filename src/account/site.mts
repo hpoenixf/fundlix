@@ -1,4 +1,6 @@
 import { readBrowserAsset } from '../gui-host/browser-assets.mts';
+import { accountOriginPolicy } from '../gui-host/origin-policy.mts';
+export { canonicalAccountOrigin } from '../gui-host/origin-policy.mts';
 import {
   createServer,
   type IncomingMessage,
@@ -26,6 +28,7 @@ export const MAX_ACCOUNT_WORKSPACES = 16;
 
 export interface AccountSiteOptions {
   origin: string;
+  originAliases?: readonly string[];
   auth: AccountAuth;
   port?: number;
   // Private, server-resolved address of the sole configured credential account.
@@ -65,6 +68,7 @@ const selectedAccountRequests = new WeakMap<
   IncomingMessage,
   {
     subject: string;
+    origin: string;
     current: () => Promise<boolean>;
   }
 >();
@@ -72,6 +76,13 @@ export function accountRequestSession(req: IncomingMessage, expectedSubject: str
   const selected = selectedAccountRequests.get(req);
   return selected?.subject === accountProjectBasename(expectedSubject)
     ? selected.current
+    : undefined;
+}
+// Same sealed request binding as the existing account-session projection.
+export function accountRequestOrigin(req: IncomingMessage, expectedSubject: string) {
+  const selected = selectedAccountRequests.get(req);
+  return selected?.subject === accountProjectBasename(expectedSubject)
+    ? selected.origin
     : undefined;
 }
 const SESSION_COOKIE = '__Secure-open-etf-account.session_token';
@@ -91,24 +102,6 @@ const identityQuery = new Set([
 ]);
 const err = (status: number, code: string) => Object.assign(new Error(code), { status, code });
 
-export function canonicalAccountOrigin(value: string) {
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    throw err(400, 'ACCOUNT_ORIGIN_CONFIG');
-  }
-  if (
-    url.protocol !== 'https:' ||
-    url.origin !== value ||
-    !url.hostname ||
-    url.username ||
-    url.password ||
-    ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  )
-    throw err(400, 'ACCOUNT_ORIGIN_CONFIG');
-  return url;
-}
 export function accountProjectBasename(subject: string) {
   if (typeof subject !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(subject))
     throw err(503, 'ACCOUNT_SUBJECT_UNAVAILABLE');
@@ -131,20 +124,8 @@ function json(
   });
   res.end(method === 'HEAD' ? undefined : bytes);
 }
-function countHeaders(req: IncomingMessage, name: string) {
-  return req.rawHeaders.reduce(
-    (n, value, i) => (i % 2 === 0 && value.toLowerCase() === name ? n + 1 : n),
-    0
-  );
-}
 function checkRequest(req: IncomingMessage, canonical: URL) {
-  if (
-    countHeaders(req, 'host') !== 1 ||
-    req.headers.host !== canonical.host ||
-    countHeaders(req, 'origin') > 1 ||
-    (req.headers.origin && req.headers.origin !== canonical.origin)
-  )
-    throw err(403, 'ACCOUNT_ORIGIN_REQUIRED');
+  // The shared origin policy already established exact Host and Origin.
   const memoryEdit =
     (req.method === 'PATCH' || req.method === 'DELETE') &&
     /^\/api\/owner\/memories\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(req.url ?? '');
@@ -268,7 +249,8 @@ const loginAssets = new Map<string, [string, string]>([
   ['/account/login.css', ['login.css', 'text/css']]
 ]);
 export async function startAccountSite(options: AccountSiteOptions) {
-  const canonical = canonicalAccountOrigin(options?.origin);
+  const policy = accountOriginPolicy(options?.origin, options?.originAliases);
+  const canonical = policy.canonical;
   const {
     auth,
     port = 0,
@@ -335,11 +317,13 @@ export async function startAccountSite(options: AccountSiteOptions) {
   async function handle(req: IncomingMessage, res: ServerResponse) {
     try {
       if (closing) throw err(503, 'ACCOUNT_SITE_CLOSING');
-      const url = checkRequest(req, canonical);
+      const requestOrigin = policy.select(req);
+      const url = checkRequest(req, requestOrigin);
       const operatorProbe = url.pathname === '/api/account/operator-authorization';
       if (
         operatorProbe &&
-        (req.method !== 'GET' ||
+        (requestOrigin.origin !== canonical.origin ||
+          req.method !== 'GET' ||
           req.url !== '/api/account/operator-authorization' ||
           req.headers['sec-fetch-site'] === 'cross-site' ||
           req.headers['sec-fetch-site'] === 'same-site')
@@ -364,7 +348,10 @@ export async function startAccountSite(options: AccountSiteOptions) {
         const presented = chosen.get('cookie');
         if (presented !== null) headers.set('cookie', presented);
         const response = await auth.handler(
-          new Request(url, {
+          // The external exact Host/Origin was checked above. Auth remains the
+          // existing primary internal authority; this is an in-process fixed
+          // route, not a proxy/header rewrite or an external redirect.
+          new Request(new URL(url.pathname, canonical), {
             method: 'POST',
             headers,
             body: await authBody(req, action, singleAccountEmail)
@@ -466,6 +453,7 @@ export async function startAccountSite(options: AccountSiteOptions) {
       if (!subject) throw err(401, 'ACCOUNT_REQUIRED');
       selectedAccountRequests.set(req, {
         subject,
+        origin: requestOrigin.origin,
         current: async () => {
           try {
             if (closing || !chosen.has('cookie')) return false;

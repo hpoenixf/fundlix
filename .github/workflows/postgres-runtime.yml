@@ -151,6 +151,13 @@ jobs:
           test -x "$GUI_PDF_CHROMIUM"
           "$GUI_PDF_CHROMIUM" --version
           export GUI_PDF_CHROMIUM
+          # Reuse the runner's already selected Chrome and pinned driver; no extra install.
+          set -o pipefail
+          GUI_ORIGIN_PLAYWRIGHT="$GUI_PDF_PLAYWRIGHT" GUI_ORIGIN_CHROMIUM="$GUI_PDF_CHROMIUM" \
+            node --test --test-reporter=tap --test-concurrency=1 test/account-origin-alias.test.mjs | tee "$RUNNER_TEMP/account-origin-browser.tap"
+          grep -Eq '^ok [0-9]+ - native browser login isolates host-only sessions across old, alias and environment$' "$RUNNER_TEMP/account-origin-browser.tap"
+          grep -Fx '# fail 0' "$RUNNER_TEMP/account-origin-browser.tap"
+          grep -Fx '# skipped 0' "$RUNNER_TEMP/account-origin-browser.tap"
           bash scripts/acceptance/v118-postgres.sh
       - name: Read the paired project after a clean PostgreSQL restore
         run: bash scripts/acceptance/v118-postgres.sh --restore-project

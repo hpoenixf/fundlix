@@ -84,9 +84,9 @@ test "$(sha256sum "$APP/package-lock.json" | cut -d ' ' -f 1)" = "$EXPECTED_LOCK
   Project 身份读回与数据库侧绑定一致。验证项目没有本次冻结的 N 个 Run 的既有占位或未决请求。
   **查不到可信清单不等于空。** 不改生产配置、不借用生产 Key、不重启任何既有服务。
 - 模型、阶段、用量上限、每题请求上限均符合现有许可。本例固定 **GPT-6.3 Astra / Responses、
-  无 fallback、每题最多一次真实派发**。新版本冻结的 `profile.maxRequestsPerVersion` 至少为本批题数、最多 30，
-  必须与现有受管 Stage 的授权额度精确一致；候选变化不能提高原额度。总计 30 次的版本完成 30 题后没有第二批余量。
-  历史冻结计划（包括旧 200 次保险丝）的上限保持原值，不因此追加授权。本批只按获准的 N 条冻结项串行执行；已生效的常设预发授权可继续使用，不逐题请示。
+  无 fallback、每题最多一次真实派发**。每版默认累计额度为 200 次，本版设为 200 次，单批最多 30 题。新版本冻结的 `profile.maxRequestsPerVersion` 为受管执行器支持且获准的可配置正整数，至少为本批题数，
+  必须与现有受管 Stage 的授权额度精确一致；经授权调整额度或候选变化均不能清除已用次数或未知记录。每批使用同一版本累计账本，剩余次数不自动授权追加批次或额外付费。
+  历史冻结计划的上限保持原值，不因此追加授权。本批只按获准的 N 条冻结项串行执行；已生效的常设预发授权可继续使用，不逐题请示。
   候选或批次不在获准范围内则停在预检。凭据仅由原有受管机制在被批准的执行进程里注入；
   不用终端环境回显、不读取密钥本身、不从别的服务复用认证。来源、工具、权限拒绝及中断恢复另验；
   这组纯文本问题不证明真实工具链或生产部署已经通过。
@@ -141,7 +141,7 @@ node "$FUNDLIX/scripts/release-scope-notes.mjs" report "$PLAN" "$RESULT_ROWS"
 按同一批次报告 **发出 / 原答 / 合格 / 未知**。每题拿到同一 Run 的原答就立即评分。
 分母固定为冻结的 N 道题（10/20/30），缺答也保留。受管验收须全部已发送及读回同 Run 原答，未知为零，
 没有阻断、未评分、红线、运行时或流程故障。冻结阈值至少 90%（默认对应最低 9/18/27 道合格；更高阈值向上取整）；
-只有回答质量失分可占用允许的差额。低分不补发，未知只回读。新版本累计执行不得超过冻结的总请求上限（最多 30 次），历史 200 次保险丝不构成追加授权。真实预发和当版已有门禁满足后，仍由唯一发布者按 [正式发布工作流](../release-workflow.md)
+只有回答质量失分可占用允许的差额。低分不补发，未知只回读。每批最多 30 题，新版本累计执行不得超过获准并冻结的可配置额度（默认 200 次）；后续另获批准的批次仍计入同一版本累计额度，调整额度不清除已用或未知记录，历史计划不变。真实预发和当版已有门禁满足后，仍由唯一发布者按 [正式发布工作流](../release-workflow.md)
 处理发布元数据、tag/Release 与回合并；生产由所有者另发一条 [部署 Issue](../release-workflow.md#production-server-rollout-after-a-stable-release)，自动预检并交接，无需再次放行。
 选题与合约字段见[发布前检查](../release-preflight-plan.md)。
 
@@ -155,5 +155,4 @@ the sole operator submits anything. Never replay an unknown dispatch. Read the o
 same Run, grade immediately with pinned public Eval, and report **sent / originals / passed / unknown**.
 All frozen questions need confirmed sends and same-Run originals, zero unknowns, no blocked or unscored results,
 and no red-line, runtime or process failure. At the default 90% threshold the minimum pass count is 9, 18 or 27;
-only ordinary answer-quality misses may fall within the frozen threshold. Never retry a low score. A new managed version requires an exact frozen and Stage-authorized cumulative cap of at most 30 requests;
-a 30-question batch exhausts that cap. Older frozen 200-request ceilings are retained without any new authorization. Neither an earlier release's score nor a synthetic rehearsal qualifies a candidate. Production is out of scope.
+only ordinary answer-quality misses may fall within the frozen threshold. Never retry a low score. A new managed version defaults to a cumulative allowance of 200 requests; the configured positive integer must cover the batch, be supported by the executor, and match explicit Stage authorization. Each batch has at most 30 questions. Authorized changes retain used and unknown requests in the same cumulative allowance; remaining allowance alone does not authorize another batch or extra spending. Historical frozen plans are unchanged. Neither an earlier release's score nor a synthetic rehearsal qualifies a candidate. Production is out of scope.
