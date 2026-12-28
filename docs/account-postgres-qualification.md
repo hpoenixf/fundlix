@@ -42,6 +42,14 @@ When replacing a reverse-proxy login-page adapter, first deploy the app and upda
 
 Before listening, the server checks the store UUID, requires already provisioned credential subjects, and verifies every pinned existing Project and its PostgreSQL registration. It does not initialize a missing Project, change its configuration or install its database schema. Without an explicit `ownerOpenAI` launch binding, this mounts only the restricted fixture Workspace, with no provider credentials or scheduler. Removing a subject from the operator pins excludes it on restart even if it has an otherwise valid session. Guest remains separate.
 
+## Optional per-environment application origin aliases
+
+The existing primary `origin` stays the internal account, worker, mail and operator identity. For a live Owner with an existing `ownerOpenAI.environment` binding, an optional private `serve` configuration field such as `"appOriginAliases": { "environment": "stage", "origins": ["https://new-stage.example.test"] }` admits explicit HTTPS origins alongside the primary. Leave the field absent until the environment's ingress and alias have been reviewed; this is not a DNS-only cutover.
+
+Before enabling either environment, compare both primary-plus-alias origin sets and reject any overlap. An environment label alone cannot establish domain ownership or prevent a different environment's domain being entered by mistake. The managed ingress must separately require the actual SNI and exact Host to correspond, keep operator authorization on the primary only, and preserve the original Host and Origin when forwarding. Never use wildcard hosts, suffix matches or untrusted forwarded headers to admit an alias. Stage and Production must keep independent account stores and session secrets.
+
+The mounted alias uses the original authenticated Workspace and memory store; it does not install another Worker or credential. Session cookies remain host-only, Secure, HttpOnly and SameSite=Strict. A browser signs in independently on each origin; do not widen the cookie Domain to make an alias appear logged in. Verify the old and alias native login, authenticated workspace, memory and logout behavior, foreign/cross-environment Host and Origin denial and independent session isolation before enabling public traffic. The original managed primary remains available as rollback.
+
 ## Opt in to a single live Owner on an installed account host
 
 The standard Linux archive includes the optional installer and the reviewed manifest/lock, but **does not install or start the Account adapter by default**. On the verified, freshly installed archive directory, use pinned Node 26 and explicitly run:
