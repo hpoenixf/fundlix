@@ -3776,6 +3776,8 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
         sensitive = '请记住我的合成账户余额123元';
       const thirdPersonPreference = '用户偏好答复先给结论，再举例';
       const narrowPreferenceQuestion = '我偏好什么？';
+      const passPreference = 'fixture: prefers concise answers';
+      const passReply = '合成答复：此前自述偏好简洁回答。';
       const seen = [];
       let active = true,
         app;
@@ -3855,11 +3857,13 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
                 content: [
                   {
                     type: 'output_text',
-                    text: references.includes(thirdPersonPreference)
-                      ? '合成答复：此前自述的答复偏好是先给结论，再举例。'
-                      : reference
-                        ? '这是您之前自述的购买记录。'
-                        : '合成答复，不证明已保存。'
+                    text: references.includes(passPreference)
+                      ? passReply
+                      : references.includes(thirdPersonPreference)
+                        ? '合成答复：此前自述的答复偏好是先给结论，再举例。'
+                        : reference
+                          ? '这是您之前自述的购买记录。'
+                          : '合成答复，不证明已保存。'
                   }
                 ]
               };
@@ -4170,6 +4174,145 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       assert.deepEqual(removed.body.removed.sort(), savedAll.map((record) => record.id).sort());
       assert.deepEqual(await originalAnswer(subjects[0], narrowPreferenceQuestion), before);
       assert.deepEqual((await list(subjects[0])).body.memories, []);
+
+      // Pass #305 synthetic handoff only. The isolated test explicitly copies
+      // one previewed preference into the existing Account import operation;
+      // this is not an automatic Pass write, a real account, or a new route.
+      const { previewPassBriefingCopy } =
+        await import('../src/owner-memory/pass-briefing-preview.mts');
+      const { projectMemoryActionCard } = await import('../src/actions/workspace-card.mts');
+      const passQuestion = 'What do I prefer?';
+      const passConversations = new Set();
+      async function passAnswer(subject) {
+        const priorRequests = seen.length;
+        const message = await turn(subject, passQuestion);
+        assert.equal(passConversations.has(message.fixtureConversationId), false);
+        passConversations.add(message.fixtureConversationId);
+        assert.ok(seen.length > priorRequests, 'fresh synthetic provider request required');
+        assert.equal(seen.at(-1).subject, subject);
+        // The existing proposal tool can be offered on an ordinary question.
+        // Eligibility is not a tool invocation or evidence of a memory write.
+        assert.notEqual(message.memoryCapture?.status, 'saved');
+        const answer = await http(
+          app,
+          '/api/conversations/' +
+            message.fixtureConversationId +
+            '/messages/' +
+            message.id +
+            '/body',
+          { subject }
+        );
+        assert.equal(answer.status, 200);
+        return { text: answer.body.body.text, references: seen.at(-1).reference };
+      }
+      const absentPass = { text: '合成答复，不证明已保存。', references: [] };
+      assert.deepEqual(await passAnswer(subjects[0]), absentPass);
+      const beforePassPreview = seen.length;
+      const passPacket = await readFile(
+        new URL('./fixtures/pass-startup-briefing.synthetic.json', import.meta.url),
+        'utf8'
+      );
+      const passPreview = previewPassBriefingCopy(
+        passPacket,
+        {
+          ownerId: 'fixture-owner-agent-integration',
+          memberId: 'fixture-member-main',
+          briefingSha256: '9db8eb50ef68dd06bdb8e8adfdbf8f09807c9ebf0397b8496b30c842d2709592'
+        },
+        ['communication'],
+        []
+      );
+      assert.equal(passPreview.canPersist, false);
+      assert.equal(passPreview.sourceAuthenticated, false);
+      assert.equal(passPreview.localVaultCurrentVerified, false);
+      assert.equal(passPreview.records.length, 2);
+      const [selectedPass] = passPreview.records.filter((r) => r.candidate.status === 'add');
+      assert.equal(passPreview.records.filter((r) => r.candidate.status === 'add').length, 1);
+      assert.equal(selectedPass.candidate.body, passPreference);
+      assert.equal(selectedPass.source.recordId, 'e666d3cc-a953-44ed-97a5-da808c3a183a');
+      assert.equal(selectedPass.source.revision, 1);
+      assert.equal(
+        selectedPass.source.sha256,
+        '7f415334d0aeb6e904dc237a44d9cdb6bef0123eec2ccb8d0ede211eb7932e3d'
+      );
+      assert.equal(selectedPass.canPersist, false);
+      const passTicket = await invoke(subjects[0], { ...generate, scopes: ['communication'] });
+      assert.equal(passTicket.status, 200);
+      // Model a human choosing and pasting the single safe fixture text.
+      const passDraft = await invoke(subjects[0], {
+        action: 'memory_import.preview',
+        assistant: '其他助手',
+        ticket: passTicket.body.ticket,
+        paste: selectedPass.candidate.body
+      });
+      assert.equal(passDraft.status, 200);
+      assert.deepEqual(
+        passDraft.body.cards.map((card) => card.status),
+        ['add']
+      );
+      assert.equal(passDraft.body.cards[0].body, passPreference);
+      assert.deepEqual((await list(subjects[0])).body.memories, []);
+      assert.equal(seen.length, beforePassPreview, 'both previews must not call the provider');
+      assert.deepEqual(await passAnswer(subjects[0]), absentPass);
+      const beforePassConfirm = seen.length;
+      const passConfirm = {
+        action: 'memory_import.confirm',
+        batch: passDraft.body.batch,
+        selected: [0]
+      };
+      assert.equal((await invoke(subjects[1], passConfirm)).status, 400);
+      const passSaved = await invoke(subjects[0], passConfirm);
+      assert.equal(passSaved.status, 200);
+      assert.equal(passSaved.body.batch, passDraft.body.batch);
+      assert.equal(passSaved.body.items.length, 1);
+      const [passItem] = passSaved.body.items;
+      assert.equal(passItem.status, 'saved');
+      assert.equal(passItem.version, 1);
+      assert.equal(passItem.body, passPreference);
+      const passRows = (await list(subjects[0])).body.memories;
+      assert.equal(passRows.length, 1);
+      assert.equal(passRows[0].id, passItem.id);
+      assert.equal(passRows[0].version, passItem.version);
+      assert.equal(passRows[0].body, passItem.body);
+      assert.equal(passRows[0].sha256, createHash('sha256').update(passPreference).digest('hex'));
+      assert.equal(passRows[0].source.kind, 'import');
+      assert.equal(passRows[0].source.ref, 'import:' + passDraft.body.batch + ':0');
+      assert.deepEqual((await list(subjects[1])).body.memories, []);
+      // Test the #968 projection against the independently read-back receipt.
+      // The real import endpoint still returns its native batch/items receipt;
+      // this assertion does not claim that Account import renders action cards.
+      const passCard = projectMemoryActionCard({
+        decision: 'explicit',
+        status: passItem.status,
+        id: passRows[0].id,
+        version: passRows[0].version,
+        body: passRows[0].body
+      });
+      assert.deepEqual(passCard, {
+        schemaVersion: 'workspace-action-card@1',
+        type: 'memory-update',
+        status: 'succeeded',
+        object: { type: 'owner-memory', id: passItem.id },
+        decision: 'explicit',
+        body: passPreference,
+        receipt: { id: passItem.id, version: passItem.version }
+      });
+      assert.equal(seen.length, beforePassConfirm, 'confirmed import must not call the provider');
+      assert.deepEqual(await passAnswer(subjects[0]), {
+        text: passReply,
+        references: [passPreference]
+      });
+      assert.deepEqual(await passAnswer(subjects[1]), absentPass);
+      assert.deepEqual((await list(subjects[0])).body.memories, passRows);
+      assert.deepEqual((await list(subjects[1])).body.memories, []);
+      const passUndo = { action: 'memory_import.undo', batch: passDraft.body.batch };
+      assert.equal((await invoke(subjects[1], passUndo)).status, 400);
+      const passUndone = await invoke(subjects[0], passUndo);
+      assert.equal(passUndone.status, 200);
+      assert.deepEqual(passUndone.body.removed, [passItem.id]);
+      assert.deepEqual((await list(subjects[0])).body.memories, []);
+      assert.deepEqual(await passAnswer(subjects[0]), absentPass);
+      assert.equal(passConversations.size, 5);
 
       const receipt = await turn(subjects[0], write);
       assert.equal(receipt.memoryCapture?.status, 'saved');
