@@ -1,6 +1,8 @@
 {
-  "version": "1.7.0",
-  "source": "4f32a486109ca3c962791f2668cd0d82019fac27",
-  "artifact": 17319228758,
-  "sha256": "5b71fdcc49be993b1222a1e1d67cd45ab4b4626c9c48d7110a20729cdac51721"
+  "version": "2.3.0",
+  "source": "dbe3e24b1a7210645a55e1a7fc53ed9d59e7a2bf",
+  "artifact": 18054468663,
+  "sha256": "4710959feb86d2cedd98b3e3a188f318b7835e3b02c57df80bdb6b2680e9fd90",
+  "merge": "e64886dffd607101b44da59d99fc56b2f84645ba",
+  "publicationRun": 52304080123
 }
