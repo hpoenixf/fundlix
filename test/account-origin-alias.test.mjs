@@ -128,6 +128,23 @@ const signIn = (site, external, headers) =>
 
 test('explicit origin configuration validates exact distinct HTTPS origins and environment', () => {
   assert.deepEqual(accountOriginPolicy(stage, [stageAlias]).origins, [stage, stageAlias]);
+  // Cookies do not distinguish ports, while admission still matches exact Host.
+  assert.throws(() => accountOriginPolicy(stage, [stage + ':8443']));
+  assert.throws(() => accountOriginPolicy(stage, [stageAlias, stageAlias + ':8443']));
+  const differentPort = stageAlias + ':8443';
+  assert.deepEqual(accountOriginPolicy(stage, [differentPort]).origins, [stage, differentPort]);
+  const portPolicy = accountOriginPolicy(stage, [differentPort]);
+  const valid = {
+    rawHeaders: ['Host', new URL(differentPort).host],
+    headers: { host: new URL(differentPort).host }
+  };
+  assert.equal(portPolicy.select(valid).origin, differentPort);
+  assert.throws(() =>
+    portPolicy.select({
+      rawHeaders: ['Host', new URL(stageAlias).host],
+      headers: { host: new URL(stageAlias).host }
+    })
+  );
   assert.deepEqual(
     configuredAccountOriginAliases(stage, { environment: 'stage', origins: [stageAlias] }, 'stage'),
     { environment: 'stage', origins: [stageAlias] }
@@ -136,6 +153,8 @@ test('explicit origin configuration validates exact distinct HTTPS origins and e
     { environment: 'production', origins: [prodAlias] },
     { environment: 'stage', origins: [] },
     { environment: 'stage', origins: [stage] },
+    { environment: 'stage', origins: [stage + ':8443'] },
+    { environment: 'stage', origins: [stageAlias, stageAlias + ':8443'] },
     { environment: 'stage', origins: ['https://*.example.test'] },
     { environment: 'stage', origins: ['http://example.test'] },
     { environment: 'stage', origins: ['https://example.test/path'] },

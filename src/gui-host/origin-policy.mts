@@ -35,9 +35,13 @@ export function accountOriginPolicy(primary: string, aliases: readonly string[] 
     throw badOrigin();
   const canonical = canonicalAccountOrigin(primary);
   const byHost = new Map<string, string>();
+  const hostnames = new Set<string>();
   for (const value of [primary, ...aliases]) {
     const origin = canonicalAccountOrigin(value);
-    if (byHost.has(origin.host)) throw badOrigin();
+    // Browser cookies are host-only, not port-isolated. Distinct configured
+    // origins must also have distinct hostnames. Request matching stays exact.
+    if (hostnames.has(origin.hostname)) throw badOrigin();
+    hostnames.add(origin.hostname);
     byHost.set(origin.host, origin.origin);
   }
   const origins = Object.freeze([...byHost.values()]);
