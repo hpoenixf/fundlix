@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "fundlix-pass-startup-briefing@1",
+  "mode": "synthetic",
+  "authority": "untrusted-memory-data",
+  "ownerId": "fixture-owner-agent-integration",
+  "memberId": "fixture-member-main",
+  "records": [
+    {
+      "recordId": "b2621eba-62a3-49b4-92d3-ad3844fbc935",
+      "revision": 1,
+      "sha256": "d842b102b5721c0b11749a22d74560c0fd7f27159500f47d65b048d76a88c11a",
+      "provenance": {
+        "asOf": "2026-12-01",
+        "evidenceSha256": null,
+        "source": "synthetic-fixture"
+      },
+      "value": {
+        "category": "preference",
+        "confidence": "self-reported",
+        "text": "fixture: only this reserve controls volatility"
+      }
+    },
+    {
+      "recordId": "e666d3cc-a953-44ed-97a5-da808c3a183a",
+      "revision": 1,
+      "sha256": "7f415334d0aeb6e904dc237a44d9cdb6bef0123eec2ccb8d0ede211eb7932e3d",
+      "provenance": {
+        "asOf": "2026-12-01",
+        "evidenceSha256": null,
+        "source": "synthetic-fixture"
+      },
+      "value": {
+        "category": "preference",
+        "confidence": "self-reported",
+        "text": "fixture: prefers concise answers"
+      }
+    }
+  ],
+  "sha256": "9db8eb50ef68dd06bdb8e8adfdbf8f09807c9ebf0397b8496b30c842d2709592"
+}
