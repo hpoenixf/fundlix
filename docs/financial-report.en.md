@@ -13,3 +13,9 @@ node --import ./scripts/financial-report-offline-guard.mjs src/financial-report-
 ```
 
 Open `$DEMO_DIR/report/report.html` in a browser. The report includes comparison tables, a revenue chart and links to the relevant pages of the bundled source PDFs. The same folder contains Markdown, SVG charts and machine-readable evidence. These are synthetic examples, not investment data.
+
+## If the report is missing
+
+Run `echo "$DEMO_DIR"` in the same shell. Look inside its `report/` folder for `report.html`. Keep the whole folder together. The linked PDFs are in `evidence/objects/` and the disclosure records are in `evidence/disclosures/`.
+
+Run the `verify` command above on the folder. Look for `"verified": true`. A missing `report.html` in an otherwise complete bundle gives `FINANCIAL_BUNDLE_FILES_CHANGED`. If the demo stopped early or files are missing, repeat the example from the first line to generate a fresh bundle in a new directory.

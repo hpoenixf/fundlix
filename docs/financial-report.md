@@ -26,6 +26,12 @@ node --import ./scripts/financial-report-offline-guard.mjs src/financial-report-
 
 离线 guard 会阻止网络、DNS、子进程和 worker 调用。它是验收插桩，不能代替操作系统网络隔离。演示的 verify、recompute 和 trace 在该 guard 下以新进程实际运行。旧 PDF 不会重抓，旧文本不会重新解析；重新生成的完整文件清单和字节与原包一致。
 
+### 找不到报告怎么办
+
+在刚才的终端执行 `echo "$DATA_DIR"`，打开该目录下的 `demo/report/report.html`。搬移报告时请保留整个 `report/` 目录。正文链接到的 PDF 在 `evidence/objects/`，披露记录在 `evidence/disclosures/`。
+
+对 `"$DATA_DIR/demo/report"` 目录运行上面的 `verify` 命令，确认输出中有 `"verified": true`。如果完整的报告包缺少 `report.html`，校验会返回 `FINANCIAL_BUNDLE_FILES_CHANGED`。若演示中途停止或文件缺失，请从 `DATA_DIR=$(mktemp -d)` 开始重跑，在新目录生成完整的报告包。
+
 ## 选择公告与读取物理页
 
 `financial-disclosure-catalog@1` 是显式输入的公告清单，每项包括 `id`、公司、标题、公告 URL、PDF URL、报告期间、声明的会计口径、合并范围和分发属性。`catalog --company` 返回可选择的公告；`import`、`acquire`、`import-retained` 必须使用清单中的确切 ID。清单或搜索结果只代表发现，不能被算作已读取原文。
