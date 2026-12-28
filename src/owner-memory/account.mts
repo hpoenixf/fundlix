@@ -69,7 +69,12 @@ export function selectImportedCommunicationPreference(
 
 // The account router has already selected one authenticated, pinned Project.
 // Use the same server-derived partition for SQL policy and record identity.
-export function accountMemory(connectionString: string, trustedOrigin: string, projectId: string) {
+export function accountMemory(
+  connectionString: string,
+  trustedOrigin: string,
+  projectId: string,
+  trustedAliases: readonly string[] = []
+) {
   const scope = createHash('sha256')
     .update(JSON.stringify(['account-memory@1', projectId]))
     .digest('hex');
@@ -129,20 +134,27 @@ export function accountMemory(connectionString: string, trustedOrigin: string, p
   // existing revalidation callback, never a Request header or body, can prove
   // that it is a currently authenticated, non-temporary import session.
   const sessions = new WeakMap<Request, () => Promise<boolean>>();
-  const handler = createOwnerMemoryHandler({
-    trustedOrigin,
-    store,
-    memoryImport,
-    async resolveSession(request) {
-      const current = sessions.get(request);
-      if (!current) return { role: 'owner', workspaceId: scope };
-      return (await current()) ? { role: 'owner', workspaceId: scope, temporary: false } : null;
-    }
-  });
+  const createHandler = (origin: string) =>
+    createOwnerMemoryHandler({
+      trustedOrigin: origin,
+      store,
+      memoryImport,
+      async resolveSession(request) {
+        const current = sessions.get(request);
+        if (!current) return { role: 'owner', workspaceId: scope };
+        return (await current()) ? { role: 'owner', workspaceId: scope, temporary: false } : null;
+      }
+    });
+  // An alias shares the original scoped store/transaction and session map.
+  // It does not start another workspace or widen a single handler's origin.
+  const handlers = new Map(
+    [trustedOrigin, ...trustedAliases].map((origin) => [origin, createHandler(origin)] as const)
+  );
+  const canonicalHandler = handlers.get(trustedOrigin)!;
   async function handle(request: Request, current?: () => Promise<boolean>) {
     if (current) sessions.set(request, current);
     try {
-      return await handler(request);
+      return await (handlers.get(new URL(request.url).origin) ?? canonicalHandler)(request);
     } finally {
       sessions.delete(request);
     }
