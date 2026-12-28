@@ -57,7 +57,9 @@ function fixtureText(value: unknown): value is string {
     value === value.trim() &&
     value.isWellFormed() &&
     Buffer.byteLength(value) <= 512 &&
-    !/[\p{Cc}\p{Cf}@<>]|https?:|\d{7,}|[a-z0-9_-]{24}|password|secret|credential|passcode|api.?key|token|private.?key|seed phrase|bearer|银行卡|证件|账号|身份证|密码|密钥|验证码|私钥|助记词/iu.test(value)
+    !/[\p{Cc}\p{Cf}@<>]|https?:|\d{7,}|[a-z0-9_-]{24}|password|secret|credential|passcode|api.?key|token|private.?key|seed phrase|bearer|银行卡|证件|账号|身份证|密码|密钥|验证码|私钥|助记词/iu.test(
+      value
+    )
   );
 }
 
@@ -66,7 +68,11 @@ function fixtureText(value: unknown): value is string {
 function digest(value: unknown) {
   const json = JSON.stringify(value, (_key, item) =>
     item && typeof item === 'object' && !Array.isArray(item)
-      ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]]))
+      ? Object.fromEntries(
+          Object.keys(item)
+            .sort()
+            .map((key) => [key, item[key]])
+        )
       : item
   );
   return createHash('sha256').update(json).digest('hex');
@@ -110,7 +116,9 @@ export function previewPassBriefingCopy(
   saved: { body: string }[]
 ) {
   exact(selection, ['ownerId', 'memberId', 'briefingSha256']);
-  check(ownerId(selection.ownerId) && memberId(selection.memberId) && hash(selection.briefingSha256));
+  check(
+    ownerId(selection.ownerId) && memberId(selection.memberId) && hash(selection.briefingSha256)
+  );
   check(
     Array.isArray(allowed) &&
       allowed.length > 0 &&
