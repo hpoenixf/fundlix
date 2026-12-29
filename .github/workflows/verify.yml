@@ -68,16 +68,55 @@ jobs:
             sha="$(awk '$1 == "SHA256:" { print $2; exit }' <<< "$record")"
             [[ "$path" == pool/* && "$path" != *..* && "$sha" =~ ^[[:xdigit:]]{64}$ ]]
             deb="$RUNNER_TEMP/fonts-noto-cjk.deb"
+            font_matches() {
+              [[ -f "$deb" ]] && printf '%s  %s\n' "$sha" "$deb" | sha256sum --check --status
+            }
+            fetch_font() {
+              local mirror="$1"
+              shift
+              curl --fail --silent --show-error --location --proto '=https' \
+                --connect-timeout 8 --speed-limit 32768 --speed-time 15 \
+                -o "$deb" "$@" "https://$mirror/ubuntu/$path"
+            }
+            # Keep partial bytes only after a timeout. If the other mirror
+            # cannot resume, a clean download gets the remaining time, never
+            # a third full timeout. The authenticated SHA covers all bytes.
+            resume=0
+            rm -f -- "$deb"
             for mirror in archive.ubuntu.com security.ubuntu.com; do
-              if curl --fail --silent --show-error --location --proto '=https' \
-                  --connect-timeout 8 --max-time 75 --speed-limit 32768 --speed-time 15 \
-                  -o "$deb" "https://$mirror/ubuntu/$path" &&
-                  printf '%s  %s\n' "$sha" "$deb" | sha256sum --check --status; then
+              deadline=$((SECONDS + 75))
+              rc=0
+              if (( resume )); then
+                fetch_font "$mirror" --max-time 75 --continue-at - || rc=$?
+              else
+                fetch_font "$mirror" --max-time 75 || rc=$?
+              fi
+              if font_matches; then
                 break
               fi
-              rm -f -- "$deb"
+              if (( resume && rc != 28 )); then
+                rm -f -- "$deb"
+                remaining=$((deadline - SECONDS))
+                if (( remaining > 0 )); then
+                  rc=0
+                  fetch_font "$mirror" --max-time "$remaining" || rc=$?
+                  if font_matches; then
+                    break
+                  fi
+                fi
+              fi
+              if (( rc == 28 )); then
+                resume=1
+              else
+                resume=0
+                rm -f -- "$deb"
+              fi
             done
-            printf '%s  %s\n' "$sha" "$deb" | sha256sum --check --status
+            if ! font_matches; then
+              rm -f -- "$deb"
+              echo "::error::Unable to obtain the complete SHA-256-verified fonts-noto-cjk package."
+              exit 1
+            fi
             sudo dpkg -i "$deb"
           fi
           fc-match -f '%{family}\n' ':lang=zh-cn' | grep -F 'Noto Sans CJK'
