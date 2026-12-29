@@ -1,5 +1,7 @@
 # Fundlix 2.0 合成参考用例 v1
 
+[English](wealth-life-reference.md)
+
 对应 [#275（W01）](https://github.com/hpoenixf/fundlix/issues/275) 和 [产品总览 #274](https://github.com/hpoenixf/fundlix/issues/274)。这是规划参考与回归用例，不是工作台已上线，也不是 #278 现金底线或 #287 养老产品的实现。
 
 数据：[reference-cases.v1.json](../../fixtures/wealth-life/reference-cases.v1.json)。全为合成、人民币整数元，零回报、零通胀。金额只用来做覆盖测试，不用于评级、准入或推荐。本版固定输入与独立手算预期，未来修改口径另开版本，不覆盖原值。
@@ -35,3 +37,23 @@
 `node scripts/check-planning-boundary.mjs` 用现有 TypeScript 解析器检查基础层的相对导入路径。养老、保险等财富规划实现放在 `src/finance/planning/`，人生规划实现放在 `src/life-planning/`。这两个目录可以使用基础合同；基础层不能反向直接或经转发模块依赖它们。错误会打印从基础模块到业务文件的路径。
 
 `node --test test/planning-boundary.test.mjs` 会跑仓库当前依赖图，也会模拟反向转发、动态字面量导入和类型导入。该检查不分析按运行时变量拼接的路径，不限制工作台的显式业务接入，也不改变现有纯 Agent CLI 或发版门禁。
+
+## 离线年度免赔额余量（合成示例）
+
+对应 [#470](https://github.com/hpoenixf/fundlix/issues/470) / [#1024](https://github.com/hpoenixf/fundlix/pull/1024)。本 CLI 仅使用本地合成整数“分”做简单减法，不连接模型、凭据或网络，也不读取真实保单数据。
+
+在仓库根目录直接运行示例夹具与回归测试：
+
+```sh
+node src/finance/planning/deductible-balance-cli.mts --input fixtures/wealth-life/deductible-balance.v1.json
+node --test test/deductible-balance.test.mjs
+```
+
+示例文件 `fixtures/wealth-life/deductible-balance.v1.json` 包含两个由调用方显式提供的非负安全整数（单位为“分”）：
+
+- `annualDeductibleCents`（`200000`）：参考用的年度免赔额上限。
+- `creditedCents`（`120000`）：已明确计入本次试算的抵扣额度。
+
+CLI 输出 `{"remainingCents":80000}`，表示剩余免赔额为 `80000` 分；若 `creditedCents` 大于或等于 `annualDeductibleCents`（例如输入 `200000` 和 `250000`），结果触底为 `0`（`{"remainingCents":0}`），不会出现负数。任一字段缺失、非整数、为负数、超过安全整数范围或输入非有效 JSON 时，工具以状态码 `1` 退出、标准输出为空，并在标准错误输出提示（例如输入 `-1` 时输出 `annualDeductibleCents must be a nonnegative safe integer`）。
+
+边界说明：该结果只反映“显式传入的年度免赔额减去显式传入的已计入额度（最小为 `0`）”，不代表投保资格、保障范围、理赔赔付、其他保障项目的免赔额或未来缴费预测。
