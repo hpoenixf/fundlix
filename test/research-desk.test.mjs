@@ -37,6 +37,50 @@ test('two published versions render a stable five bp change with both original l
   for (const value of ['0.20%', '0.15%', '-5 bp']) assert.ok(html.includes(value));
   assert.ok(!renderComparison(compare({ text: '<script>\n<img onerror=bad>' })).includes('<img'));
 });
+for (const [format, newline] of [
+  ['LF', '\n'],
+  ['CRLF', '\r\n']
+]) {
+  test(format + ' leading blank lines preserve both reports and their evidence targets', () => {
+    const [prior, current] = structuredClone(reports);
+    for (const report of [prior, current]) {
+      report.text = ['', ...report.text.split('\n'), '托管费每年 0.05%。', ''].join(newline);
+      report.evidence.line = 3;
+    }
+    const result = compareReports({
+      ...selection,
+      read: (key) => (key === selection.previous ? prior : current)
+    });
+    assert.equal(result.status, 'compared');
+    const html = renderComparison(result);
+    assert.ok(html.includes('href="#prior">年度公告 2025 · L3</a>'));
+    assert.ok(html.includes('href="#current">降费公告 2026 · L3</a>'));
+    assert.ok(html.includes('<mark id="prior">管理费为每年 0.20%。</mark>\n托管费'));
+    assert.ok(html.includes('<mark id="current">该份额管理费已下调至每年 0.15%。</mark>\n托管费'));
+    assert.ok(html.includes('-5 bp'));
+    assert.equal(result.previous.text, prior.text);
+    assert.equal(result.current.text, current.text);
+  });
+  test(format + ' evidence on the last line remains valid after a leading blank line', () => {
+    const result = compare({
+      text: ('\n' + reports[1].text).replaceAll('\n', newline),
+      evidence: { ...reports[1].evidence, line: 3 }
+    });
+    assert.equal(result.status, 'compared');
+    const html = renderComparison(result);
+    assert.ok(html.includes('<mark id="current">该份额管理费已下调至每年 0.15%。</mark>'));
+  });
+}
+test('blank report text and out-of-range evidence remain unavailable', () => {
+  assert.equal(compare({ text: ' \r\n\t ' }).status, 'unavailable');
+  for (const line of [0, 4, 5]) {
+    const result = compare({
+      text: '\n' + reports[1].text + '\n',
+      evidence: { ...reports[1].evidence, line }
+    });
+    assert.equal(result.status, 'unavailable');
+  }
+});
 test('rewritten prose cannot change a structured conclusion or imply resolution', () => {
   const fields = { value: 0.2, criterion: reports[0].criterion, text: 'new\nwords' };
   assert.equal(compare(fields).sourceOnly, true);

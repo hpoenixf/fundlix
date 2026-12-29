@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const id = z.string().trim().min(1);
+const reportLines = (text: string) => text.split(/\r?\n/);
 const report = z
   .strictObject({
     version: id,
@@ -15,7 +16,8 @@ const report = z
     published: z.iso.date(),
     value: z.number().nullable(),
     criterion: z.strictObject({ rule: id, outcome: id }).nullable(),
-    text: id,
+    // Evidence lines refer to the original text, including leading blank lines.
+    text: z.string().regex(/\S/),
     evidence: z
       .strictObject({ source: id, disclosed: z.iso.date(), line: z.int().positive() })
       .nullable()
@@ -24,7 +26,9 @@ const report = z
     (r) =>
       r.cutoff <= r.published &&
       (!r.evidence ||
-        (r.evidence.disclosed <= r.cutoff && r.evidence.line <= r.text.split('\n').length))
+        (r.evidence.disclosed <= r.cutoff &&
+          // A final newline must not create an extra evidence target.
+          r.evidence.line <= reportLines(r.text.trimEnd()).length))
   );
 type Report = z.infer<typeof report>;
 type Selection = {
@@ -110,8 +114,7 @@ function original(r: Report, target: string) {
     '<article><h2>' +
     html(r.version) +
     '</h2>' +
-    r.text
-      .split('\n')
+    reportLines(r.text)
       .map((line, i) =>
         i + 1 === r.evidence?.line
           ? '<mark id="' + target + '">' + html(line) + '</mark>'
