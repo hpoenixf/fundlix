@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   createResearchProject,
   inspectResearchTask,
+  readResearchOutput,
   submitResearchTask,
   workResearchTask
 } from '../src/research-project/project.mts';
@@ -152,7 +153,9 @@ test('ordinary Owner research dialogue consumes local lesson facts across a chan
     assert.equal(calls, 2);
     assert.equal(result.run.status, 'completed');
     assert.deepEqual(result.run.rootUsage, { model: 2, tool: 1 });
-    previous = result.output.answer.text;
+    const output = await readResearchOutput({ projectDir, runId });
+    assert.equal(output.publicationStatus, 'published');
+    previous = output.answer.text;
     assert.match(previous, new RegExp(`100 → ${middle} → 90.*5%.*-5.13%.*45%`));
     const reopened = await inspectResearchTask({ projectDir, runId });
     assert.equal(reopened.definition.returnLessonRevision, RETURN_LESSON_REVISION);
@@ -202,5 +205,7 @@ test('ordinary Owner research dialogue consumes local lesson facts across a chan
   });
   assert.equal(noGuess.run.status, 'completed');
   assert.deepEqual(noGuess.run.rootUsage, { model: 1, tool: 0 });
-  assert.match(noGuess.output.answer.text, /缺少胜率、盈亏分布/);
+  const noGuessOutput = await readResearchOutput({ projectDir, runId: 'missing-distribution' });
+  assert.equal(noGuessOutput.publicationStatus, 'published');
+  assert.match(noGuessOutput.answer.text, /缺少胜率、盈亏分布/);
 });
