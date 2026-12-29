@@ -1304,7 +1304,6 @@ function returnLessonScope(choice: FrozenChoice) {
     !choice.dailyBriefBudget &&
     !choice.harness &&
     !choice.ownerScheduleCompile &&
-    !choice.ownerMemoryCaptureBinding &&
     !choice.geminiPublicSha256 &&
     !choice.authorization?.dailyOpenAIPrimary &&
     !choice.authorization?.scheduledWatchRun
@@ -3133,7 +3132,6 @@ export async function submitResearchTask({
           dailyBriefBudget: dailyBudget,
           harness: selectedHarness,
           ...(enableOwnerScheduleCompile ? { ownerScheduleCompile: SCHEDULE_COMPILATION } : {}),
-          ownerMemoryCaptureBinding: captureBinding,
           geminiPublicSha256
         }) && returnLessonRequested(question)
       ? RETURN_LESSON_REVISION

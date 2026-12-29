@@ -10,6 +10,10 @@ import {
 } from '../src/research-project/project.mts';
 import { encodeOwnerRequestFrame } from '../src/human/owner-request.mts';
 import {
+  openConversationMemoryGrant,
+  ownerCaptureBinding
+} from '../src/owner-memory/conversation-capture.mts';
+import {
   OPENCODE_GO_CURRENT_ENDPOINT,
   OPENCODE_GO_OWNER_PROVIDER
 } from '../src/providers/chat.mts';
@@ -55,12 +59,47 @@ test('ordinary Owner research dialogue consumes local lesson facts across a chan
   await createResearchProject({ directory: projectDir, config });
   const question = '为什么平均年收益 5%，两年还亏钱？请用 100 元和 +50%、−40% 复算。不要联网。';
   let previous = '';
+  let memoryCalls = 0;
   for (const [runId, ask, returnsPercent, middle] of [
     ['original', question, [50, -40], 150],
     ['reverse', '如果调换顺序呢？', [-40, 50], 60]
   ]) {
+    // The authenticated Owner Web host grants ordinary short follow-up turns
+    // memory-capture capability; a pure lesson must coexist without using it.
+    const scope = {
+      role: 'owner',
+      workspaceId: 'synthetic-workspace',
+      conversationId: 'lesson',
+      messageId: runId,
+      surface: 'interactive-conversation',
+      source: 'current-owner-message',
+      temporary: false,
+      attachment: false,
+      privateRouteApproved: true,
+      humanGenerated: true
+    };
+    const grant = openConversationMemoryGrant({
+      scope,
+      ownerText: ask,
+      getCurrentScope: async () => scope,
+      store: {
+        conversationCaptureAvailable: true,
+        async captureConversation() {
+          memoryCalls++;
+          assert.fail('lesson must not save memory');
+        },
+        async lookupConversationCapture() {
+          memoryCalls++;
+          assert.fail('lesson has no memory proposal to recover');
+        }
+      }
+    });
+    // The first example has currency amounts, an existing sensitive-data veto.
+    // The ordinary follow-up does acquire a valid grant, as real Owner Web does.
+    assert.equal(Boolean(grant), runId === 'reverse');
     const input = {
       projectDir,
+      ...(grant ? { ownerMemoryCapture: grant } : {}),
       runId,
       question:
         runId === 'original'
@@ -74,11 +113,13 @@ test('ordinary Owner research dialogue consumes local lesson facts across a chan
     await submitResearchTask(input);
     const admitted = await inspectResearchTask({ projectDir, runId });
     assert.equal(admitted.definition.returnLessonRevision, RETURN_LESSON_REVISION);
+    assert.equal(admitted.definition.ownerMemoryCaptureBinding, ownerCaptureBinding(grant));
     let calls = 0;
     const result = await workResearchTask({
       projectDir,
       runId,
       apiKey: 'synthetic-fixture-value',
+      ...(grant ? { ownerMemoryCapture: grant } : {}),
       async fetchImpl(url, { body }) {
         assert.equal(String(url), OPENCODE_GO_CURRENT_ENDPOINT);
         const modelInput = JSON.parse(body);
@@ -88,6 +129,7 @@ test('ordinary Owner research dialogue consumes local lesson facts across a chan
         const observed = modelInput.messages.filter((message) => message.role === 'tool');
         let message;
         if (calls++ === 0) {
+          assert.equal(names.includes('propose_owner_memory'), Boolean(grant));
           assert.equal(observed.length, 0);
           message = proposal('calculate-' + runId, returnsPercent);
         } else {
@@ -118,6 +160,7 @@ test('ordinary Owner research dialogue consumes local lesson facts across a chan
     assert.deepEqual(reopened.run.rootUsage, result.run.rootUsage);
     t.diagnostic('scripted model dialogue only: ' + previous);
   }
+  assert.equal(memoryCalls, 0);
   // No default binding in unrelated tasks, and no hypothetical values guessed
   // when the question only gives volatility (no known win probability/payoff).
   await submitResearchTask({
