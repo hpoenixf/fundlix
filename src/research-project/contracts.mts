@@ -188,6 +188,7 @@ export type FrozenTask = UserSelection & {
   researchControl?: string;
   chartPromptRevision?: string;
   financialMethodsRevision?: string;
+  returnLessonRevision?: string;
   ownerData?: Approval['ownerData'];
   ownerWebExcerptRevision?: string;
   ownerEvidenceReadRevision?: string;
