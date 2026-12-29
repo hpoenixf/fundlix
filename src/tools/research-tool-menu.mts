@@ -45,7 +45,10 @@ type MenuInput = Readonly<{
 type ProjectionPhase = Readonly<{ controlled: boolean; rounds: number }>;
 type EligibleTool = Readonly<{ name: string }>;
 
+// A selected local lesson is present only in the newly frozen educational Run.
+// Retaining its eligible binding does not create a tool for any historical Run.
 const controls = [
+  'learn_return_math',
   ...Object.keys(DATA_TOOL_LABELS),
   'ask_response',
   'update_research_needs',

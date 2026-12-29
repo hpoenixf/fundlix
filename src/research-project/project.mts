@@ -95,6 +95,11 @@ import {
   isResearchSkillChoice,
   FINANCIAL_METHODS_REVISION
 } from '../finance/financial-analysis-methods.mts';
+import {
+  RETURN_LESSON_REVISION,
+  returnLessonRequested,
+  returnLessonTool
+} from '../finance/return-lesson.mts';
 import { researchNeedsTool, RESEARCH_NEEDS_RECEIPT } from './needs.mts';
 import {
   CHART_COMPUTE_DATE_MODE,
@@ -1050,6 +1055,7 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
   )
     fail('PROJECT_RESPONSE_NOT_ENABLED');
   validateFinancialMethods(record.definition);
+  validateReturnLesson(record.definition);
   validateFrozenResearchMethod(record.definition);
   validateResearchDepth(record.definition);
   validateOwnerWebExcerpts(record.definition);
@@ -1289,6 +1295,27 @@ function validateFinancialMethods({
     (!isResearchSkillChoice(skillId) || financialMethodsRevision !== FINANCIAL_METHODS_REVISION)
   )
     fail('PROJECT_FINANCIAL_SKILL');
+}
+function returnLessonScope(choice: FrozenChoice) {
+  return (
+    choice.sourceManifestSha256 === null &&
+    supportsOwnerFreeform(choice.config) &&
+    !choice.schedule &&
+    !choice.dailyBriefBudget &&
+    !choice.harness &&
+    !choice.ownerScheduleCompile &&
+    !choice.ownerMemoryCaptureBinding &&
+    !choice.geminiPublicSha256 &&
+    !choice.authorization?.dailyOpenAIPrimary &&
+    !choice.authorization?.scheduledWatchRun
+  );
+}
+function validateReturnLesson(choice: FrozenChoice) {
+  if (
+    choice.returnLessonRevision !== undefined &&
+    (choice.returnLessonRevision !== RETURN_LESSON_REVISION || !returnLessonScope(choice))
+  )
+    fail('PROJECT_RETURN_LESSON_SCOPE');
 }
 function validateReasoningEffort({ reasoningEffort, config, schedule }: FrozenChoice) {
   if (
@@ -2467,6 +2494,10 @@ async function assemble(
       extensions.push(tool);
       adapters.push({ id: 'research-intent', version: tool.recoveryVersion });
     }
+    if (definition.returnLessonRevision === RETURN_LESSON_REVISION) {
+      extensions.push(returnLessonTool());
+      adapters.push({ id: 'return-lesson', version: RETURN_LESSON_REVISION });
+    }
     const researchProfile = effectiveProfile(definition);
     if (usesResearchNeeds(researchProfile)) {
       extensions.push(researchNeedsTool(researchProfile, readToolSnapshot));
@@ -3092,7 +3123,23 @@ export async function submitResearchTask({
         planResearchToolMenu({ question: currentOwnerRequest(question) }).online
       ? authorization.ownerData
       : undefined;
+  const returnLessonRevision = prior
+    ? prior.returnLessonRevision
+    : returnLessonScope({
+          config,
+          sourceManifestSha256,
+          schedule,
+          authorization,
+          dailyBriefBudget: dailyBudget,
+          harness: selectedHarness,
+          ...(enableOwnerScheduleCompile ? { ownerScheduleCompile: SCHEDULE_COMPILATION } : {}),
+          ownerMemoryCaptureBinding: captureBinding,
+          geminiPublicSha256
+        }) && returnLessonRequested(question)
+      ? RETURN_LESSON_REVISION
+      : undefined;
   const definition: FrozenTask = {
+    ...(returnLessonRevision === undefined ? {} : { returnLessonRevision }),
     ...(ownerData ? { ownerData } : {}),
     ...(visualPdf ? { visualPdf } : {}),
     ...(chatFirstHop !== undefined ? { chatFirstHop } : {}),
@@ -3211,6 +3258,7 @@ export async function submitResearchTask({
     definition.ownerEvidenceReadRevision = ownerEvidenceReadRevision;
   if (definition.ownerScheduleCompile !== undefined && !validScheduleCompilation(definition))
     fail('PROJECT_OWNER_SCHEDULE_COMPILE_INVALID');
+  validateReturnLesson(definition);
   validateScheduledWatchTask(definition);
   validateChatFirstHop(definition);
   validateScan(definition);
