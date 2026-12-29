@@ -1,0 +1,27 @@
+{
+  "offers": [
+    {
+      "id": "A",
+      "currency": "CNY",
+      "termMonths": 12,
+      "rentByMonthCents": [
+        0, 400000, 400000, 400000, 400000, 400000, 400000, 400000, 400000, 400000, 400000, 400000
+      ],
+      "rentPaymentTiming": "month-start",
+      "refundableDepositCents": 800000,
+      "nonRefundableUpfrontFeesCents": 100000
+    },
+    {
+      "id": "B",
+      "currency": "CNY",
+      "termMonths": 12,
+      "rentByMonthCents": [
+        380000, 380000, 380000, 380000, 380000, 380000, 380000, 380000, 380000, 380000, 380000,
+        380000
+      ],
+      "rentPaymentTiming": "month-start",
+      "refundableDepositCents": 0,
+      "nonRefundableUpfrontFeesCents": 0
+    }
+  ]
+}
