@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { deliveryCanonical, deliverySha256 } from './delivery-parts.mts';
+import { deliveryCanonical, deliverySha256 } from '../runtime/ordered-delivery-contract.mts';
 
 const id = z.string().trim().min(1);
 const material = z.strictObject({

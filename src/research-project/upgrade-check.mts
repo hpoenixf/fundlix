@@ -11,7 +11,7 @@ import { inspectExistingPostgresSession } from '../session/owner.mts';
 import type { State } from '../session/contracts.mts';
 import { safeDirectory } from '../storage/files.mts';
 import { assertHostSnapshotVersion } from '../tools/host-checkpoint.mts';
-import { DAILY_BRIEF_BUDGET } from './control-policy.mts';
+import { DAILY_BRIEF_BUDGET } from '../runtime/product-contract.mts';
 import { projectPostgres, configuredProjectPostgresUrl } from './persistence.mts';
 import {
   inspectResearchProject,
@@ -21,7 +21,7 @@ import {
   readResearchPublication,
   readResearchReport
 } from './project.mts';
-import { classifyResearchRecovery, modelOutcomeUnknown } from './recovery.mts';
+import { classifyResearchRecovery, modelOutcomeUnknown } from './recovery-observation.mts';
 
 type Inventory = {
   projectId: string;

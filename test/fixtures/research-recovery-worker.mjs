@@ -20,7 +20,7 @@ import {
   createResearchDeliveryTool,
   RESEARCH_DELIVERY_BINDING
 } from '../../src/research-project/delivery-parts.mts';
-import { classifyResearchRecovery } from '../../src/research-project/recovery.mts';
+import { classifyResearchRecovery } from '../../src/research-project/recovery-observation.mts';
 import { readChatStream } from '../../src/providers/stream.mts';
 import {
   createChatGateway,

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { deliveryCanonical, deliverySha256 } from './delivery-parts.mts';
+import { deliveryCanonical, deliverySha256 } from '../runtime/ordered-delivery-contract.mts';
 
 const key = z.string().regex(/^[a-zA-Z0-9_.:-]{1,80}$/);
 const fund = z.strictObject({ instrument: key, share: key });

@@ -3,10 +3,8 @@ import { LEGACY_CLOSE_TOOL, DATA_TOOL_LABELS } from '../data/tools.mts';
 import { createHash } from 'node:crypto';
 import { readConversationTurn } from './service.mts';
 import { readResearchPublication, readResearchReport } from '../research-project/project.mts';
-import {
-  classifyResearchRecovery,
-  inspectResearchRecovery
-} from '../research-project/recovery.mts';
+import { classifyResearchRecovery } from '../research-project/recovery-observation.mts';
+import { inspectResearchRecovery } from '../research-project/recovery.mts';
 import { RESEARCH_DELIVERY_TOOL } from '../runtime/ordered-delivery-contract.mts';
 import { RESEARCH_CONTROL, evidenceMilestone } from '../research-project/control-policy.mts';
 import { dirname, resolve } from 'node:path';
