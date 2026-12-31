@@ -77,8 +77,29 @@ try {
         );
       const [runId, caseId, caseVersion, rubricVersion] = args;
       if (jsonErrors && args.length === 4 && !isObservationRunId(runId)) throw new InvalidUsage();
+      // The fundlix-eval-answers@1 wire format has lexical requirements.
+      // Eval still validates these identifiers against the selected casebook.
+      if (
+        !/^[a-z][a-z0-9-]{0,63}$/u.test(caseId) ||
+        caseId.trim() !== caseId ||
+        [caseVersion, rubricVersion].some(
+          (value) => !/^[1-9][0-9]*$/u.test(value) || value.trim() !== value
+        )
+      )
+        throw new InvalidUsage(
+          'Use an Eval case ID (1–64 lowercase letters, digits or hyphens, starting with a letter) and positive integer version strings without leading zeros.'
+        );
       const answer =
         args.length === 6 ? await original(args[5], runId) : (await report(runId)).answer;
+      if (
+        typeof answer !== 'string' ||
+        !answer.trim() ||
+        answer.length > 50_000 ||
+        !answer.isWellFormed()
+      )
+        throw Error(
+          'Saved answer cannot be exported to Eval as-is. Reopen the original with fundlix read or report.'
+        );
       console.log(
         JSON.stringify({
           schema: 'fundlix-eval-answers@1',
