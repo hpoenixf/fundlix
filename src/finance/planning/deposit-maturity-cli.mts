@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { parseIntegerJson } from '../../core/json-integer.mts';
 import { depositMaturity } from './deposit-maturity.mts';
 const args = process.argv.slice(2);
 try {
@@ -9,7 +10,9 @@ try {
       : args[0] === '-'
         ? 0
         : args[0];
-  console.log(JSON.stringify(depositMaturity(JSON.parse(readFileSync(source, 'utf8'))), null, 2));
+  console.log(
+    JSON.stringify(depositMaturity(parseIntegerJson(readFileSync(source, 'utf8'))), null, 2)
+  );
 } catch {
   console.error(
     'Expected a CNY deposit-maturity@1 scenario with real dates, whole non-negative cents ' +
