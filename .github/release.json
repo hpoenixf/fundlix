@@ -1,10 +1,10 @@
 {
   "publish": true,
-  "version": "2.3.0",
-  "notes": "## 本版重点 / Highlights\n\n- **家庭财务 / Household finances** · 在工作台查看家庭现金流和资金分配，区分可用余额、预留资金及缺失信息。 / Review household cash flow and distinguish available funds, reserves and missing information.\n- **定时研究 / Scheduled research** · 创建任务前可以查看和调整研究原话与编译后的提示词，确认后保存。归档后保留历史。 / Review and edit the original request and the compiled prompt before saving a schedule. Archived tasks retain their history.\n- **修订与投递 / Revisions and delivery** · 历史记录按当时的研究问题版本展示。更改问题后，旧版本的待发内容不会沿用新版本身份。 / History uses the recorded question revision. Pending deliveries from older revisions keep their original identity.\n\n[候选变更与升级说明 / Scope and upgrade notes](https://github.com/hpoenixf/fundlix/blob/dbe3e24b1a7210645a55e1a7fc53ed9d59e7a2bf/docs/handoffs/v2.3.0-release-preflight.md)\n\n自托管升级请核对定时研究归档与提示词两份 PostgreSQL 迁移脚本。可选 Data 依赖更新至 1.7.0。 / Self-hosted upgrades should review both PostgreSQL migrations for scheduled research archives and prompts. The optional Data dependency moves to 1.7.0.\n\n## 评测 / Evaluation\n\n本次 Stage 评测 30 题全部发出并取回同次原答，29 题合格，0 未知，通过线为 27 题。历史版本标签题未满足文字评分要求，未补测。运行健康。 / All 30 Stage requests returned original answers. 29 passed against a threshold of 27, with no unknown outcomes or runtime failures. The history-label answer missed a text criterion and was not retried.\n\n## Linux x64\n\n[fundlix-linux-x64.tar.gz](https://github.com/hpoenixf/fundlix/releases/download/v2.3.0/fundlix-linux-x64.tar.gz) · [SHA256SUMS](https://github.com/hpoenixf/fundlix/releases/download/v2.3.0/SHA256SUMS)\n\n- Build commit `dbe3e24b1a7210645a55e1a7fc53ed9d59e7a2bf`\n- SHA-256 `9f7852227b71bdebdbda2fb293bf7f8a80479bcd0cb0fe94c7ac6c59b60c90bd`",
-  "candidateSha": "dbe3e24b1a7210645a55e1a7fc53ed9d59e7a2bf",
+  "version": "2.3.1",
+  "notes": "## 登录域名 / Sign-in domains\n\n管理员可以为各环境分别指定额外的 HTTPS 登录域名。原登录地址继续可用。登录会话限于当前主机，切换域名需重新登录。\n\nAdministrators can allow additional HTTPS sign-in domains for each environment. The original address stays available. Sessions are host-only, so switching domains requires a new sign-in.\n\n[变更范围 / Scope](https://github.com/hpoenixf/fundlix/blob/b638d573abcb71c86ac18fbed6f9d282b6cce2e0/docs/handoffs/v2.3.1-release-preflight.md)\n\n## 评测 / Evaluation\n\n30 题中 27 题合格。取回 28 份原答，其中 1 份未满足字面评分要求。另 2 题没有原答，分别记录了响应校验失败和排队超时。\n\n27 of 30 cases passed. Of 28 original answers, one missed a literal scoring criterion. Two cases produced no original answer after a response validation failure and a queue timeout.\n\n## Linux x64\n\n- Build commit `b638d573abcb71c86ac18fbed6f9d282b6cce2e0`\n- SHA-256 `0ab99b1903c8b8f5b9332a90c0f008f803f81d61850d8170593070baa1ce3736`",
+  "candidateSha": "b638d573abcb71c86ac18fbed6f9d282b6cce2e0",
   "deploymentAsset": {
-    "artifactId": 17890416487,
-    "sha256": "9f7852227b71bdebdbda2fb293bf7f8a80479bcd0cb0fe94c7ac6c59b60c90bd"
+    "artifactId": 18063079123,
+    "sha256": "0ab99b1903c8b8f5b9332a90c0f008f803f81d61850d8170593070baa1ce3736"
   }
 }

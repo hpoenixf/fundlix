@@ -107,9 +107,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v2.3.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.1) · 各环境可分别添加 HTTPS 登录域名，登录会话仅在当前主机有效。** [范围与验证](docs/handoffs/v2.3.1-release-preflight.md)
 - **[v2.3.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.0) · 家庭现金流与资金分配，定时研究支持编辑、归档和追溯历史版本。** [范围与验证](docs/handoffs/v2.3.0-release-preflight.md)
 - **[v2.2.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.2.2) · 更易用的工作台、带回执的记忆导入、家庭账本与来源查看。** [范围与验证](docs/handoffs/v2.2.2-release-preflight.md)
-- **[v2.2.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.2.1) · 自然使用研究工具、同一 Owner 记忆、授权链接原文及更清晰的定时意图。** [范围与验证](docs/handoffs/v2.2.1-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
