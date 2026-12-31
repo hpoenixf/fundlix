@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
   reconcile,
+  isReviewedStageQualification,
   approvalFingerprint,
   publicationInputs,
 } from "./publish-release.mjs";
@@ -714,4 +715,119 @@ test("tiered verified evidence binds exact count and accepts only quality-only m
       else { await assert.rejects(attempt, /QUALIFICATION_UNPROVEN/); assert.deepEqual(state.observedWrites, []); }
     }
   }
+});
+
+function reviewedFixture(total = 30, unknown = 2, qualified = 27, rate = 9000) {
+  const binding = {
+    ...stageBinding, policyId: "stage-native-tiered-90-reviewed-v2",
+    questionCount: total, minPassRateBps: rate, minQualified: Math.ceil(total * rate / 10000),
+    chainSha256: hash("verified original and continuation chain"),
+    behaviorSha256: hash("independent product health review"),
+  };
+  const originals = total - unknown;
+  const proof = {
+    ...binding, releaseEligible: true, runtimeHealthy: true, productRuntimeHealthy: true,
+    evalRuntimeHealthy: unknown === 0,
+    qualificationCode: `SAME_BATCH_${qualified}_OF_${total}_REVIEWED`,
+    counts: {
+      sent: unknown ? null : total, confirmedSent: originals, originals, qualified, unknown,
+      unscored: unknown, flowFaults: unknown, redline: 0, runtimeFaults: 0,
+    },
+  };
+  return { binding, proof };
+}
+
+test("reviewed qualification keeps unknowns in each frozen denominator and checks the stricter rate", async () => {
+  for (const total of [10, 20, 30]) {
+    const minimum = total * 9 / 10;
+    for (const missing of [0, 1, total - minimum]) {
+      const { binding, proof } = reviewedFixture(total, missing, minimum);
+      assert.equal(isReviewedStageQualification(proof), true);
+      const { io } = fake();
+      const original = io.verifyStage;
+      io.verifyStage = async expected => {
+        assert.ok(Object.isFrozen(expected));
+        assert.equal(expected.chainSha256, binding.chainSha256);
+        assert.equal(expected.behaviorSha256, binding.behaviorSha256);
+        return { ...(await original()), ...proof };
+      };
+      const out = await reconcile({ ...args, approval, stageBinding: binding }, io);
+      assert.equal(out.phase, "WAIT_PUBLISHER");
+      assert.equal(isReviewedStageQualification(reviewedFixture(total, missing, minimum - 1).proof), false);
+    }
+  }
+  assert.equal(isReviewedStageQualification(reviewedFixture(30, 2, 28, 9500).proof), false);
+  assert.equal(isReviewedStageQualification(reviewedFixture(30, 1, 29, 9500).proof), true);
+  assert.equal(isReviewedStageQualification(reviewedFixture(30, 0, 30, 10000).proof), true);
+});
+
+test("reviewed evidence rejects incomplete, relabelled, unhealthy and inconsistent counts", () => {
+  const { proof } = reviewedFixture();
+  const { counts } = proof;
+  for (const key of Object.keys(proof)) {
+    const changed = { ...proof };
+    delete changed[key];
+    assert.equal(isReviewedStageQualification(changed), false, key);
+  }
+  for (const key of Object.keys(counts)) {
+    const changed = { ...counts };
+    delete changed[key];
+    assert.equal(isReviewedStageQualification({ ...proof, counts: changed }), false, key);
+    for (const value of [-1, false, "0", 1.5, undefined, NaN, Infinity]) {
+      assert.equal(isReviewedStageQualification({ ...proof, counts: { ...counts, [key]: value } }), false, key);
+    }
+  }
+  for (const patch of [
+    { sent: 30 }, { confirmedSent: 29 }, { originals: 27, confirmedSent: 27 },
+    { originals: 30, confirmedSent: 30 }, { unknown: 0 }, { redline: 1 }, { runtimeFaults: 1 },
+    { flowFaults: 1 }, { unscored: 0 }, { notSent: 1 },
+  ]) assert.equal(isReviewedStageQualification({ ...proof, counts: { ...counts, ...patch } }), false);
+  const clean = reviewedFixture(30, 0).proof;
+  assert.equal(isReviewedStageQualification({ ...clean, evalRuntimeHealthy: false }), false);
+  assert.equal(isReviewedStageQualification({ ...clean, counts: { ...clean.counts, sent: null } }), false);
+  assert.equal(isReviewedStageQualification(reviewedFixture(30, 4, 27).proof), false);
+  for (const delta of [
+    { releaseEligible: false }, { runtimeHealthy: false }, { productRuntimeHealthy: false },
+    { evalRuntimeHealthy: true }, { evalRuntimeHealthy: 0 }, { productRuntimeHealthy: 1 },
+    { qualificationCode: "SAME_BATCH_27_OF_30_QUALITY_ONLY" }, { minQualified: 26 },
+    { minPassRateBps: 8999 }, { minPassRateBps: 10001 }, { policyId: "stage-native-tiered-90-quality-v1" },
+  ]) assert.equal(isReviewedStageQualification({ ...proof, ...delta }), false);
+});
+
+test("reviewed binding and independent verifier must agree before any write", async () => {
+  const { binding, proof } = reviewedFixture();
+  for (const field of ["chainSha256", "behaviorSha256"]) {
+    for (const value of [undefined, "0".repeat(64), "a".repeat(63), "G".repeat(64)]) {
+      const { io, state } = fake();
+      await assert.rejects(reconcile({ ...args, approval, stageBinding: { ...binding, [field]: value } }, io),
+        /STAGE_VERIFICATION_BINDING_REQUIRED/);
+      assert.deepEqual(state.observedWrites, []);
+    }
+  }
+  for (const delta of [
+    { chainSha256: hash("other chain") }, { behaviorSha256: hash("other behavior") },
+    { planSha256: hash("other plan") }, { resultSha256: hash("other result") },
+    { observerRevision: "c".repeat(40) }, { reviewFingerprint: hash("other review") },
+    { candidate: "d".repeat(40) }, { archiveSha256: hash("other package") }, { artifactId: 11 },
+    { productRuntimeHealthy: false }, { counts: { ...proof.counts, confirmedSent: 29 } },
+  ]) {
+    const { io, state } = fake();
+    const original = io.verifyStage;
+    io.verifyStage = async () => ({ ...(await original()), ...proof, ...delta });
+    await assert.rejects(reconcile({ ...args, approval, stageBinding: binding }, io), /QUALIFICATION_UNPROVEN/);
+    assert.deepEqual(state.observedWrites, []);
+  }
+  for (const bind of [
+    { ...stageBinding, policyId: binding.policyId },
+    { ...binding, policyId: "stage-native-tiered-90-quality-v1" },
+    { ...binding, unexpected: 1 },
+  ]) {
+    const { io, state } = fake();
+    await assert.rejects(reconcile({ ...args, approval, stageBinding: bind }, io), /STAGE_VERIFICATION_BINDING_REQUIRED/);
+    assert.deepEqual(state.observedWrites, []);
+  }
+  const { io, state } = fake();
+  delete io.verifyStage;
+  await assert.rejects(reconcile({ ...args, approval, stageBinding: binding }, io), /TRUSTED_STAGE_VERIFIER_REQUIRED/);
+  assert.deepEqual(state.observedWrites, []);
 });

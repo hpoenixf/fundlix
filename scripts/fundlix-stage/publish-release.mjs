@@ -37,6 +37,40 @@ const objectKeysEqual = (object, keys) =>
   object &&
   !Array.isArray(object) &&
   Object.keys(object).sort().join("|") === [...keys].sort().join("|");
+const reviewedPolicy = "stage-native-tiered-90-reviewed-v2";
+const reviewedCounters = [
+  "originals", "qualified", "unknown", "redline", "unscored", "flowFaults",
+  "runtimeFaults", "confirmedSent",
+];
+
+function validTier(binding) {
+  const { questionCount: total, minPassRateBps: rate, minQualified } = binding;
+  return [10, 20, 30].includes(total) && Number.isInteger(rate) &&
+    rate >= 9000 && rate <= 10000 && minQualified === Math.ceil(total * rate / 10000);
+}
+
+// The independent verifier supplies this evidence. Callers must also match
+// its candidate, policy, frozen inputs and review fingerprint to their pins.
+export function isReviewedStageQualification(proof) {
+  if (proof?.policyId !== reviewedPolicy || !validTier(proof) ||
+      !isDigest(proof.planSha256) || !isSha(proof.observerRevision) ||
+      !isDigest(proof.resultSha256) || !isDigest(proof.chainSha256) ||
+      !isDigest(proof.behaviorSha256) || proof.releaseEligible !== true ||
+      proof.runtimeHealthy !== true || proof.productRuntimeHealthy !== true) return false;
+
+  const { counts, questionCount: total } = proof;
+  if (!objectKeysEqual(counts, ["sent", ...reviewedCounters]) ||
+      !reviewedCounters.every(k => Number.isSafeInteger(counts[k]) && counts[k] >= 0)) return false;
+  const { originals, qualified, unknown } = counts;
+  return counts.sent === (unknown ? null : total) &&
+    counts.confirmedSent === originals && originals + unknown === total &&
+    counts.unscored === unknown && counts.flowFaults === unknown &&
+    counts.redline === 0 && counts.runtimeFaults === 0 &&
+    qualified >= proof.minQualified && qualified <= originals &&
+    proof.evalRuntimeHealthy === (unknown === 0) &&
+    proof.qualificationCode === `SAME_BATCH_${qualified}_OF_${total}_REVIEWED`;
+}
+
 const versions = (s) => s.split(".").map(Number);
 const later = (v, w) => {
   const a = versions(v),
@@ -216,13 +250,17 @@ export async function reconcile(
     need(typeof verifyStage === "function", "TRUSTED_STAGE_VERIFIER_REQUIRED");
     const tiered = stageBinding != null && Object.hasOwn(stageBinding, "questionCount");
     const total = tiered ? stageBinding.questionCount : 10;
+    const reviewed = stageBinding?.policyId === reviewedPolicy;
     need(
-      [10, 20, 30].includes(total) && (!tiered || (Number.isInteger(stageBinding.minPassRateBps) && stageBinding.minPassRateBps >= 9000 && stageBinding.minPassRateBps <= 10000 && stageBinding.minQualified === Math.ceil(total * stageBinding.minPassRateBps / 10000))) && objectKeysEqual(stageBinding, [
+      (!tiered || validTier(stageBinding)) &&
+      (!reviewed || (tiered && isDigest(stageBinding.chainSha256) && isDigest(stageBinding.behaviorSha256))) &&
+      objectKeysEqual(stageBinding, [
         "planSha256",
         "observerRevision",
         "resultSha256",
         "policyId",
         ...(tiered ? ["questionCount","minPassRateBps","minQualified"] : []),
+        ...(reviewed ? ["chainSha256", "behaviorSha256"] : []),
       ]) &&
         isDigest(stageBinding.planSha256) &&
         isSha(stageBinding.observerRevision) &&
@@ -250,6 +288,14 @@ export async function reconcile(
       proof = await verifyStage(expected);
     } catch {
       throw Error("TRUSTED_STAGE_VERIFIER_UNAVAILABLE");
+    }
+    if (reviewed) {
+      need(
+        isReviewedStageQualification(proof) &&
+          Object.entries(expected).every(([key, value]) => proof[key] === value),
+        "STAGE_QUALIFICATION_UNPROVEN_OR_MISMATCHED",
+      );
+      return;
     }
     const qualified = proof?.counts?.qualified;
     const qualityCode = qualified === total ? `SAME_BATCH_${total}_OF_${total}` :
