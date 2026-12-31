@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve, join } from 'node:path';
 import test from 'node:test';
 import { depositMaturity } from '../src/finance/planning/deposit-maturity.mts';
 
@@ -196,5 +197,50 @@ test('offline CLI fails without a report on bad arguments or input', () => {
     assert.equal(result.status, 1, String(args));
     assert.equal(result.stdout, '');
     assert.match(result.stderr, /Usage: deposit-maturity-cli\.mts/);
+  }
+});
+
+test('raw nested integer tokens are checked before deposit calculations', () => {
+  for (const [field, value] of [
+    ['openingCashCents', '100000000000.000001'],
+    ['proceedsCents', '30000.0000000000001'],
+    ['amountCents', '30000.0000000000001'],
+    ['amountCents', '-1e-400'],
+    ['openingCashCents', '"20000"']
+  ]) {
+    const raw = readFileSync(fixturePath, 'utf8').replace(
+      new RegExp('"' + field + '": \\d+'),
+      '"' + field + '": ' + value
+    );
+    const result = command(['-'], raw);
+    assert.equal(result.status, 1, field + '=' + value);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /Usage: deposit-maturity-cli/);
+  }
+  const raw = readFileSync(fixturePath, 'utf8');
+  const result = command(
+    ['-'],
+    raw
+      .replace('"openingCashCents": 20000', '"openingCashCents": 2e4')
+      .replace('"amountCents": 30000', '"amountCents": 30000.00')
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), run({}));
+});
+
+test('file input rejects a numeric token that underflows to zero', () => {
+  const dir = mkdtempSync(resolve('test-output-raw-int-'));
+  try {
+    const file = join(dir, 'input.json');
+    writeFileSync(
+      file,
+      '{"schemaVersion":"deposit-maturity@1","currency":"CNY","openingCashCents":100,"deposits":[],"bills":[{"id":"b-1","dueDate":"2027-01-10","amountCents":1e-400}]}'
+    );
+    const result = spawnSync(process.execPath, [cli, file], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.notEqual(result.stderr, '');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

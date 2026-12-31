@@ -1,19 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
-// JSON.parse rounds 9007199254740990.1 to a safe integer before validation,
-// so check the original number token, not only the parsed value.
-function isIntegerToken(source: string): boolean {
-  const match = /^-?(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(source);
-  if (!match) return false;
-  const digits = match[1] + (match[2] ?? '');
-  const scale = Number(match[3] ?? 0) - (match[2]?.length ?? 0);
-  if (scale >= 0) return true;
-  const fractionDigits = -scale;
-  return fractionDigits < digits.length
-    ? /^0+$/.test(digits.slice(-fractionDigits))
-    : /^0+$/.test(digits);
-}
+import { isIntegerToken } from '../../core/json-integer.mts';
 
 function integer(
   value: unknown,

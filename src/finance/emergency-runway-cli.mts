@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { parseIntegerJson } from '../core/json-integer.mts';
 
 // Use the same whole unit (e.g. cents) for every amount.
 function amount(value: unknown, name: string): number {
@@ -32,7 +33,17 @@ try {
   if (!values.input)
     throw new Error('Usage: node src/finance/emergency-runway-cli.mts --input FILE|-');
   const data = readFileSync(values.input === '-' ? 0 : values.input, 'utf8');
-  console.log(JSON.stringify(runway(JSON.parse(data))));
+  console.log(
+    JSON.stringify(
+      runway(
+        parseIntegerJson(data, [
+          'liquidCash',
+          'committedCash',
+          'monthlyEssentialSpending'
+        ]) as Record<string, unknown>
+      )
+    )
+  );
 } catch (error) {
   console.error(error instanceof SyntaxError ? 'Invalid JSON' : (error as Error).message);
   process.exitCode = 1;

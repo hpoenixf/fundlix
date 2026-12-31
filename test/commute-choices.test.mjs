@@ -122,3 +122,41 @@ test('leap February permits 29 onsite days', () => {
   data.onsiteDays = 29;
   assert.equal(compareCommutes(data).onsiteDays, 29);
 });
+
+test('raw fractions that round to integer commute costs and days fail regardless of option order', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'commute-integer-tokens-'));
+  try {
+    const path = join(dir, 'input.json');
+    const runRaw = (value) => {
+      writeFileSync(path, value);
+      return command(path);
+    };
+    for (const [field, token] of [
+      ['dailyCostCents', '900.00000000000001'],
+      ['onsiteDays', '12.0000000000000001'],
+      ['roundTripMinutes', '70.000000000000001'],
+      ['monthlyFixedCents', '-1e-400'],
+      ['dailyCostCents', '"900"']
+    ]) {
+      for (const reverse of [false, true]) {
+        const data = input();
+        if (reverse) data.options.reverse();
+        const row = field === 'onsiteDays' ? data : data.options.find((o) => o.id === 'A');
+        row[field] = 'TOKEN';
+        const result = runRaw(JSON.stringify(data).replace('"TOKEN"', token));
+        assert.equal(result.status, 1, field + '=' + token + ', reverse=' + reverse);
+        assert.equal(result.stdout, '');
+        assert.match(result.stderr, /Usage: commute-choices-cli/);
+      }
+    }
+    const result = runRaw(
+      JSON.stringify(input())
+        .replace('"onsiteDays":12', '"onsiteDays":1.2e1')
+        .replace('"dailyCostCents":900', '"dailyCostCents":900.00')
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), compareCommutes(input()));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
