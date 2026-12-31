@@ -126,7 +126,12 @@ Questions accept a UTF-8 file or pipe up to 16,000 bytes. With `--key-stdin`,
 supply the question as a file. Research commands write JSON to stdout by default.
 A nonzero exit signals failure. Check the saved Run status before using an
 answer. Export requires a completed, published, unchanged answer. Keep the
-Run ID alongside the Eval file. Use `fundlix research --help` for advanced options.
+Run ID alongside the Eval file. Case IDs use 1–64 lowercase letters, digits or hyphens,
+starting with a letter; versions are positive integer strings without leading zeros.
+Export refuses blank, malformed Unicode or oversized answers (over 50,000 UTF-16 code units).
+It does not truncate or modify your original. Reopen it with `read` or `report`.
+Eval still checks that the case ID and versions match your selected casebook.
+Use `fundlix research --help` for advanced options.
 
 On newer builds, append `--text` to `fundlix report` to read only the original
 answer. It reads the same local Run, verifies the completed, published answer
@@ -141,7 +146,10 @@ original JSON.
 
 问题文件或管道输入上限为 16,000 字节，编码为 UTF-8。密钥走标准输入时，
 问题必须从文件读取。研究命令默认将 JSON 写到标准输出，失败时返回非零退出码。
-导出只接受已完成、已发布且摘要一致的原答。Eval 文件需另存对应的 Run ID。
+导出只接受已完成、已发布且摘要一致的研究原答。Eval 文件需另存对应的 Run ID。
+案例 ID 为 1–64 个小写字母、数字或连字符，以字母开头；版本须为无前导零的正整数字符串。
+导出会拒绝空白、无效 Unicode 或超过 50,000 个 UTF-16 代码单元的原答，不截断或修改正文；
+仍可通过 `read` 或 `report` 回读。具体案例及版本是否匹配所选题库，由 Eval 检查。
 
 ## JSON errors for scripts / 脚本读取 JSON 错误
 

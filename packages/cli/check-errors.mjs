@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 // Node 22.23.2 and 24.12.0 emit this diagnostic when loading node:sqlite.
 const sqliteWarning =
@@ -63,6 +64,16 @@ export function checkErrors(cli, row) {
     ['read', privatePath],
     ['export', missing, 'nav', '1'],
     ['export', privatePath, 'nav', '1', '1'],
+    ['export', row.runId, 'NAV?', '1', '1'],
+    ['export', row.runId, 'a'.repeat(65), '1', '1'],
+    ['export', row.runId, 'nav\n', '1', '1'],
+    ['export', row.runId, 'nav', '01', '1'],
+    ['export', row.runId, 'nav', '1', '0'],
+    ['export', row.runId, 'nav', '1', '1\n'],
+    // Reject invalid metadata before trying to open either kind of Run.
+    ['export', missing, 'nav', '0', '1'],
+    ['export', 'missing', 'nav', '1', '1.0', '--project', privatePath],
+    ['export', 'first', 'nav', '01', '1', '--project', 'local-project'],
     ['doctor', privatePath]
   ]) {
     failure(args, 2, 'invalid_usage');
@@ -76,6 +87,37 @@ export function checkErrors(cli, row) {
     ['runs', '--project', privatePath]
   ]) {
     failure(args, 1, 'execution_failed');
+  }
+
+  // This fixture belongs to the disposable package smoke directory, not the
+  // saved Data observation passed in by the caller. Never truncate an answer.
+  for (const [last, original] of [
+    ['1', 'x'.repeat(50_000)],
+    ['2', 'x'.repeat(50_001)],
+    ['3', '\ud800']
+  ]) {
+    const runId = '00000000-0000-4000-8000-00000000000' + last;
+    const directory = 'runs/' + runId;
+    mkdirSync(directory, { recursive: true });
+    const fixture = {
+      schema: 'fundlix-cli-observation@1',
+      runId,
+      synthetic: true,
+      answer: original
+    };
+    writeFileSync(directory + '/report.json', JSON.stringify(fixture), { flag: 'wx' });
+    const args = ['export', runId, 'nav', '1', '1'];
+    if (last === '1') {
+      const result = run(...args, '--json');
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout).answers[0].answer, original);
+    } else {
+      failure(args, 1, 'execution_failed');
+      assert.equal(run(...args).status, 1);
+    }
+    const saved = run('read', runId);
+    assert.equal(saved.status, 0, saved.stderr);
+    assert.deepEqual(JSON.parse(saved.stdout), fixture);
   }
 
   // Reproduce the ordinary Node warning on runtimes where SQLite is stable.
