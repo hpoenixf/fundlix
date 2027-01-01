@@ -1,9 +1,15 @@
 # Fundlix CLI
 
+Run household planning examples and reopen financial research from your terminal. For example: **how long can this household take off work?** In the bundled case the answer is **four months**. In month five the family still has enough cash, but has missed too many retirement deposits.
+
+用命令行试算家庭规划，也能回读之前保存的研究。第一个例子回答「转型空窗能留几个月？」：示例家庭可以休息 **4 个月**；第 5 个月先触线的是少存的养老金，不是生活费。
+
+[CLI guide / 独立使用指南](https://github.com/hpoenixf/fundlix/blob/main/docs/npm-cli.md) · [Agent application docs / 应用文档](https://fundlix.net/developers/agent/) · [Work with your own PDF / 用自己的 PDF](https://github.com/hpoenixf/fundlix/blob/main/docs/research-cli-start.md#first-pdf)
+
 ## Install by version / 按版本安装
 
 Once the version is public, install it from an empty directory. The initial
-install fetches public npm dependencies; the demo itself needs no model key,
+install fetches public npm dependencies; the example below needs no model key,
 server or database. Supported Node releases start at 22.23.2, 24.12.0 and
 26.15.1 within those major versions.
 
@@ -12,6 +18,12 @@ server or database. Supported Node releases start at 22.23.2, 24.12.0 and
 
 ```sh
 cli_version="$(npm view @fundlix/cli dist-tags.latest)" # @pack-version
+npm exec --yes --ignore-scripts --package="@fundlix/cli@${cli_version}" -- fundlix demo --case career-break
+```
+
+For the default demo, or to keep the CLI on your PATH / 默认演示与全局安装：
+
+```sh
 npm exec --yes --ignore-scripts --package="@fundlix/cli@${cli_version}" -- fundlix demo
 npm install -g --ignore-scripts "@fundlix/cli@${cli_version}"
 fundlix --version

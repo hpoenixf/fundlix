@@ -81,7 +81,8 @@ writeFileSync(
       name: '@fundlix/cli',
       version,
       description:
-        'Run Fundlix research, inspect local observations and export saved answers for Eval',
+        'Run household finance scenarios, save financial research and reopen its evidence from the terminal.',
+      homepage: 'https://github.com/hpoenixf/fundlix/blob/main/docs/npm-cli.md',
       repository: {
         type: 'git',
         url: 'git+https://github.com/hpoenixf/fundlix.git',
