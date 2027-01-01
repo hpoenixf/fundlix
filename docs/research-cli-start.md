@@ -156,4 +156,6 @@ npm run research -- run report --project "$project" --run "$run" --eval-batch "$
 
 目录须属于当前操作者且仅限本人访问，Run 和实际题面必须与发题前的清单一致。如转交失败，CLI 原答及其状态不变，原因写入 stderr。本入口不会启用在线 Judge。
 
+**无需使用固定批次目录时：**在已授权的本机私有保存范围内，发题前记录可信的 caseId、题目与规则版本、Run ID 和实际题面摘要；使用不带 `--eval-batch` 的普通 `run report` 保存经核对、可导出的原答 JSON，由 [独立 Eval 原生报告适配器](https://github.com/hpoenixf/fundlix-eval/blob/main/docs/cli.zh-CN.md) 按其清单中指定的受限相对路径读取评分。当前带类型的发布记录须核对原文摘要和发布载荷；历史格式仍按原有核验能力判断，不补称已核验的载荷。保留实际捕获文件的摘要，不将脱敏或重写后的报告冒充原件。普通 `fundlix export` 输出仅答案评分格式，不携带原始报告、Run 和题面证据。以上离线路径均不授予额外权限、证明真实模型调用或替代正式发版门禁；Stage 原有固定批次布局不变。
+
 Run `run preflight` under the same identity to check the environment binding before submitting a question. It creates no Run, makes no model request and cannot verify provider authorization or a key supplied through stdin.
