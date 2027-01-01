@@ -195,6 +195,7 @@ import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage
 import {
   readProjectJson,
   inspectResearchProject,
+  inspectRecordedResearchProject,
   submitResearchTask,
   inspectResearchTask,
   workResearchTask,
@@ -249,14 +250,18 @@ async function immutable(dir: string, name: string, value: unknown) {
     if (!same(await readProjectJson(join(dir, name)), value)) fail('CONVERSATION_ID_CONFLICT');
   }
 }
-async function location(projectDir: string, rawConversationId: unknown): Promise<Location> {
+type ConversationReadPurpose = 'current' | 'observation';
+async function location(
+  projectDir: string,
+  rawConversationId: unknown,
+  purpose: ConversationReadPurpose = 'current'
+): Promise<Location> {
   projectDir = await safeDirectory(projectDir);
   const conversationId = id(rawConversationId);
-  return locationInProject(
-    projectDir,
-    await inspectResearchProject({ projectDir }),
-    conversationId
-  );
+  const inspect =
+    purpose === 'observation' ? inspectRecordedResearchProject : inspectResearchProject;
+  // Every location still requires the original conversation and Project binding.
+  return locationInProject(projectDir, await inspect({ projectDir }), conversationId);
 }
 async function locationInProject(
   projectDir: string,
@@ -1709,12 +1714,13 @@ export async function readConversationInput({ projectDir, conversationId, messag
       : { reasoningEffort: record.input.reasoningEffort })
   };
 }
-export async function readConversationMessage({
-  projectDir,
-  conversationId,
-  messageId
-}: MessageRef) {
-  const loc = await location(projectDir, conversationId),
+// Select observation only for explicit original-artifact reads. Execution,
+// scheduling and delivery consumers keep strict current validation.
+export async function readConversationMessage(
+  { projectDir, conversationId, messageId }: MessageRef,
+  purpose: ConversationReadPurpose = 'current'
+) {
+  const loc = await location(projectDir, conversationId, purpose),
     record = await intent(loc, messageId);
   await checkedTask(loc, record);
   const output = await readResearchOutput({ projectDir: loc.projectDir, runId: record.runId });
@@ -1728,8 +1734,11 @@ export async function readConversationMessage({
   };
 }
 // Exact canonical answer only: no aggregate History, report, or Progress reads.
-export async function readConversationBody({ projectDir, conversationId, messageId }: MessageRef) {
-  const loc = await location(projectDir, conversationId),
+export async function readConversationBody(
+  { projectDir, conversationId, messageId }: MessageRef,
+  purpose: ConversationReadPurpose = 'current'
+) {
+  const loc = await location(projectDir, conversationId, purpose),
     record = await intent(loc, messageId);
   if (record.messageId !== messageId) fail('CONVERSATION_MESSAGE_CHANGED');
   await checkedTask(loc, record);
@@ -1751,12 +1760,11 @@ export async function readConversationBody({ projectDir, conversationId, message
 
 // Lazy readback. Keep Publication and its exact body path independent of the
 // availability of a supplemental original-excerpts list.
-export async function readConversationSources({
-  projectDir,
-  conversationId,
-  messageId
-}: MessageRef) {
-  const loc = await location(projectDir, conversationId),
+export async function readConversationSources(
+  { projectDir, conversationId, messageId }: MessageRef,
+  purpose: ConversationReadPurpose = 'current'
+) {
+  const loc = await location(projectDir, conversationId, purpose),
     record = await intent(loc, messageId);
   if (record.messageId !== messageId) fail('CONVERSATION_MESSAGE_CHANGED');
   const { definition, run } = await checkedTask(loc, record);

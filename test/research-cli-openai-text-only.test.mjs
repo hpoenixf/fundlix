@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -9,8 +9,12 @@ import {
   OPENAI_RESPONSES_MODEL
 } from '../src/providers/openai-responses.mts';
 import { runResearchCli } from '../src/research-project/cli.mts';
+import { projectValueHash } from '../src/research-project/project-reader.mts';
+import { retireResponsesRoute } from './helpers/retired-responses-route.mjs';
 import {
   inspectResearchCapacity,
+  inspectResearchProject,
+  updateResearchProject,
   inspectResearchRequests,
   inspectResearchTask,
   validateResearchConfig,
@@ -243,6 +247,157 @@ test('CLI completes an approved no-source text run with one Responses request an
   });
   assert.equal(result.run.status, 'completed', result.run.snapshot.code);
   assert.equal(globalThis.fetch.mock.callCount(), 2);
+});
+
+test('deferred fixture keeps recorded route identity when current admission is retired', async () => {
+  const { stdout } = await exec(
+    process.execPath,
+    [
+      '--import',
+      retireResponsesRoute(gateway.model, { deferred: true }),
+      '--input-type=module',
+      '-e',
+      `
+      import assert from 'node:assert/strict';
+      import { matchesOpenAIResponsesRoute, matchesRecordedOpenAIResponsesRoute } from './src/providers/openai-responses.mts';
+      import { inDeferredRetirementFixture, enactDeferredRetirement } from './test/helpers/retired-responses-route.mjs';
+      const route = ${JSON.stringify(gateway)};
+      assert.equal(inDeferredRetirementFixture(), true);
+      assert.equal(matchesOpenAIResponsesRoute(route), true);
+      enactDeferredRetirement();
+      assert.equal(matchesOpenAIResponsesRoute(route), false);
+      assert.equal(matchesRecordedOpenAIResponsesRoute(route), true);
+      process.stdout.write('deferred-retirement-fixture');
+    `
+    ],
+    { env: {}, timeout: 10000 }
+  );
+  assert.equal(stdout, 'deferred-retirement-fixture');
+});
+
+test('retired Responses route cannot take new work but its published original remains readable', async (t) => {
+  assert.equal(Object.hasOwn(process.env, gateway.apiKeyEnv), false);
+  const f = await workspace(t, config);
+  const runId = 'before-route-retirement';
+  const route = ['--project', f.projectDir, '--run', runId];
+  const pending = 'pending-old-route';
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      object: 'response',
+      model: gateway.model,
+      status: 'completed',
+      output: [
+        {
+          type: 'message',
+          role: 'assistant',
+          status: 'completed',
+          content: [{ type: 'output_text', text: answer }]
+        }
+      ],
+      usage
+    })
+  );
+  for (const id of [runId, pending])
+    assert.equal((await submit(f, id, ['--manifest', 'none'], approvals)).code, 0);
+  process.env[gateway.apiKeyEnv] = fakeKey;
+  try {
+    const completed = await cli(['run', 'work', ...route]);
+    assert.equal(completed.code, 0, completed.err);
+    assert.equal(completed.json.output.answer.text, answer);
+    assert.equal(globalThis.fetch.mock.callCount(), 1);
+  } finally {
+    delete process.env[gateway.apiKeyEnv];
+  }
+  const original = await cli(['run', 'report', ...route]);
+  assert.equal(original.code, 0, original.err);
+  const retire = retireResponsesRoute(gateway.model);
+  const retired = async (...args) => {
+    try {
+      const result = await exec(
+        process.execPath,
+        ['--import', retire, 'src/research-cli.mjs', ...args],
+        {
+          env: {
+            OPEN_ETF_AGENT_RUNTIME_STORE: process.env.OPEN_ETF_AGENT_RUNTIME_STORE,
+            OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL
+          }
+        }
+      );
+      return { code: 0, ...result };
+    } catch (error) {
+      return { code: error.code, stdout: error.stdout, stderr: error.stderr };
+    }
+  };
+  const noCurrentRoute = await retired('run', 'report', ...route);
+  assert.equal(noCurrentRoute.code, 0, noCurrentRoute.stderr);
+  assert.deepEqual(JSON.parse(noCurrentRoute.stdout), original.json);
+  const blocked = await retired(
+    'run',
+    'submit',
+    '--project',
+    f.projectDir,
+    '--run',
+    'new-retired',
+    '--question',
+    f.questionFile,
+    '--manifest',
+    'none',
+    ...approvals
+  );
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.stderr, /PROJECT_OPENAI_RESPONSES_CONFIG/);
+  const before = await inspectResearchProject({ projectDir: f.projectDir });
+  await updateResearchProject({
+    projectDir: f.projectDir,
+    expectedConfigSha256: before.configSha256,
+    config: {
+      ...config,
+      openAIResponsesProfile: 'text-only-pinned@1',
+      gateway: { ...gateway, model: 'gpt-5.4-mini-2026-03-17' }
+    }
+  });
+
+  const cold = await retired('run', 'report', ...route);
+  assert.equal(cold.code, 0, cold.stderr);
+  assert.deepEqual(JSON.parse(cold.stdout), original.json);
+  const oldWork = await retired('run', 'work', '--project', f.projectDir, '--run', pending);
+  assert.notEqual(oldWork.code, 0);
+  assert.match(oldWork.stderr, /PROJECT_OPENAI_RESPONSES_CONFIG/);
+  const fresh = await retired(
+    'run',
+    'submit',
+    '--project',
+    f.projectDir,
+    '--run',
+    'new-pinned',
+    '--question',
+    f.questionFile,
+    '--manifest',
+    'none',
+    ...approvals
+  );
+  assert.equal(fresh.code, 0, fresh.stderr);
+  assert.equal(JSON.parse(fresh.stdout).runId, 'new-pinned');
+  const saved = JSON.parse(await readFile(join(f.projectDir, 'tasks', 'new-pinned.json'), 'utf8'));
+  assert.equal(saved.definition.config.gateway.model, 'gpt-5.4-mini-2026-03-17');
+  assert.equal(globalThis.fetch.mock.callCount(), 1);
+
+  // The Session owns the frozen route even after the Task's own checksum
+  // matches a different individually valid recorded configuration.
+  const taskPath = join(f.projectDir, 'tasks', runId + '.json');
+  const task = JSON.parse(await readFile(taskPath, 'utf8'));
+  const altered = structuredClone(task);
+  altered.definition.config.openAIResponsesProfile = 'text-only-pinned@1';
+  altered.definition.config.gateway.model = 'gpt-5.4-mini-2026-03-17';
+  altered.definitionSha256 = projectValueHash(altered.definition);
+  await writeFile(taskPath, JSON.stringify(altered));
+  try {
+    const rejected = await retired('run', 'report', ...route);
+    assert.equal(rejected.code, 1);
+    assert.match(rejected.stderr, /PROJECT_TASK_CHANGED/);
+  } finally {
+    await writeFile(taskPath, JSON.stringify(task));
+  }
 });
 
 test('CLI diagnoses upstream usage without changing the answers, replaying work, or copying the wire', async (t) => {
