@@ -33,6 +33,38 @@ test('the first return to the peak counts, even before a higher mark', () => {
   });
 });
 
+test('equal decimal declines keep the first period and its recovery', () => {
+  const values = [0.3, 0.27, 0.4, 0.36, 0.4];
+  const series = marks.map(({ month }, i) => ({ month, value: values[i] }));
+  assert.deepEqual(result(series), {
+    maxDrawdownPct: 10,
+    peak: '2025-01',
+    trough: '2025-02',
+    firstRecovery: '2025-03',
+    recovery: 'recovered'
+  });
+});
+
+test('a slightly larger second decline still wins', () => {
+  const values = [0.3, 0.27, 0.4, 0.3599999999999999, 0.4];
+  const period = result(marks.map(({ month }, i) => ({ month, value: values[i] })));
+  assert.equal(period.peak, '2025-03');
+  assert.equal(period.trough, '2025-04');
+  assert.equal(period.firstRecovery, '2025-05');
+  assert.ok(period.maxDrawdownPct > 10);
+});
+
+test('scientific notation preserves ties and avoids overflow across large exponent gaps', () => {
+  const values = [3e-9, 2.7e-9, 4e9, 3.6e9, 4e9];
+  const series = marks.map(({ month }, i) => ({ month, value: values[i] }));
+  assert.equal(result(series).peak, '2025-01');
+  const extreme = result([
+    { month: '2025-01', value: 1e300 },
+    { month: '2025-02', value: 1e-300 }
+  ]);
+  assert.equal(extreme.maxDrawdownPct, 100);
+});
+
 test('an omitted or null month makes the first recovery unverifiable', () => {
   for (const series of [
     marks.filter((mark) => mark.month !== '2025-04'),

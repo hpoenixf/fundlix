@@ -3,6 +3,22 @@ import { parseArgs } from 'node:util';
 
 type Mark = { month: string; value: number; index: number };
 
+// Use the decimal representation of each parsed mark, including scientific notation.
+function decimal(value: number) {
+  const [mantissa, exponent] = value.toExponential().split('e');
+  const digits = mantissa.replace('.', '');
+  return { units: BigInt(digits), power: Number(exponent) - digits.length + 1 };
+}
+
+function decline(peak: number, trough: number) {
+  const high = decimal(peak);
+  const low = decimal(trough);
+  const power = Math.min(high.power, low.power);
+  const base = high.units * 10n ** BigInt(high.power - power);
+  const loss = base - low.units * 10n ** BigInt(low.power - power);
+  return { loss, base };
+}
+
 function drawdown(marks: unknown) {
   if (!Array.isArray(marks)) throw new Error('Expected monthly marks');
   const observed: Mark[] = [];
@@ -23,14 +39,17 @@ function drawdown(marks: unknown) {
   if (!observed.length) throw new Error('No observed marks');
 
   let high = observed[0];
-  let worst: { peak: Mark; trough: Mark; drop: number } | undefined;
+  let worst: { peak: Mark; trough: Mark; loss: bigint; base: bigint } | undefined;
   for (const mark of observed) {
     if (mark.value >= high.value) {
       high = mark;
       continue;
     }
-    const drop = (high.value - mark.value) / high.value;
-    if (!worst || drop > worst.drop) worst = { peak: high, trough: mark, drop };
+    const { loss, base } = decline(high.value, mark.value);
+    // Compare fractions before rounding so an exact tie keeps the earlier period.
+    if (!worst || loss * worst.base > worst.loss * base) {
+      worst = { peak: high, trough: mark, loss, base };
+    }
   }
   if (!worst) {
     return {
@@ -42,8 +61,10 @@ function drawdown(marks: unknown) {
     };
   }
 
-  const { peak, trough, drop } = worst;
-  const period = { maxDrawdownPct: drop * 100, peak: peak.month, trough: trough.month };
+  const { peak, trough, loss, base } = worst;
+  // Divide before converting to Number so very different exponents cannot overflow.
+  const maxDrawdownPct = Number(`${(loss * 100n * 10n ** 32n) / base}e-32`);
+  const period = { maxDrawdownPct, peak: peak.month, trough: trough.month };
   // A missing month could hide an earlier recovery, even before the observed trough.
   let expected = peak.index + 1;
   for (const mark of observed) {
