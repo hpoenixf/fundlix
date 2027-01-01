@@ -213,6 +213,7 @@ export async function reconcile(
       "notes",
       "candidateSha",
       "deploymentAsset",
+      ...(typeof intent.fullPgTest === "boolean" ? ["fullPgTest"] : []),
     ]) &&
       intent.publish === false &&
       isVersion(intent.version) &&

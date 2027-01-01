@@ -51,22 +51,15 @@ test('only authorized intent pushes, full CI or exact candidate CI reuse with re
   );
   assert.ok(yaml.includes("needs.metadata.result == 'success'"));
   for (const lane of ['postgres', 'memory']) {
+    const output = lane === 'postgres' ? 'skip_postgres' : 'reuse_memory';
     assert.ok(
       yaml.includes(
-        'needs.qualify.outputs.reuse_' +
-          lane +
-          " == 'true' && needs." +
-          lane +
-          ".result == 'skipped'"
+        'needs.qualify.outputs.' + output + " == 'true' && needs." + lane + ".result == 'skipped'"
       )
     );
     assert.ok(
       yaml.includes(
-        'needs.qualify.outputs.reuse_' +
-          lane +
-          " != 'true' && needs." +
-          lane +
-          ".result == 'success'"
+        'needs.qualify.outputs.' + output + " != 'true' && needs." + lane + ".result == 'success'"
       )
     );
   }
@@ -1202,6 +1195,57 @@ test('the early full PostgreSQL and memory owner runs are independently reusable
     });
     assert.deepEqual(f.posts, []);
     assert.ok(f.requests.every((url) => !url.endsWith('/zip')));
+  }
+});
+
+test('only explicit owner choice can waive full runtime PG on the exact deployment candidate', async () => {
+  const opts = deploymentFixture();
+  const context = { FUNDLIX_PUBLICATION_QUALIFY_ONLY: 'true' };
+  const intent = { ...opts.intent, fullPgTest: false };
+  const waived = { candidate: before, postgres: 'owner-waived', memory: null };
+  for (const fullPgTest of [false, true]) {
+    const f = fixture({ ...opts, context, intent: { ...intent, fullPgTest } });
+    await f.run();
+    assert.deepEqual(JSON.parse(f.logs.at(-1)).databaseCI, fullPgTest ? undefined : waived);
+    assert.deepEqual(f.posts, []);
+  }
+  for (const change of [
+    { fullPgTest: 0 },
+    { fullPgTest: 'false' },
+    { fullPgTest: null },
+    { candidateSha: head }
+  ]) {
+    const f = fixture({ ...opts, context, intent: { ...intent, ...change } });
+    await assert.rejects(f.run());
+    assert.deepEqual(f.posts, []);
+  }
+  const standalone = fixture({ context, intent: { fullPgTest: false } });
+  await assert.rejects(standalone.run());
+  const ready = fixture({
+    ...opts,
+    context,
+    intent,
+    earlyDatabase: { postgres: [{}], memory: [{}] }
+  });
+  await ready.run();
+  assert.equal(JSON.parse(ready.logs.at(-1)).databaseCI.postgres.run, 80);
+  const publish = { FUNDLIX_PUBLICATION_DATABASE_REUSE: JSON.stringify(waived) };
+  const ok = fixture({ ...opts, intent, context: publish });
+  await ok.run();
+  assert.ok(ok.posts.includes('publish-draft'));
+  for (const invalid of [opts.intent, { ...intent, fullPgTest: true }]) {
+    const f = fixture({ ...opts, intent: invalid, context: publish });
+    await assert.rejects(f.run(), /Missing owner PostgreSQL waiver/);
+    assert.deepEqual(f.posts, []);
+  }
+  for (const run of [{ status: 'in_progress', conclusion: null }, { conclusion: 'failure' }]) {
+    const earlyDatabase = { postgres: [{ run }] };
+    const f = fixture({ ...opts, context, intent, earlyDatabase });
+    await f.run();
+    assert.equal(JSON.parse(f.logs.at(-1)).mode, 'candidate-ci-blocked');
+    const late = fixture({ ...opts, intent, context: publish, earlyDatabase });
+    await assert.rejects(late.run(), /pending or failed/);
+    assert.deepEqual(late.posts, []);
   }
 });
 

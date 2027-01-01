@@ -525,11 +525,16 @@ must(
 must((await metadata(pr.head.sha))[intent] === current[intent], 'Release request changed');
 const { version, notes, publish, candidateSha } = request;
 const hasEval = Object.hasOwn(request, 'evalGate');
+const hasPgChoice = Object.hasOwn(request, 'fullPgTest');
+must(
+  !hasPgChoice || (isolatedRelease && deployment && typeof request.fullPgTest === 'boolean'),
+  'Invalid PostgreSQL test choice'
+);
 must(!deployment || isolatedRelease, 'Deployment promotion requires its release branch');
 must(
   publish === true &&
     Object.keys(request).length ===
-      3 + Number(hasEval) + Number(isolatedRelease) + Number(Boolean(deployment)) &&
+      3 + Number(hasEval) + Number(isolatedRelease) + Number(Boolean(deployment)) + Number(hasPgChoice) &&
     typeof notes === 'string' &&
     notes.trim() &&
     notes.length <= 50000,
@@ -797,14 +802,16 @@ if (qualifyOnly) {
     // Missing or unavailable proof falls back to the original actual tests.
     const [core, postgres, memory] = await Promise.all([
       candidateCI(deployment, candidateSha).catch(() => null),
-      databaseQualification('postgres', candidateSha).catch(() => ({ proof: null })),
+      databaseQualification('postgres', candidateSha).catch(() => ({ unavailable: true })),
       databaseQualification('memory', candidateSha).catch(() => ({ proof: null }))
     ]);
     const blocker = postgres.blocker || memory.blocker;
     if (blocker) qualification('candidate-ci-blocked', null, null, blocker);
     proof = core;
-    if (postgres.proof || memory.proof)
-      databaseCI = { candidate: candidateSha, postgres: postgres.proof, memory: memory.proof };
+    // A waiver is distinct from a successful run. An unreadable list still falls back to CI.
+    const pg = postgres.proof || (request.fullPgTest === false && !postgres.unavailable ? 'owner-waived' : null);
+    if (pg || memory.proof)
+      databaseCI = { candidate: candidateSha, postgres: pg, memory: memory.proof };
   }
   qualification(proof ? 'reuse-candidate-ci' : 'full-ci', proof, databaseCI);
 }
@@ -827,6 +834,12 @@ if (databaseReuseInput) {
   );
   for (const lane of Object.keys(databaseLanes)) {
     if (proof[lane] === null) continue;
+    if (lane === 'postgres' && proof.postgres === 'owner-waived') {
+      must(request.fullPgTest === false, 'Missing owner PostgreSQL waiver');
+      const current = await databaseQualification(lane, candidateSha);
+      must(!current.blocker, 'PostgreSQL qualification pending or failed');
+      continue;
+    }
     must(
       proof[lane] &&
         typeof proof[lane] === 'object' &&

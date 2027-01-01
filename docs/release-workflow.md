@@ -112,6 +112,13 @@ tested first parent; the artifact's producing run must be the successful,
 manually dispatched Quickstart workflow for that same commit and branch.
 Do not use the Actions ZIP digest for the inner tarball field.
 
+For this bundle only, the owner can include `"fullPgTest": false` in the reviewed
+intent to waive the full PostgreSQL runtime suite for that exact candidate.
+Check SQL and migration changes before choosing. Omission or `true` keeps the
+usual reuse-or-run behavior. A matching success is reused first. A pending or
+failed owner run blocks publication. The workflow summary records an explicit
+waiver as `owner-waived`. Owner Memory and installation checks still apply.
+
 The publisher verifies the approved tarball and checksum before creating a
 tag or draft. Only `fundlix-linux-x64.tar.gz` and `SHA256SUMS` are uploaded.
 It reads both digests back while the release is still a draft, then promotes
