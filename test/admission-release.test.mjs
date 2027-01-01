@@ -467,17 +467,15 @@ test('queued new reservation starts only after local release; late response cann
   };
   await submitRun(next);
   const pending = run(next);
-  for (
-    let i = 0;
-    i < 100 &&
-    !f.admission.snapshot().requests.some((t) => t.runId === runId2 && t.state === 'queued');
-    i++
-  )
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  assert.equal(dispatched, false);
-  assert.ok(
-    f.admission.snapshot().requests.some((t) => t.runId === runId2 && t.state === 'queued')
+  // Date is frozen for lease checks. Wait on real timers for this reservation to enter the queue.
+  await t.waitFor(
+    () =>
+      assert.ok(
+        f.admission.snapshot().requests.some((t) => t.runId === runId2 && t.state === 'queued')
+      ),
+    { interval: 5, timeout: 5000 }
   );
+  assert.equal(dispatched, false);
   f.admission.releaseUnknown({ ...r, session: f.session });
   late({ kind: 'final', text: 'Late original body.', usage: null });
   const result = await pending;
