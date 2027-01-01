@@ -538,11 +538,16 @@ export function mountOwnerMemory({
           errors.push('第 ' + (item.index + 1) + ' 条：' + item.reason);
       }
       for (const row of confirmed) update(row);
-      const short = batch.slice(0, 8);
+      const confirmedBatch = batch;
       resetImport();
+      // Keep only the confirmed batch identifier available for readback, even
+      // when every selected item is unsaved and no history row can link it.
+      panel.hidden = false;
+      launch.hidden = true;
+      receiptBatch.value = confirmedBatch;
       status(
         '批次 ' +
-          short +
+          confirmedBatch +
           ' · 已保存 ' +
           counts.saved +
           ' 条，仍需确认 ' +
