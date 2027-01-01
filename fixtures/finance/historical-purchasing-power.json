@@ -1,0 +1,4 @@
+{
+  "earlier": { "amount": 96, "index": 100, "series": "synthetic-CPI", "base": "2020=100" },
+  "later": { "amount": 105, "index": 105, "series": "synthetic-CPI", "base": "2020=100" }
+}
