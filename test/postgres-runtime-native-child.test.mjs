@@ -449,9 +449,16 @@ test('native cancellation checkpoint preserves entry, early worker error and abo
 
 function nativeRootCancellation(pauseBeforeAdmission) {
   return async (t) => {
+    const started = performance.now();
+    const phase = (name) =>
+      t.diagnostic(
+        'fundlix_native_cancel_phase ' + name + ' ' + Math.round(performance.now() - started)
+      );
+    phase('started');
     const { create, documentId } = await workspace(t);
     const target = await create('cancel-native-parent');
     const other = await create('unrelated-parent-scope');
+    phase('workspace-ready');
     const entered = Promise.withResolvers(),
       late = Promise.withResolvers(),
       reserved = Promise.withResolvers(),
@@ -504,6 +511,7 @@ function nativeRootCancellation(pauseBeforeAdmission) {
         t.signal,
         'parent ended before its Child entered the fixture gateway'
       );
+      phase('child-entered');
       const admitted = await inspectResearchChildren(target);
       assert.equal(admitted.items.length, 1);
       assert.equal(admitted.items[0].runId, childRunId);
@@ -515,6 +523,7 @@ function nativeRootCancellation(pauseBeforeAdmission) {
       let first, repeated, stopped;
       if (pauseBeforeAdmission) {
         [first, repeated] = await cancelChild;
+        phase('child-cancelled');
         late.resolve();
         await awaitNativeCheckpoint(
           reserved.promise,
@@ -522,6 +531,7 @@ function nativeRootCancellation(pauseBeforeAdmission) {
           t.signal,
           'parent ended before its reserved checkpoint'
         );
+        phase('ordinal-reserved');
         const { run } = await inspectResearchTask(target);
         assert.equal(run.snapshot.phase, 'model-reserved');
         assert.equal(run.rootUsage.model, 3);
@@ -530,6 +540,7 @@ function nativeRootCancellation(pauseBeforeAdmission) {
           before.requests.map((ticket) => ticket?.state ?? null),
           ['completed', 'unknown', null]
         );
+        phase('ledger-read');
         stopped = await cancelResearchTask(target);
         resume.resolve();
       } else {
@@ -540,10 +551,12 @@ function nativeRootCancellation(pauseBeforeAdmission) {
       assert.equal(first.items[0].status, 'cancelled');
       assert.equal(repeated.items[0].status, 'cancelled');
       assert.equal(stopped.status, 'cancelled');
+      phase('root-cancelled');
       late.resolve();
       const finished = await pending;
       assert.equal(finished.run.status, 'cancelled');
       assert.equal(finished.publication, null);
+      phase('worker-settled');
       const graph = await inspectResearchChildren(target);
       assert.equal(graph.items.length, 1);
       assert.equal(graph.items[0].status, 'cancelled');
@@ -605,6 +618,7 @@ function nativeRootCancellation(pauseBeforeAdmission) {
       assert.deepEqual(await inspectResearchCapacity(target), ledger);
       assert.deepEqual(await inspectResearchChildren(target), graph);
       assert.equal(bridge.mock.callCount(), 0);
+      phase('cold-read');
     } finally {
       late.resolve();
       resume.resolve();

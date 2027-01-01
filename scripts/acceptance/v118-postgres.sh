@@ -366,6 +366,9 @@ if ((result)); then
       if (!seen[path]++) print "  at " path
     }
   ' "$fixture_dir/tests.tap"
+  # Read only the two synthetic cancellation cases; keep the original exit code.
+  node scripts/acceptance/v118-native-cancellation-diagnostics.mjs "$fixture_dir/tests.tap" ||
+    printf '%s\n' '  native_cancel diagnostics unavailable'
   exit "$result"
 fi
 awk '
