@@ -411,6 +411,20 @@ test('the opt-in Eval handoff saves the pre-bound original and report replay mak
   assert.equal(replay.code, 0, replay.stderr);
   assert.equal(replay.stderr, '');
   assert.deepEqual(await readFile(outputFile), bytes);
+  const other = join(f.dir, 'eval-batch-v3');
+  await mkdir(other, { mode: 0o700 });
+  await mkdir(join(other, 'reports'), { mode: 0o700 });
+  const nextManifest = structuredClone(manifest);
+  nextManifest.cases[0].caseVersion = '4';
+  nextManifest.cases[0].rubricVersion = '3';
+  await writeFile(join(other, 'manifest.json'), JSON.stringify(nextManifest));
+  const next = await f.invoke([...read.slice(0, -1), other]);
+  assert.equal(next.code, 0, next.stderr);
+  assert.equal(next.stderr, '');
+  assert.deepEqual(await readFile(join(other, 'reports', 'fixture-a.report.json')), bytes);
+  assert.deepEqual(JSON.parse(await readFile(join(batch, 'manifest.json'), 'utf8')), manifest);
+  assert.deepEqual(JSON.parse(await readFile(join(other, 'manifest.json'), 'utf8')), nextManifest);
+
   manifest.cases[0].promptSha256 = '0'.repeat(64);
   await writeFile(join(batch, 'manifest.json'), JSON.stringify(manifest));
   const refused = await f.invoke(read);
