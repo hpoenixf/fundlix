@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { scanFixture } from './fixtures/selected-pdf-scan.mjs';
+import { retireResponsesRoute } from './helpers/retired-responses-route.mjs';
 import {
   createResearchProject,
   submitResearchTask,
@@ -32,9 +33,10 @@ if (postgres) {
   process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL = postgres;
 }
 
-async function reopen({ projectDir, runId }) {
-  const guard =
-    'data:text/javascript,' + encodeURIComponent('globalThis.fetch=()=>process.exit(92)');
+async function reopen({ projectDir, runId }, retired = false) {
+  const guard = retired
+    ? retireResponsesRoute(config.gateway.model)
+    : 'data:text/javascript,' + encodeURIComponent('globalThis.fetch=()=>process.exit(92)');
   const { stdout } = await exec(
     process.execPath,
     [
@@ -307,6 +309,10 @@ test(
     assert.deepEqual(reopened.report, cold.report);
     assert.deepEqual(reopened.revision, cold.revision);
     assert.equal(reopened.revision.sources[0].sourceId, visualSourceId(v));
+    const archived = await reopen(ref, true);
+    assert.deepEqual(archived.report, cold.report);
+    assert.deepEqual(archived.revision, cold.revision);
+    assert.deepEqual(archived.publication.receipt, publicView.publication.receipt);
     assert.doesNotMatch(JSON.stringify(reopened), /data:image/);
     assert.deepEqual((await inspectResearchTask(ref)).run.rootUsage, run.rootUsage);
     await writeFile(path, scanFixture(['42', '17']));
@@ -331,7 +337,7 @@ test(
       scanFixture(['42', '17'])
     );
     await assert.rejects(readResearchReport(ref), { code: 'PROJECT_SOURCE_HASH_MISMATCH' });
-    const damaged = await reopen(ref);
+    const damaged = await reopen(ref, true);
     assert.equal(damaged.reportStatus, 'unavailable');
     assert.equal(damaged.reportError, 'REPORT_ARTIFACT_UNAVAILABLE');
     assert.equal(damaged.report, null);

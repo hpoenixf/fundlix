@@ -1,6 +1,9 @@
 import type { FrozenTask, ProjectConfig, ProjectRef } from './contracts.mts';
 import { loadProjectSources } from './sources.mts';
-import { matchesOpenAIResponsesRoute } from '../providers/openai-responses.mts';
+import {
+  matchesOpenAIResponsesRoute,
+  matchesRecordedOpenAIResponsesRoute
+} from '../providers/openai-responses.mts';
 import { renderSelectedPage } from '../pdf/render-selected-page.mts';
 import {
   validVisualPage,
@@ -12,10 +15,13 @@ import { isDeepStrictEqual } from 'node:util';
 import type { PdfSnapshot } from '../pdf/input.mts';
 
 type Scope = { config: ProjectConfig; sourceManifestSha256: string | null };
-function route({ config, sourceManifestSha256 }: Scope) {
+function route(
+  { config, sourceManifestSha256 }: Scope,
+  matchesResponses = matchesOpenAIResponsesRoute
+) {
   if (
     !sourceManifestSha256 ||
-    !matchesOpenAIResponsesRoute(config.gateway) ||
+    !matchesResponses(config.gateway) ||
     config.capabilities.length !== 2 ||
     !config.capabilities.includes('pdf') ||
     !config.capabilities.includes('report')
@@ -53,9 +59,9 @@ export async function freezeScan(
   const sources = await loadProjectSources({ projectDir, manifestSha256: sourceManifestSha256 });
   return (await renderSelectedPage(onlyPdf(sources), page)).receipt;
 }
-export function validateScan(d: FrozenTask) {
+function validateScanScope(d: FrozenTask, matchesResponses: typeof matchesOpenAIResponsesRoute) {
   if (d.visualPdf === undefined) return;
-  route(d);
+  route(d, matchesResponses);
   if (
     !validVisualPage(d.visualPdf) ||
     d.schedule ||
@@ -74,6 +80,12 @@ export function validateScan(d: FrozenTask) {
     d.authorization?.costApproved !== true
   )
     visualError('PDF_VISUAL_SCOPE');
+}
+export function validateScan(d: FrozenTask) {
+  validateScanScope(d, matchesOpenAIResponsesRoute);
+}
+export function validateRecordedScan(d: FrozenTask) {
+  validateScanScope(d, matchesRecordedOpenAIResponsesRoute);
 }
 export function visualInstructions(v: VisualPage) {
   return (

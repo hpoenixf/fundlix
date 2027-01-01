@@ -6,8 +6,10 @@ import { canonical, fail, hex, integer, keys, object } from './record-shape.mts'
 import {
   isOpenAITextOnly,
   supportsOwnerFreeform,
+  supportsRecordedOwnerFreeform,
   ownerWebCapabilities,
-  validateResearchConfig
+  validateResearchConfig,
+  validateRecordedResearchConfig
 } from './config.mts';
 export { isOpenAITextOnly, supportsOwnerFreeform, validateResearchConfig };
 export { readProjectJson };
@@ -17,6 +19,7 @@ import {
   postgresBinding,
   projectValueHash as hash,
   readProjectRecord,
+  readRecordedProjectRecord,
   requireCapacityRegistration,
   type ProjectBinding as Binding
 } from './project-reader.mts';
@@ -166,7 +169,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { safeDirectory, ensureSafeDirectory, publishImmutable } from '../storage/files.mts';
 import { sha256 } from '../artifacts/source.mts';
 import { loadProjectSources } from './sources.mts';
-import { freezeScan, validateScan, verifyRenderedPage } from './selected-scan.mts';
+import {
+  freezeScan,
+  validateScan,
+  validateRecordedScan,
+  verifyRenderedPage
+} from './selected-scan.mts';
 import { visualBinding, visualSourceId } from '../pdf/visual-proof.mts';
 import {
   PROFILE as PUBLIC_SOFR_PROFILE,
@@ -350,12 +358,12 @@ const frozenDirectAuthority = (d: FrozenTask) =>
   d.sourceManifestSha256 === null &&
   !d.schedule &&
   d.memoryMode === undefined;
-function validateChatFirstHop(d: FrozenTask) {
+function validateChatFirstHop(d: FrozenTask, ownerFreeform = supportsOwnerFreeform) {
   if (
     d.chatFirstHop !== undefined &&
     (d.chatFirstHop !== 'openai-responses@1' ||
       !frozenDirectAuthority(d) ||
-      !supportsOwnerFreeform(d.config) ||
+      !ownerFreeform(d.config) ||
       d.dailyBriefBudget ||
       d.authorization?.dailyOpenAIPrimary ||
       d.geminiPublicSha256 ||
@@ -553,7 +561,7 @@ async function historicalCapacityGroup(projectDir: string, group: Group) {
       entry.name !== record.configSha256 + '.json'
     )
       fail('PROJECT_CAPACITY_HISTORY_CHANGED');
-    validateResearchConfig(record.config);
+    validateRecordedResearchConfig(record.config);
     if (capacityBinding(record.config, record.schemaVersion).groupId === group.groupId) return true;
   }
   return false;
@@ -761,6 +769,7 @@ export async function createResearchProject({
 // Call before looking up any secret from a frozen Run. When this workspace
 // selected its independent OpenAI owner, old Go definitions are read-only.
 export async function liveCredentialBinding(projectDir: string, frozen: ProjectConfig) {
+  validateResearchConfig(frozen);
   const current = await readProjectRecord(projectDir);
   if (
     current.config.openAIResponsesProfile !== OWNER_OPENAI_PRIMARY_PROFILE &&
@@ -918,13 +927,13 @@ function validateFrozenMemory(definition: FrozenTask) {
 }
 // A named one-round operation compiles only the supplied, owner-reviewed text.
 // It cannot inherit another feature or a secondary model route.
-function validScheduleCompilation(d: FrozenChoice) {
+function validScheduleCompilation(d: FrozenChoice, ownerFreeform = supportsOwnerFreeform) {
   return (
     d.ownerScheduleCompile === SCHEDULE_COMPILATION &&
     d.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
     d.config.gateway.mode === 'live' &&
     d.sourceManifestSha256 === null &&
-    supportsOwnerFreeform(d.config) &&
+    ownerFreeform(d.config) &&
     d.authorization?.providerApproved === true &&
     d.authorization?.dataApproved === true &&
     d.authorization?.costApproved === true &&
@@ -998,7 +1007,14 @@ function validateScheduledWatchTask(d: FrozenTask) {
   )
     fail('PROJECT_SCHEDULED_WATCH_AUTHORITY_REQUIRED');
 }
-async function readTask(projectDir: string, runId: string): Promise<FrozenTask> {
+async function readTask(
+  projectDir: string,
+  runId: string,
+  purpose: 'admission' | 'observation' = 'admission'
+): Promise<FrozenTask> {
+  const recorded = purpose === 'observation';
+  const validateConfig = recorded ? validateRecordedResearchConfig : validateResearchConfig;
+  const ownerFreeform = recorded ? supportsRecordedOwnerFreeform : supportsOwnerFreeform;
   id(runId);
   await safeDirectory(projectDir);
   const record = await readProjectJson<{ definition: FrozenTask; definitionSha256: string }>(
@@ -1014,7 +1030,7 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
   taskKnowledgeVersion(record.definition);
   reportGuidanceFor(record.definition);
   reportDeliveryFor(record.definition);
-  validateResearchConfig(record.definition.config);
+  validateConfig(record.definition.config);
   const d = record.definition;
   assertOpenAITextOnlyScope(d.config, d.sourceManifestSha256, [
     d.chatFirstHop,
@@ -1045,21 +1061,22 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
     d.authorization?.scheduledWatchRun
   ]);
   validateScheduledWatchTask(d);
-  validateChartSkill(record.definition);
-  validateDailyBriefBudget(record.definition);
-  validateChatFirstHop(record.definition);
-  validateScan(record.definition);
+  validateChartSkill(record.definition, ownerFreeform);
+  validateDailyBriefBudget(record.definition, ownerFreeform);
+  validateChatFirstHop(record.definition, ownerFreeform);
+  (recorded ? validateRecordedScan : validateScan)(record.definition);
   if (
     record.definition.ownerClarification !== undefined &&
-    (!ownerClarification(record.definition) || !validOwnerClarification(record.definition))
+    (!ownerClarification(record.definition) ||
+      !validOwnerClarification(record.definition, ownerFreeform))
   )
     fail('PROJECT_RESPONSE_NOT_ENABLED');
   validateFinancialMethods(record.definition);
-  validateReturnLesson(record.definition);
+  validateReturnLesson(record.definition, ownerFreeform);
   validateFrozenResearchMethod(record.definition);
-  validateResearchDepth(record.definition);
-  validateOwnerWebExcerpts(record.definition);
-  validateReasoningEffort(record.definition);
+  validateResearchDepth(record.definition, ownerFreeform);
+  validateOwnerWebExcerpts(record.definition, ownerFreeform);
+  validateReasoningEffort(record.definition, ownerFreeform);
   validateFrozenMemory(record.definition);
   if (
     record.definition.ownerMemoryCaptureBinding !== undefined &&
@@ -1067,7 +1084,7 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
       record.definition.schedule ||
       record.definition.sourceManifestSha256 !== null ||
       record.definition.geminiPublicSha256 ||
-      !supportsOwnerFreeform(record.definition.config))
+      !ownerFreeform(record.definition.config))
   )
     fail('PROJECT_OWNER_MEMORY_CAPTURE_INVALID');
   if (
@@ -1077,17 +1094,17 @@ async function readTask(projectDir: string, runId: string): Promise<FrozenTask> 
       d.memoryMode ||
       d.sourceManifestSha256 !== null ||
       d.geminiPublicSha256 ||
-      !supportsOwnerFreeform(d.config) ||
+      !ownerFreeform(d.config) ||
       !d.taskTime ||
       d.authorization?.providerApproved !== true ||
       d.authorization?.dataApproved !== true ||
       d.authorization?.costApproved !== true)
   )
     fail('PROJECT_OWNER_SCHEDULE_PROPOSAL_INVALID');
-  if (d.ownerScheduleCompile !== undefined && !validScheduleCompilation(d))
+  if (d.ownerScheduleCompile !== undefined && !validScheduleCompilation(d, ownerFreeform))
     fail('PROJECT_OWNER_SCHEDULE_COMPILE_INVALID');
   validateGeminiConsent(record.definition);
-  const project = await readProjectRecord(projectDir);
+  const project = await (recorded ? readRecordedProjectRecord : readProjectRecord)(projectDir);
   if (record.definition.projectId !== project.projectId) fail('PROJECT_IDENTITY_CHANGED');
   taskCapacity(record.definition, project);
   if (record.definition.specialistSelection !== undefined)
@@ -1142,7 +1159,7 @@ const taskProfile = (d: FrozenTask) =>
 export function supportsOwnerClarificationRoute(config: ProjectConfig) {
   return supportsOwnerFreeform(config);
 }
-function validOwnerClarification(d: FrozenChoice) {
+function validOwnerClarification(d: FrozenChoice, ownerFreeform = supportsOwnerFreeform) {
   return (
     d.sourceManifestSha256 === null &&
     d.researchDepth !== undefined &&
@@ -1150,7 +1167,7 @@ function validOwnerClarification(d: FrozenChoice) {
     d.reportDelivery === undefined &&
     !d.geminiPublicSha256 &&
     d.memoryMode === undefined &&
-    supportsOwnerClarificationRoute(d.config)
+    ownerFreeform(d.config)
   );
 }
 function profile(config: ProjectConfig) {
@@ -1183,15 +1200,18 @@ function gatewayBinding(config: ProjectConfig) {
         : 'project-' + hash(g)
   };
 }
-function validateOwnerWebExcerpts({
-  config,
-  sourceManifestSha256,
-  schedule,
-  ownerWebExcerptRevision,
-  ownerLinkedPdfRevision,
-  ownerEvidenceReadRevision,
-  chartSkill
-}: FrozenChoice) {
+function validateOwnerWebExcerpts(
+  {
+    config,
+    sourceManifestSha256,
+    schedule,
+    ownerWebExcerptRevision,
+    ownerLinkedPdfRevision,
+    ownerEvidenceReadRevision,
+    chartSkill
+  }: FrozenChoice,
+  ownerFreeform = supportsOwnerFreeform
+) {
   if (
     ownerEvidenceReadRevision !== undefined &&
     (ownerEvidenceReadRevision !== ORIGINAL_READ_OUTCOME ||
@@ -1217,7 +1237,7 @@ function validateOwnerWebExcerpts({
       sourceManifestSha256 !== null ||
       schedule !== undefined ||
       config.ownerConnectivity?.web !== true ||
-      !supportsOwnerFreeform(config))
+      !ownerFreeform(config))
   )
     fail('PROJECT_WEB_EXCERPT_VERSION');
   if (
@@ -1260,12 +1280,10 @@ function effectiveProfile(d: FrozenTask) {
     d.researchProfileRevision
   );
 }
-function validateResearchDepth({
-  researchDepth,
-  config,
-  schedule,
-  researchProfileRevision
-}: FrozenChoice) {
+function validateResearchDepth(
+  { researchDepth, config, schedule, researchProfileRevision }: FrozenChoice,
+  ownerFreeform = supportsOwnerFreeform
+) {
   if (
     researchProfileRevision !== undefined &&
     !researchProfileFor(researchDepth, researchProfileRevision)
@@ -1273,7 +1291,7 @@ function validateResearchDepth({
     fail('PROJECT_RESEARCH_DEPTH');
   if (
     researchDepth !== undefined &&
-    (!researchProfileFor(researchDepth) || schedule !== undefined || !supportsOwnerFreeform(config))
+    (!researchProfileFor(researchDepth) || schedule !== undefined || !ownerFreeform(config))
   )
     fail('PROJECT_RESEARCH_DEPTH');
 }
@@ -1296,10 +1314,10 @@ function validateFinancialMethods({
   )
     fail('PROJECT_FINANCIAL_SKILL');
 }
-function returnLessonScope(choice: FrozenChoice) {
+function returnLessonScope(choice: FrozenChoice, ownerFreeform = supportsOwnerFreeform) {
   return (
     choice.sourceManifestSha256 === null &&
-    supportsOwnerFreeform(choice.config) &&
+    ownerFreeform(choice.config) &&
     !choice.schedule &&
     !choice.dailyBriefBudget &&
     !choice.harness &&
@@ -1309,34 +1327,34 @@ function returnLessonScope(choice: FrozenChoice) {
     !choice.authorization?.scheduledWatchRun
   );
 }
-function validateReturnLesson(choice: FrozenChoice) {
+function validateReturnLesson(choice: FrozenChoice, ownerFreeform = supportsOwnerFreeform) {
   if (
     choice.returnLessonRevision !== undefined &&
-    (choice.returnLessonRevision !== RETURN_LESSON_REVISION || !returnLessonScope(choice))
+    (choice.returnLessonRevision !== RETURN_LESSON_REVISION ||
+      !returnLessonScope(choice, ownerFreeform))
   )
     fail('PROJECT_RETURN_LESSON_SCOPE');
 }
-function validateReasoningEffort({ reasoningEffort, config, schedule }: FrozenChoice) {
+function validateReasoningEffort(
+  { reasoningEffort, config, schedule }: FrozenChoice,
+  ownerFreeform = supportsOwnerFreeform
+) {
   if (
     reasoningEffort !== undefined &&
     (schedule !== undefined ||
-      !supportsOwnerFreeform(config) ||
+      !ownerFreeform(config) ||
       !offerReasoningEffort(config).options.includes(reasoningEffort))
   )
     fail('PROJECT_REASONING_EFFORT_UNSUPPORTED');
 }
-function validateDailyBriefBudget({
-  dailyBriefBudget,
-  config,
-  sourceManifestSha256,
-  schedule,
-  skillId,
-  chartSkill
-}: FrozenChoice) {
+function validateDailyBriefBudget(
+  { dailyBriefBudget, config, sourceManifestSha256, schedule, skillId, chartSkill }: FrozenChoice,
+  ownerFreeform = supportsOwnerFreeform
+) {
   if (
     dailyBriefBudget !== undefined &&
     (dailyBriefBudget !== DAILY_BRIEF_BUDGET ||
-      !supportsOwnerFreeform(config) ||
+      !ownerFreeform(config) ||
       sourceManifestSha256 !== null ||
       schedule !== undefined ||
       (skillId !== undefined && skillId !== 'auto') ||
@@ -1344,15 +1362,18 @@ function validateDailyBriefBudget({
   )
     fail('PROJECT_DAILY_BRIEF_BUDGET');
 }
-function validateChartSkill({
-  chartSkill,
-  config,
-  sourceManifestSha256,
-  schedule,
-  question,
-  chartPromptRevision,
-  researchControl
-}: FrozenChoice) {
+function validateChartSkill(
+  {
+    chartSkill,
+    config,
+    sourceManifestSha256,
+    schedule,
+    question,
+    chartPromptRevision,
+    researchControl
+  }: FrozenChoice,
+  ownerFreeform = supportsOwnerFreeform
+) {
   if (
     researchControl !== undefined &&
     (researchControl !== RESEARCH_CONTROL || !agentChartChoice(chartSkill) || schedule)
@@ -1366,7 +1387,7 @@ function validateChartSkill({
   if (
     chartSkill !== undefined &&
     (!ownerChartChoice(chartSkill) ||
-      !supportsOwnerFreeform(config) ||
+      !ownerFreeform(config) ||
       sourceManifestSha256 !== null ||
       schedule ||
       (agentChartChoice(chartSkill)
@@ -3486,10 +3507,17 @@ async function readPostgresTask(
   });
 }
 export async function inspectResearchTask({ projectDir, runId }: TaskRef) {
-  const d = await readTask(projectDir, runId);
+  const d = await readTask(projectDir, runId, 'observation');
+  // Check the independently stored Session's frozen route against the admitted
+  // Task, not any replacement project route.
+  const checkGateway = (run: { definition: { bindings: { gateway?: unknown } } }) => {
+    if (canonical(run.definition.bindings.gateway) !== canonical(gatewayBinding(d.config)))
+      fail('PROJECT_TASK_CHANGED');
+  };
   const binding = await postgresBinding(projectDir);
   if (binding) {
     const state = await readPostgresTask(projectDir, d, binding);
+    if (state.run) checkGateway(state.run);
     return state.run ? { definition: d, run: state.run } : { definition: d, ...state };
   }
   const profile = taskProfile(d);
@@ -3510,6 +3538,7 @@ export async function inspectResearchTask({ projectDir, runId }: TaskRef) {
       if (!scheduled.runId) return { definition: d, schedule: scheduled, run: null };
     }
     const state = store.inspect(actual);
+    checkGateway(state);
     return { definition: d, run: state };
   } finally {
     store.close();

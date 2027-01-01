@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { retireResponsesRoute } from './helpers/retired-responses-route.mjs';
 import {
   createLocalGuiWorkspace,
   startLocalGui,
@@ -10,7 +13,11 @@ import {
 } from '../src/gui-host/server.mts';
 import { prepareGuiLiveConfig } from '../src/gui-host/live-config.mts';
 import { loadProjectSources } from '../src/research-project/sources.mts';
-import { inspectResearchCapacity } from '../src/research-project/project.mts';
+import {
+  inspectResearchCapacity,
+  inspectResearchProject,
+  updateResearchProject
+} from '../src/research-project/project.mts';
 import { createHash } from 'node:crypto';
 import { acceptanceDiagnostic, observed } from './fixtures/paid-acceptance-diagnostics.mjs';
 
@@ -583,6 +590,58 @@ sourceBoundTest(
       JSON.stringify(sent.slice(3)),
       /Physical page three|sample\.pdf|opaque_read_pdf_page/
     );
+    if (config === responsesPdf) {
+      // Real cold GUI HTTP read after a valid new route was selected; the old
+      // route no longer qualifies for any model dispatch in the cold process.
+      await cold.close();
+      const project = await inspectResearchProject({ projectDir });
+      await updateResearchProject({
+        projectDir,
+        expectedConfigSha256: project.configSha256,
+        config: prepareGuiLiveConfig(localPdf, env).config
+      });
+      const program = `
+        import { get } from 'node:http';
+        import { startLocalGui } from './src/gui-host/server.mts';
+        const gui = await startLocalGui({
+          projectDir: ${JSON.stringify(projectDir)},
+          liveConfig: ${JSON.stringify(localPdf)},
+          env: ${JSON.stringify(env)},
+          fetchImpl: () => process.exit(93)
+        });
+        try {
+          const exact = await new Promise((ok, fail) => {
+            get(gui.origin + ${JSON.stringify(report)}, res => {
+              let body = '';
+              res.setEncoding('utf8');
+              res.on('data', chunk => body += chunk);
+              res.on('end', () => ok({ status: res.statusCode, body }));
+            }).on('error', fail);
+          });
+          process.stdout.write(JSON.stringify(exact));
+        } finally {
+          await gui.close();
+        }
+      `;
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [
+          '--import',
+          retireResponsesRoute(config.gateway.model),
+          '--input-type=module',
+          '-e',
+          program
+        ],
+        {
+          env: {
+            OPEN_ETF_AGENT_RUNTIME_STORE: process.env.OPEN_ETF_AGENT_RUNTIME_STORE,
+            OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL
+          },
+          timeout: 30000
+        }
+      );
+      assert.deepEqual(JSON.parse(stdout), { status: 200, body: turn.output.report.text });
+    }
   }
 );
 

@@ -14,6 +14,7 @@ import {
 import { GEMINI_FREE_MODEL, GEMINI_FREE_MODEL_ALTERNATE } from '../providers/gemini-free.mts';
 import {
   matchesOpenAIResponsesRoute,
+  matchesRecordedOpenAIResponsesRoute,
   OWNER_OPENAI_PRIMARY_PROFILE
 } from '../providers/openai-responses.mts';
 import { createTaskTime } from '../runtime/temporal.mts';
@@ -47,17 +48,23 @@ export function isOpenAITextOnly(config: ConfigInput) {
 
 // Source-less final answers are an explicit owner mode, not a weakening
 // of ordinary Project source/report requirements.
-export function supportsOwnerFreeform(config: ConfigInput) {
+function ownerFreeform(config: ConfigInput, matchResponses: typeof matchesOpenAIResponsesRoute) {
   const g = config?.gateway;
   return (
     g?.mode === 'live' &&
     ((g.provider === OPENCODE_GO_OWNER_PROVIDER && g.endpoint === OPENCODE_GO_CURRENT_ENDPOINT) ||
-      (config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
-        matchesOpenAIResponsesRoute(g))) &&
+      (config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE && matchResponses(g))) &&
     config.capabilities.length === 1 &&
     config.capabilities[0] === 'report' &&
     config.allowedTools === undefined
   );
+}
+
+export function supportsOwnerFreeform(config: ConfigInput) {
+  return ownerFreeform(config, matchesOpenAIResponsesRoute);
+}
+export function supportsRecordedOwnerFreeform(config: ConfigInput) {
+  return ownerFreeform(config, matchesRecordedOpenAIResponsesRoute);
 }
 
 // The managed native Owner's existing public-web authorization covers the
@@ -78,7 +85,11 @@ export function ownerWebCapabilities(config: {
   };
 }
 
-export function validateResearchConfig(input: ConfigInput): ProjectConfig {
+function validateConfig(
+  input: ConfigInput,
+  matchesResponses: typeof matchesOpenAIResponsesRoute
+): ProjectConfig {
+  const supportsOwnerFreeform = (config: ConfigInput) => ownerFreeform(config, matchesResponses);
   keys(input, [
     'schemaVersion',
     'gateway',
@@ -204,7 +215,7 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
       ...(publicSofr ? ['publicSofrDate'] : [])
     ]);
     if (
-      !matchesOpenAIResponsesRoute(
+      !matchesResponses(
         g,
         input.openAIResponsesProfile === 'text-only-comparison@1'
           ? 'comparison'
@@ -413,4 +424,14 @@ export function validateResearchConfig(input: ConfigInput): ProjectConfig {
   if (caps.includes('child') && input.trustedPackages?.length)
     fail('PROJECT_PLUGIN_CHILD_UNSUPPORTED');
   return JSON.parse(canonical({ ...input, limits, capabilities: [...caps].sort() }));
+}
+
+// The validation rules are shared; only the exact historical Responses route
+// identity differs from current execution admission. Never use this to dispatch.
+export function validateRecordedResearchConfig(input: ConfigInput): ProjectConfig {
+  return validateConfig(input, matchesRecordedOpenAIResponsesRoute);
+}
+
+export function validateResearchConfig(input: ConfigInput): ProjectConfig {
+  return validateConfig(input, matchesOpenAIResponsesRoute);
 }

@@ -5,7 +5,7 @@ import { readPostgresAdmissionGroup } from '../admission/capacity-group.mts';
 import { sha256 } from '../artifacts/source.mts';
 import { OWNER_OPENAI_PRIMARY_PROFILE } from '../providers/openai-responses.mts';
 import { safeDirectory } from '../storage/files.mts';
-import { validateResearchConfig } from './config.mts';
+import { validateRecordedResearchConfig, validateResearchConfig } from './config.mts';
 import {
   PROJECT_V2,
   type Group,
@@ -83,13 +83,18 @@ export async function requireCapacityRegistration(
   }
 }
 
-export async function readProjectRecord(projectDir: string): Promise<ProjectRecord> {
+async function readProject(
+  projectDir: string,
+  validateCurrent: typeof validateResearchConfig
+): Promise<ProjectRecord> {
   projectDir = await safeDirectory(projectDir);
   const record = await readProjectJson<ProjectRecord>(join(projectDir, 'project.json'));
   keys(record, ['schemaVersion', 'projectId', 'config', 'configSha256', 'persistence']);
   if (record.schemaVersion !== PROJECT_V2) fail('PROJECT_CONFIG_VERSION');
   if (projectValueHash(record.config) !== record.configSha256) fail('PROJECT_CONFIG_CHANGED');
-  validateResearchConfig(record.config);
+  // The original record also anchors an updated project. Its previously
+  // admitted route need not still be executable.
+  validateRecordedResearchConfig(record.config);
   projectPostgres(record);
   if (
     record.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
@@ -111,7 +116,7 @@ export async function readProjectRecord(projectDir: string): Promise<ProjectReco
       projectValueHash(current.config) !== current.configSha256
     )
       fail('PROJECT_CONFIG_CHANGED');
-    validateResearchConfig(current.config);
+    validateCurrent(current.config);
     if (
       current.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
       current.persistence !== 'postgres@1'
@@ -119,7 +124,14 @@ export async function readProjectRecord(projectDir: string): Promise<ProjectReco
       fail('PROJECT_OWNER_OPENAI_POSTGRES_REQUIRED');
     return current;
   }
+  validateCurrent(record.config);
   return record;
+}
+export async function readProjectRecord(projectDir: string): Promise<ProjectRecord> {
+  return readProject(projectDir, validateResearchConfig);
+}
+export async function readRecordedProjectRecord(projectDir: string): Promise<ProjectRecord> {
+  return readProject(projectDir, validateRecordedResearchConfig);
 }
 export async function inspectResearchProject({
   projectDir,
