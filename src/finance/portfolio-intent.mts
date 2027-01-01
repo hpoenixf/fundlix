@@ -38,3 +38,22 @@ export function selfReportPurchaseQuestion(question: string) {
     ) || /^what did i (?:buy|purchase)(?: before)?$/i.test(text)
   );
 }
+
+// A compound request combining autobiographical memory and a separate
+// actual-holdings clause is neither an exact recall nor a pure ledger read.
+// Only split explicit clause boundaries; keep the existing anchored matchers.
+export function mixedInvestmentIntent(question: string) {
+  const clauses = question
+    .normalize('NFKC')
+    .split(/[,;。！？!?]+|并且|并|同时|然后|接着|以及|\b(?:and|then)\b/iu)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const memory = (part: string) =>
+    explicitInvestmentMemory(part) ||
+    selfReportPurchaseQuestion(part.replace(/^(?:请)?告诉我[，, ]*/u, ''));
+  const holdings = (part: string) =>
+    !memory(part) &&
+    (privateHoldingIntent(part) ||
+      /^(?:请)?(?:查询|查看|列出|对比|比较)[^。！？!?]{0,20}持仓[。！？!?]?$/u.test(part));
+  return clauses.some(memory) && clauses.some(holdings);
+}

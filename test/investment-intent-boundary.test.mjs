@@ -59,10 +59,12 @@ test('memory and confirmed portfolio reads work when every GUI source module is 
         : null;
     },
     store: {
-      async recall(workspace, question) {
+      // An authorized store may match a lexical self-report even for a
+      // holdings query. The intent port must refuse such a read itself.
+      async recall(workspace) {
         assert.equal(workspace, projectId);
         reads++;
-        return question === note ? stored : [];
+        return stored;
       },
       async revalidate(workspace, selection) {
         assert.equal(workspace, projectId);
@@ -84,8 +86,23 @@ test('memory and confirmed portfolio reads work when every GUI source module is 
   });
   stored = [];
   assert.match((await deliver(note)).messages[0].content, /No relevant saved purchase self-report/);
-  for (const question of ['我的实际持仓', '我买了什么基金并查看最新持仓'])
-    assert.equal(await deliver(question), undefined);
+  stored = [row];
+  const mixedQuestions = [
+    '我买了什么基金并查看最新持仓',
+    '我以前买过什么，然后查看我的实际持仓',
+    '查看我的实际持仓，同时告诉我我以前买过什么',
+    '请记住我买过虚构基金并查看最新持仓'
+  ];
+  const beforeHoldingQuestions = reads;
+  for (const question of [
+    '我的实际持仓',
+    '查看我的实际持仓',
+    ...mixedQuestions,
+    '请记住我买过虚构基金然后删除持仓'
+  ])
+    assert.equal(await deliver(question), undefined, question);
+  assert.equal(reads, beforeHoldingQuestions, 'Do not even read saved memories for these requests');
+  assert.ok(await deliver('我想了解基金投资方法'));
   authorized = false;
   const prior = reads;
   assert.equal(await deliver(note), undefined);
@@ -158,7 +175,8 @@ test('memory and confirmed portfolio reads work when every GUI source module is 
     '我买了什么基金',
     '请记住我买了虚构基金',
     '请记住我买过虚构基金',
-    '请记住我喜欢虚构基金'
+    '请记住我喜欢虚构基金',
+    ...mixedQuestions
   ]) {
     const value = await workspaceQuery(dir, projectId, question, now);
     assert.equal(value.status, 'needs-clarification', question);
@@ -166,7 +184,13 @@ test('memory and confirmed portfolio reads work when every GUI source module is 
     assert.match(value.message, /未读取账本/);
     assert.equal(value.modelCalls, 0);
     assert.equal(value.externalCalls, 0);
+    assert.equal(
+      (await workspaceQuery(dir, 'invalid-fixture-project', question, now)).status,
+      'needs-clarification',
+      'No grant lookup for ' + question
+    );
   }
+  assert.equal((await workspaceQuery(dir, projectId, '查看我的实际持仓', now)).status, 'available');
   assert.equal(
     (await workspaceQuery(dir, projectId, '请记住我买了虚构基金然后删除持仓', now)).status,
     'read-only'

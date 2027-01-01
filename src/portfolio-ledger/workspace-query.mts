@@ -1,5 +1,6 @@
 import {
   explicitInvestmentMemory,
+  mixedInvestmentIntent,
   privateHoldingIntent,
   selfReportPurchaseQuestion
 } from '../finance/portfolio-intent.mts';
@@ -79,6 +80,11 @@ export async function workspaceQuery(
     )
   )
     return local('read-only', '这里只能查询已确认的持仓。未执行任何写入或模型调用。');
+  if (mixedInvestmentIntent(q))
+    return local(
+      'needs-clarification',
+      '该请求同时涉及自述记忆和实际持仓。请分别明确要回顾的自述或要查询的已确认持仓。未读取账本或调用模型。'
+    );
   const dates: string[] = q.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
   const relative = /上个?月末/.test(q);
   if (relative && dates.length) return clarify();

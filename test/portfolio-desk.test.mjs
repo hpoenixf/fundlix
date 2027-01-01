@@ -256,7 +256,11 @@ test('the direct confirmed portfolio entry clarifies explicit autobiographical m
     '我买了什么基金',
     '请记住我买了虚构基金',
     '请记住我买过虚构基金',
-    '请记住我喜欢虚构基金'
+    '请记住我喜欢虚构基金',
+    '我买了什么基金并查看最新持仓',
+    '我以前买过什么，然后查看我的实际持仓',
+    '查看我的实际持仓，同时告诉我我以前买过什么',
+    '请记住我买过虚构基金并查看最新持仓'
   ]) {
     assert.equal((await query(question)).status, 'needs-clarification', question);
     // If the lower grant identity or read path were used, malformed identity

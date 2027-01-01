@@ -136,7 +136,8 @@ test('only browser-only authors are excluded; compiled output matches every name
     for (const key of [
       'privateHoldingIntent',
       'explicitInvestmentMemory',
-      'selfReportPurchaseQuestion'
+      'selfReportPurchaseQuestion',
+      'mixedInvestmentIntent'
     ])
       assert.equal(
         browserPortfolioIntent[key](question),
