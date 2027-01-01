@@ -1,0 +1,7 @@
+{
+  "postedOn": "2028-02-29",
+  "rule": {
+    "statement": "month-end",
+    "dueAfterDays": 20
+  }
+}
