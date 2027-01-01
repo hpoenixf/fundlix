@@ -70,6 +70,7 @@ export const optionalTables = Object.freeze([
   'answer_feedback_events',
   'household_events',
   ...memoryTables,
+  'owner_memory_import_receipts',
   'research_delivery_parts',
   'research_follow_up_events',
   ...dailyTables,

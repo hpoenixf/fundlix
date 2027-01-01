@@ -198,6 +198,28 @@ test(
     assert.deepEqual(await store.list(workspaceId + '-other'), []);
     await gui.close();
     await launch();
+    const lookup = { action: 'memory_import.receipt', batch, selected: confirm.selected };
+    const historical = await invoke(lookup);
+    assert.equal(historical.state, 'completed');
+    assert.deepEqual(
+      historical.receipt.items.map((i) => i.status),
+      ['saved', 'saved', 'review', 'unsaved', 'skipped']
+    );
+    assert.deepEqual(
+      historical.receipt.items
+        .filter((i) => i.status === 'saved')
+        .map((i) => i.id)
+        .sort(),
+      saved.map((i) => i.id).sort()
+    );
+    assert.doesNotMatch(JSON.stringify(historical), /海棠|答复|故障样例|123456|reason|body/);
+    assert.deepEqual(await store.list(workspaceId), saved);
+    const mismatch = await fetch(gui.origin + memory, {
+      method: 'POST',
+      headers: { origin: gui.origin, cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ ...lookup, selected: [1, 0, 3] })
+    });
+    assert.equal(mismatch.status, 400);
     const accepted = await turn();
     assert.match(accepted.body, /2027年9月学费/);
     const next = await invoke({
@@ -217,6 +239,11 @@ test(
     assert.equal(undo.removed.length, 2);
     await gui.close();
     await launch();
+    assert.deepEqual(
+      await invoke(lookup),
+      historical,
+      'undo is not a rewrite of the original receipt'
+    );
     assert.equal((await turn()).body, first.body);
     assert.equal((await (await call(accepted.original)).json()).body.text, accepted.body);
     assert.deepEqual(
@@ -224,6 +251,26 @@ test(
       [0, 0, 2, 0]
     );
     assert.doesNotMatch(JSON.stringify(evidence), /整体保守|故障样例|123456/);
+    assert.deepEqual(await store.list(workspaceId), []);
+
+    const failedTicket = await invoke({
+      action: 'memory_import.generate_prompt',
+      scopes: ['investment'],
+      intent: '生成记忆提示词'
+    });
+    const failed = await invoke({ ...preview, ticket: failedTicket.ticket, paste: '投资故障样例' });
+    assert.equal(failed.cards[0].status, 'add');
+    const noWrites = await invoke({
+      action: 'memory_import.confirm',
+      batch: failed.batch,
+      selected: [0]
+    });
+    assert.equal(noWrites.items[0].status, 'unsaved');
+    await gui.close();
+    await launch();
+    const zeroSaved = await invoke({ action: 'memory_import.receipt', batch: failed.batch });
+    assert.equal(zeroSaved.state, 'completed');
+    assert.deepEqual(zeroSaved.receipt.items, [{ index: 0, status: 'unsaved' }]);
     assert.deepEqual(await store.list(workspaceId), []);
   }
 );

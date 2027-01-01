@@ -1,14 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import { previewImport, scopes, type Scope, type Candidate } from './import-preview.mts';
 import { ownerMemoryId, OWNER_MEMORY_LIST_LIMIT, type OwnerMemoryStore } from './pg.mts';
+import {
+  decodeImportReceipt,
+  makeImportReceipt,
+  importSelectionHash,
+  validImportSelection,
+  type ImportReceipt
+} from './import-receipt.mts';
 
-type ImportStore = Pick<OwnerMemoryStore, 'list' | 'create' | 'remove'>;
+type ImportStore = Pick<OwnerMemoryStore, 'list' | 'create' | 'remove'> & {
+  // Only provided on the same qualified transaction as confirmed writes.
+  saveReceipt?: (workspace: string, batch: string, receipt: ImportReceipt) => Promise<void>;
+};
 type ToolRequest = { intent: string; scopes: Scope[]; tool: 'memory_import.generate_prompt' };
 export type ImportHost = {
   // Local-only host operation. An assistant can select only this one tool, never its output.
   chooseTool: (request: ToolRequest) => Promise<string>;
   // Serialize jobs per workspace and supply a store with a local document encoder.
   withStore: <T>(workspace: string, work: (store: ImportStore) => Promise<T>) => Promise<T>;
+  // Fresh read-only transaction. Undefined means this optional schema is not
+  // available; null means there is no authoritative committed final receipt.
+  readReceipt?: (workspace: string, batch: string) => Promise<ImportReceipt | null | undefined>;
 };
 type Item = {
   index: number;
@@ -104,6 +117,25 @@ export function createMemoryImport(host: ImportHost) {
     }
     const batch = p.batch;
     check(ownerMemoryId(batch));
+    if (p.action === 'memory_import.receipt') {
+      check(
+        keys === 'action,batch' ||
+          (keys === 'action,batch,selected' && validImportSelection(p.selected))
+      );
+      check(await authorized());
+      const stored = await host.readReceipt?.(workspace, batch);
+      check(await authorized());
+      if (stored === undefined) return { batch, state: 'unavailable' };
+      if (stored === null) return { batch, state: 'unknown' };
+      const receipt = decodeImportReceipt(stored);
+      if (p.selected !== undefined) {
+        check(
+          validImportSelection(p.selected) &&
+            importSelectionHash(p.selected) === receipt.selectionSha256
+        );
+      }
+      return { batch, state: 'completed', receipt };
+    }
     if (p.action === 'memory_import.undo') {
       check(keys === 'action,batch');
       return host.withStore(workspace, async (store) => {
@@ -131,10 +163,8 @@ export function createMemoryImport(host: ImportHost) {
     check(draft && draft.workspace === workspace && draft.expires > Date.now());
     const selected = p.selected;
     check(
-      Array.isArray(selected) &&
-        selected.length > 0 &&
-        selected.length === new Set(selected).size &&
-        selected.every((i) => Number.isInteger(i) && draft.cards[i] && canSave(draft.cards[i]))
+      validImportSelection(selected) &&
+        selected.every((i) => draft.cards[i] && canSave(draft.cards[i]))
     );
     const selection = JSON.stringify(selected);
     if (draft.receipt) {
@@ -189,6 +219,10 @@ export function createMemoryImport(host: ImportHost) {
           items.push({ index, status: 'unsaved', reason: '未收到有效写入回执，请刷新列表核对。' });
         }
       }
+      // Store only the stripped final outcome in the very same transaction.
+      // A failed or unknown commit is never reconstructed from a preview.
+      if (store.saveReceipt)
+        await store.saveReceipt(workspace, batch, makeImportReceipt(selected, items));
       return items;
     });
     const items = await draft.receipt;

@@ -3999,6 +3999,48 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       assert.equal(persisted[0].source.kind, 'import');
       assert.equal(persisted[0].source.ref, 'import:' + preview.body.batch + ':0');
       assert.deepEqual((await list(subjects[1])).body.memories, []);
+      const lookup = {
+        action: 'memory_import.receipt',
+        batch: preview.body.batch,
+        selected: confirm.selected
+      };
+      const historical = await invoke(subjects[0], lookup);
+      assert.equal(historical.status, 200);
+      assert.equal(historical.body.state, 'completed');
+      assert.deepEqual(historical.body.receipt.items, [
+        { index: 0, status: 'saved', id: persisted[0].id, version: 1 },
+        { index: 1, status: 'skipped' },
+        { index: 2, status: 'review' },
+        { index: 3, status: 'skipped' }
+      ]);
+      assert.equal((await invoke(subjects[0], { ...lookup, selected: [1] })).status, 400);
+      assert.equal((await invoke(undefined, lookup)).status, 401);
+      assert.deepEqual((await invoke(subjects[1], lookup)).body, {
+        batch: preview.body.batch,
+        state: 'unknown'
+      });
+      assert.doesNotMatch(JSON.stringify(historical.body), /SYNTHETIC_FIXTURE|reason|body/);
+      // The actual fixture runs with the existing restricted role. Even without
+      // an application-side workspace filter, RLS must scope a cold SQL read.
+      const receiptScope = (subject) =>
+        createHash('sha256')
+          .update(JSON.stringify(['account-memory@1', workspace[subject].projectId]))
+          .digest('hex');
+      const rawReceipts = (subject) =>
+        withPostgresRuntimeScope(
+          postgres,
+          {
+            scope: receiptScope(subject),
+            readOnly: true
+          },
+          (tx) =>
+            tx.query('SELECT batch_id FROM owner_memory_import_receipts WHERE batch_id=$1', [
+              lookup.batch
+            ])
+        );
+      assert.deepEqual((await rawReceipts(subjects[0])).rows, [{ batch_id: lookup.batch }]);
+      assert.deepEqual((await rawReceipts(subjects[1])).rows, []);
+
       assert.equal(seen.length, beforeImport, 'import must not call a model');
       await turn(subjects[0], '我偏好什么？');
       assert.deepEqual(seen.at(-1).reference, [importedFact]);
@@ -4010,6 +4052,7 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       assert.equal(undone.status, 200);
       assert.deepEqual(undone.body.removed, [persisted[0].id]);
       assert.deepEqual((await list(subjects[0])).body.memories, []);
+      assert.deepEqual((await invoke(subjects[0], lookup)).body, historical.body);
       await turn(subjects[0], '我偏好什么？');
       assert.deepEqual(seen.at(-1).reference, []);
 

@@ -5,6 +5,7 @@ import { createOwnerMemoryHandler } from './http.mts';
 import { createOwnerMemoryStore, OWNER_MEMORY_LIST_LIMIT, type OwnerMemoryRecord } from './pg.mts';
 import { previewImport } from './import-preview.mts';
 import type { ImportHost } from './import.mts';
+import { createImportReceiptStore, importReceiptTable } from './import-receipt.mts';
 
 // A local lexical index for owner-entered and conversational text. Never mix these features
 // with a semantic encoder, or send the user's memory to a model on save.
@@ -127,7 +128,22 @@ export function accountMemory(
       if (workspace !== scope) throw Error('OWNER_MEMORY_SCOPE_CHANGED');
       // Commit only confirmed SQL effects. If any SQL statement fails, the
       // existing native transaction rolls back and the handler fails closed.
-      return withPostgresRuntimeScope(connectionString, { scope }, (tx) => work(makeStore(tx)));
+      return withPostgresRuntimeScope(connectionString, { scope }, (tx, tables) =>
+        work({
+          ...makeStore(tx),
+          ...(tables.includes(importReceiptTable)
+            ? { saveReceipt: createImportReceiptStore(tx).save }
+            : {})
+        })
+      );
+    },
+    readReceipt(workspace, batch) {
+      if (workspace !== scope) throw Error('OWNER_MEMORY_SCOPE_CHANGED');
+      return withPostgresRuntimeScope(connectionString, { scope, readOnly: true }, (tx, tables) =>
+        tables.includes(importReceiptTable)
+          ? createImportReceiptStore(tx).read(workspace, batch)
+          : undefined
+      );
     }
   };
   // The account router selected this exact workspace. Only the server's
