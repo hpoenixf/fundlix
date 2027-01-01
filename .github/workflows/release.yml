@@ -29,7 +29,7 @@ jobs:
       mode: ${{ steps.admission.outputs.mode }}
       candidate_ci: ${{ steps.admission.outputs.candidate_ci }}
       database_ci: ${{ steps.admission.outputs.database_ci }}
-      reuse_postgres: ${{ steps.admission.outputs.reuse_postgres }}
+      skip_postgres: ${{ steps.admission.outputs.skip_postgres }}
       reuse_memory: ${{ steps.admission.outputs.reuse_memory }}
     steps:
       - name: Classify the owner-approved publication without any write authority
@@ -51,7 +51,7 @@ jobs:
               def positive: type == "number" and . > 0 and . == floor;
               def lane: . == null or ((keys == ["attempt","job","run"]) and ([.attempt,.job,.run] | all(positive)));
               def db: . == null or (.candidate == $before and (.postgres != null or .memory != null) and
-                 (.postgres | lane) and (.memory | lane));
+                 (.postgres == "owner-waived" or (.postgres | lane)) and (.memory | lane));
               if .mode == "candidate-ci-blocked" and .candidateCI == null and .databaseCI == null and
                  (.blocker.lane == "postgres" or .blocker.lane == "memory") and (.blocker.run | positive) and
                  (.blocker.code == "CANDIDATE_QUALIFICATION_PENDING" or .blocker.code == "CANDIDATE_QUALIFICATION_FAILED") then .
@@ -66,7 +66,7 @@ jobs:
           echo "mode=$(jq -r .mode <<< "$verdict")" >> "$GITHUB_OUTPUT"
           echo "candidate_ci=$(jq -c '.candidateCI // empty' <<< "$verdict")" >> "$GITHUB_OUTPUT"
           echo "database_ci=$(jq -c '.databaseCI // empty' <<< "$verdict")" >> "$GITHUB_OUTPUT"
-          echo "reuse_postgres=$(jq -r '.databaseCI.postgres != null' <<< "$verdict")" >> "$GITHUB_OUTPUT"
+          echo "skip_postgres=$(jq -r '.databaseCI.postgres != null' <<< "$verdict")" >> "$GITHUB_OUTPUT"
           echo "reuse_memory=$(jq -r '.databaseCI.memory != null' <<< "$verdict")" >> "$GITHUB_OUTPUT"
           printf 'Publication qualification: `%s`\n' "$verdict" >> "$GITHUB_STEP_SUMMARY"
           if [ "$(jq -r .mode <<< "$verdict")" = 'candidate-ci-blocked' ]; then
@@ -86,7 +86,7 @@ jobs:
     needs: qualify
     if: >-
       (needs.qualify.outputs.mode == 'full-ci' || needs.qualify.outputs.mode == 'reuse-candidate-ci') &&
-      needs.qualify.outputs.reuse_postgres != 'true'
+      needs.qualify.outputs.skip_postgres != 'true'
     uses: ./.github/workflows/postgres-runtime.yml
     with:
       full_qualification: true
@@ -119,8 +119,8 @@ jobs:
     needs: [qualify, verify, quickstart, postgres, memory, metadata]
     if: >-
       always() && !cancelled() && needs.qualify.result == 'success' &&
-      ((needs.qualify.outputs.reuse_postgres == 'true' && needs.postgres.result == 'skipped') ||
-       (needs.qualify.outputs.reuse_postgres != 'true' && needs.postgres.result == 'success')) &&
+      ((needs.qualify.outputs.skip_postgres == 'true' && needs.postgres.result == 'skipped') ||
+       (needs.qualify.outputs.skip_postgres != 'true' && needs.postgres.result == 'success')) &&
       ((needs.qualify.outputs.reuse_memory == 'true' && needs.memory.result == 'skipped') ||
        (needs.qualify.outputs.reuse_memory != 'true' && needs.memory.result == 'success')) &&
       ((needs.qualify.outputs.mode == 'full-ci' &&

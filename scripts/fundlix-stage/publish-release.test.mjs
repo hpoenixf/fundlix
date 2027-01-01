@@ -264,6 +264,10 @@ function fake(initial = {}, input = args) {
         body.variables.input.fileChanges.additions.map((x) => x.path),
         paths,
       );
+      assert.deepEqual(
+        JSON.parse(Buffer.from(body.variables.input.fileChanges.additions[0].contents, "base64").toString()),
+        { ...JSON.parse(review), publish: true },
+      );
       state.intentHead = publication;
       if (state.lostCommit) throw Error("limited fake timeout");
       return null;
@@ -318,6 +322,21 @@ test("review-only returns a deterministic exact-byte fingerprint without mutatio
   assert.equal(phase, "READY_REVIEW_ONLY");
   assert.equal(selected, approval);
   assert.deepEqual(state.observedWrites, []);
+});
+
+test("the reviewed PG choice is bound to the fingerprint and the exact publication bytes", async () => {
+  for (const fullPgTest of [true, false, "false", 0, null]) {
+    const input = { ...args, review: JSON.stringify({ ...JSON.parse(review), fullPgTest }) };
+    const { io, state } = fake({}, input);
+    if (typeof fullPgTest !== "boolean") {
+      await assert.rejects(reconcile(input, io), /BAD_REVIEW_INTENT/);
+    } else {
+      await assert.rejects(reconcile({ ...input, approval }, io), /APPROVAL_DIGEST_MISMATCH/);
+      assert.deepEqual(state.observedWrites, []);
+      const applied = await reconcile({ ...input, approval: approvalFingerprint(input) }, io);
+      assert.equal(applied.phase, "WAIT_PUBLISHER");
+    }
+  }
 });
 
 test("release display accepts four rows and unordered rows while retaining valid links", async () => {
