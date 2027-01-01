@@ -769,15 +769,14 @@ export async function createResearchProject({
 // Call before looking up any secret from a frozen Run. When this workspace
 // selected its independent OpenAI owner, old Go definitions are read-only.
 export async function liveCredentialBinding(projectDir: string, frozen: ProjectConfig) {
-  validateResearchConfig(frozen);
   const current = await readProjectRecord(projectDir);
-  if (
-    current.config.openAIResponsesProfile !== OWNER_OPENAI_PRIMARY_PROFILE &&
-    frozen.openAIResponsesProfile !== OWNER_OPENAI_PRIMARY_PROFILE
-  )
-    return undefined;
-  if (current.configSha256 !== hash(frozen)) fail('PROJECT_LIVE_CREDENTIAL_BINDING_CHANGED');
-  return current.configSha256;
+  const ownerScoped =
+    current.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE ||
+    frozen.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE;
+  if (ownerScoped && current.configSha256 !== hash(frozen))
+    fail('PROJECT_LIVE_CREDENTIAL_BINDING_CHANGED');
+  validateResearchConfig(frozen);
+  return ownerScoped ? current.configSha256 : undefined;
 }
 // A configuration revision affects future admissions only. Existing task records
 // retain their original config/grant and are never rewritten by this operation.
