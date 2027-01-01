@@ -90,6 +90,13 @@ const markup = `
       <label>外部回复<textarea data-import="paste" rows="5" maxlength="8192" autocomplete="off"></textarea></label>
       <button type="button" data-import="preview">预览记忆</button>
     </div>
+    <fieldset>
+      <legend>只读核对最终迁移回执</legend>
+      <p>确认前请复制完整批次编号。换设备或刷新后，可按编号核对最终结果；不会重新导入。</p>
+      <label>批次编号<input data-import="receipt-batch" type="text" maxlength="36" autocomplete="off"></label>
+      <button type="button" class="secondary" data-import="receipt-query">核对原回执</button>
+      <p data-import="receipt-result" role="status"></p>
+    </fieldset>
     <p data-import="result" role="status"></p>
     <div data-import="cards"></div>
     <button type="button" data-import="save" hidden>确认保存所选记忆</button>
@@ -227,6 +234,8 @@ export function mountOwnerMemory({
     source = widget<HTMLSelectElement>('source'),
     promptCard = widget('prompt-card'),
     undoList = widget('undo'),
+    receiptBatch = widget<HTMLInputElement>('receipt-batch'),
+    receiptResult = widget('receipt-result'),
     setup = widget<HTMLFieldSetElement>('setup'),
     controls = widget<HTMLFieldSetElement>('controls');
   let ticket = '',
@@ -240,6 +249,7 @@ export function mountOwnerMemory({
   function resetImport() {
     ticket = '';
     intent.value = paste.value = prompt.value = result.textContent = '';
+    receiptBatch.value = receiptResult.textContent = '';
     source.value = '其他助手';
     for (const box of setup.querySelectorAll<HTMLInputElement>('input'))
       box.checked = box.defaultChecked;
@@ -275,7 +285,18 @@ export function mountOwnerMemory({
           resetImport();
         });
       };
-      undoList.append(button);
+      const lookup = document.createElement('button');
+      lookup.type = 'button';
+      lookup.className = 'secondary';
+      lookup.textContent = '核对回执 ' + id.slice(0, 8);
+      lookup.disabled = busy || !!editor;
+      lookup.onclick = () => {
+        panel.hidden = false;
+        launch.hidden = true;
+        receiptBatch.value = id;
+        readReceipt();
+      };
+      undoList.append(button, lookup);
     }
   }
   function transfer(
@@ -291,15 +312,67 @@ export function mountOwnerMemory({
         apply(data);
       } catch (error) {
         if (active()) {
-          const prefix =
-            typeof payload.batch === 'string' ? '批次 ' + payload.batch.slice(0, 8) + ' · ' : '';
-          const message = prefix + '未收到有效回执。请刷新列表核对，过期的预览需要重新生成。';
-          result.textContent = message;
+          const prefix = typeof payload.batch === 'string' ? '批次 ' + payload.batch + ' · ' : '';
+          const message =
+            prefix +
+            (payload.action === 'memory_import.confirm'
+              ? '未收到最终回执。请先按批号核对，不要重复导入。'
+              : payload.action === 'memory_import.receipt'
+                ? '暂时读不到原回执，未执行任何保存。'
+                : '未收到有效回执。未确认的过期预览需要重新生成。');
+          if (payload.action === 'memory_import.receipt') receiptResult.textContent = message;
+          else result.textContent = message;
           failure(error, message);
         }
       }
     });
   }
+  function readReceipt() {
+    const id = receiptBatch.value.trim();
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) {
+      receiptResult.textContent = '请填写完整批次编号。';
+      return;
+    }
+    transfer({ action: 'memory_import.receipt', batch: id }, (data) => {
+      if (data.batch !== id) throw Error();
+      if (data.state === 'unknown') {
+        receiptResult.textContent = '原回执未知：未核实最终结果，请勿重复导入。';
+        return;
+      }
+      if (data.state === 'unavailable') {
+        receiptResult.textContent = '此工作区尚不可核对持久回执，请勿用列表推定全部结果。';
+        return;
+      }
+      if (
+        data.state !== 'completed' ||
+        !isRecord(data.receipt) ||
+        !Array.isArray(data.receipt.items)
+      )
+        throw Error();
+      const counts = { saved: 0, review: 0, skipped: 0, unsaved: 0 };
+      for (const [index, item] of data.receipt.items.entries()) {
+        if (
+          !isRecord(item) ||
+          item.index !== index ||
+          typeof item.status !== 'string' ||
+          !Object.hasOwn(counts, item.status)
+        )
+          throw Error();
+        counts[item.status as keyof typeof counts]++;
+      }
+      receiptResult.textContent =
+        '原确认回执：已保存 ' +
+        counts.saved +
+        ' 条，待确认 ' +
+        counts.review +
+        ' 条，跳过 ' +
+        counts.skipped +
+        ' 条，未核实保存 ' +
+        counts.unsaved +
+        ' 条。仅表示原确认结果，不代表记忆现在仍有效。';
+    });
+  }
+  widget('receipt-query').onclick = readReceipt;
   launch.onclick = () => {
     resetImport();
     panel.hidden = false;
@@ -373,6 +446,8 @@ export function mountOwnerMemory({
       (data) => {
         if (!Array.isArray(data.cards) || typeof data.batch !== 'string') throw Error();
         batch = data.batch;
+        receiptBatch.value = batch;
+        receiptResult.textContent = '';
         const labels = { add: '可新增', supplement: '可补充', review: '需要确认', skip: '已跳过' };
         const editable: HTMLTextAreaElement[] = [];
         for (const [index, card] of data.cards.entries()) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createOwnerMemoryHandler } from '../src/owner-memory/http.mts';
 import { previewImport } from '../src/owner-memory/import-preview.mts';
+import { importSelectionHash } from '../src/owner-memory/import-receipt.mts';
 
 const origin = 'https://owner.invalid';
 const scopes = ['investment', 'communication'];
@@ -11,8 +12,13 @@ const generate = {
   intent: '帮我生成记忆迁移提示词',
   scopes
 };
-function fixture() {
+function fixture({ durable = false } = {}) {
   const rows = [];
+  const receipts = new Map();
+  const revoked = new Set();
+  let fault = null,
+    revokeOnRead = false;
+  const receiptKey = (w, batch) => JSON.stringify([w, batch]);
   let calls = 0,
     writes = 0;
   const store = {
@@ -37,7 +43,7 @@ function fixture() {
       trustedOrigin: origin,
       resolveSession: (req) => {
         const cookie = req.headers.get('cookie');
-        return cookie
+        return cookie && !revoked.has(cookie)
           ? {
               role: cookie === 'guest' ? 'guest' : 'owner',
               workspaceId: cookie,
@@ -52,7 +58,43 @@ function fixture() {
           assert.deepEqual(args, { tool: generate.action, intent: generate.intent, scopes });
           return args.tool;
         },
-        withStore: async (w, work) => work(store)
+        async withStore(w, work) {
+          if (!durable) return work(store);
+          // Transactional synthetic port: publish the rows and stripped
+          // receipt together, or roll both back. No real DB is contacted.
+          const before = structuredClone(rows),
+            pending = new Map();
+          let committed = false;
+          try {
+            const result = await work({
+              ...store,
+              async saveReceipt(workspace, batch, receipt) {
+                assert.equal(workspace, w);
+                const key = receiptKey(w, batch);
+                assert.ok(!receipts.has(key) && !pending.has(key));
+                pending.set(key, structuredClone(receipt));
+              }
+            });
+            if (pending.size && fault === 'before-commit') throw Error('synthetic rollback');
+            for (const [key, value] of pending) receipts.set(key, value);
+            committed = true;
+            if (pending.size && fault === 'after-commit') throw Error('synthetic lost ack');
+            return result;
+          } catch (error) {
+            if (!committed) rows.splice(0, rows.length, ...before);
+            throw error;
+          } finally {
+            if (pending.size) fault = null;
+          }
+        },
+        ...(durable
+          ? {
+              async readReceipt(w, batch) {
+                if (revokeOnRead) revoked.add(w);
+                return receipts.get(receiptKey(w, batch)) ?? null;
+              }
+            }
+          : {})
       }
     });
   let handler = mount();
@@ -68,6 +110,13 @@ function fixture() {
   }
   return {
     rows,
+    receipts,
+    setFault: (value) => {
+      fault = value;
+    },
+    revokeOnRead: () => {
+      revokeOnRead = true;
+    },
     post,
     calls: () => calls,
     writes: () => writes,
@@ -181,6 +230,181 @@ test('same-batch concurrency writes once, partial failure stays visible, undo pr
   assert.equal(conflicts.length, 1);
   assert.equal(f.rows.length, 1);
   assert.equal((await f.post(confirm)).status, 400);
+});
+
+// Local diagnosis for #1057, not a regression to enshrine permanently.
+// Actual HTTP handler, independent synthetic Owner store retained across
+// handler construction, no real memories and no provider.
+test('legacy storage without final receipt cannot infer completion from an empty memory list', async () => {
+  const f = fixture();
+  const { ticket } = (await f.post(generate)).data;
+  const preview = {
+    action: 'memory_import.preview',
+    ticket,
+    assistant: 'Claude',
+    paste: '投资失败样本\n推断：整体保守\n今天临时买入\n回复简短'
+  };
+  const done = (await f.post(preview)).data;
+  const unconfirmed = (await f.post(preview)).data;
+  assert.notEqual(done.batch, unconfirmed.batch);
+  assert.equal(done.cards[0].status, 'add');
+  assert.equal(done.cards[1].status, 'review');
+  const before = structuredClone(f.rows);
+  const request = (batch) => ({ action: 'memory_import.confirm', batch, selected: [0] });
+  const finished = await f.post(request(done.batch));
+  assert.equal(finished.status, 200);
+  assert.deepEqual(
+    finished.data.items.map((item) => item.status),
+    ['unsaved', 'review', 'skipped', 'skipped']
+  );
+  assert.deepEqual(f.rows, before);
+  assert.equal(f.writes(), 1);
+  const replay = await f.post(request(done.batch));
+  assert.equal(replay.status, 200);
+  assert.equal(replay.data.replay, true);
+  f.restart();
+  const [completedLost, previewLost] = await Promise.all([
+    f.post(request(done.batch)),
+    f.post(request(unconfirmed.batch))
+  ]);
+  assert.equal(completedLost.status, 400);
+  assert.deepEqual(completedLost, previewLost);
+  assert.deepEqual(f.rows, before);
+  for (const batch of [done.batch, unconfirmed.batch])
+    assert.deepEqual((await f.post({ action: 'memory_import.receipt', batch })).data, {
+      batch,
+      state: 'unavailable'
+    });
+  assert.equal(f.writes(), 1);
+});
+
+test('a cold authorized handler reads the exact stripped receipt without re-importing or exposing bodies', async () => {
+  const f = fixture({ durable: true }),
+    { ticket } = (await f.post(generate)).data;
+  const { batch, cards } = (
+    await f.post({
+      action: 'memory_import.preview',
+      assistant: 'Claude',
+      ticket,
+      paste:
+        '海棠备用金用于2027年9月学费，仅这一笔要控制波动；答复先给结论。\n推断：整体保守\n投资失败样本\n回复简短\n今天临时买入'
+    })
+  ).data;
+  assert.equal(cards.length, 6);
+  const selected = [0, 1, 3],
+    confirm = { action: 'memory_import.confirm', batch, selected };
+  const query = { action: 'memory_import.receipt', batch, selected };
+  assert.equal((await f.post(query)).data.state, 'unknown');
+  // The first client's commit response is deliberately discarded.
+  const results = await Promise.all([f.post(confirm), f.post(confirm)]);
+  const original = results.find((r) => r.data.items).data.items;
+  assert.equal(results.filter((r) => r.data.replay).length, 1);
+  const savedAtCommit = structuredClone(f.rows);
+  assert.equal(savedAtCommit.length, 2);
+  assert.equal(f.writes(), 3);
+  f.restart();
+  const expected = {
+    batch,
+    state: 'completed',
+    receipt: {
+      selectionSha256: importSelectionHash(selected),
+      items: original.map(({ index, status, id, version }) =>
+        status === 'saved' ? { index, status, id, version } : { index, status }
+      )
+    }
+  };
+  assert.deepEqual((await f.post(query)).data, expected);
+  assert.deepEqual((await f.post({ action: 'memory_import.receipt', batch })).data, expected);
+  assert.equal((await f.post({ ...query, selected: [1, 0, 3] })).status, 400);
+  assert.equal((await f.post({ ...query, selected: [0] })).status, 400);
+  assert.deepEqual((await f.post(query, 'b')).data, { batch, state: 'unknown' });
+  for (const who of ['', 'guest', 'temporary', 'unknown'])
+    assert.equal((await f.post(query, who)).status, 404);
+  assert.equal((await f.post(query, 'a', 'https://elsewhere.invalid')).status, 403);
+  assert.doesNotMatch(
+    JSON.stringify([...f.receipts.values()]),
+    /海棠|学费|答复|失败|Claude|body|reason|paste/
+  );
+  assert.deepEqual(f.rows, savedAtCommit);
+  assert.equal(f.writes(), 3);
+  assert.equal((await f.post(confirm)).status, 400);
+  f.rows[1].version++;
+  assert.equal((await f.post({ action: 'memory_import.undo', batch })).status, 200);
+  assert.equal(f.rows.length, 1);
+  // This is the original, not a claim that the saved entries are still valid.
+  assert.deepEqual((await f.post(query)).data, expected);
+  f.revokeOnRead();
+  const denied = await f.post(query);
+  assert.equal(denied.status, 400);
+  assert.ok(!Object.hasOwn(denied.data, 'receipt'));
+  assert.equal((await f.post(query)).status, 404);
+  assert.equal(f.writes(), 3);
+});
+
+test('only a committed final receipt distinguishes a zero-save confirmation from an unconfirmed preview', async () => {
+  const f = fixture({ durable: true }),
+    { ticket } = (await f.post(generate)).data;
+  const preview = {
+    action: 'memory_import.preview',
+    ticket,
+    assistant: 'Claude',
+    paste: '投资失败样本\n推断：整体保守\n今天临时买入\n回复简短'
+  };
+  const { batch } = (await f.post(preview)).data;
+  const pending = (await f.post(preview)).data.batch;
+  const selected = [0];
+  const original = await f.post({ action: 'memory_import.confirm', batch, selected });
+  assert.equal(original.status, 200);
+  assert.deepEqual(f.rows, []);
+  f.restart();
+  const known = await f.post({ action: 'memory_import.receipt', batch, selected });
+  assert.equal(known.data.state, 'completed');
+  assert.deepEqual(
+    known.data.receipt.items.map((i) => i.status),
+    ['unsaved', 'review', 'skipped', 'skipped']
+  );
+  assert.deepEqual((await f.post({ action: 'memory_import.receipt', batch: pending })).data, {
+    batch: pending,
+    state: 'unknown'
+  });
+  assert.deepEqual(f.rows, []);
+  assert.equal(f.writes(), 1);
+});
+
+test('transaction failure never invents a final receipt; lost commit acknowledgement can only be read back', async () => {
+  for (const [fault, expected] of [
+    ['before-commit', 'unknown'],
+    ['after-commit', 'completed']
+  ]) {
+    const f = fixture({ durable: true }),
+      { ticket } = (await f.post(generate)).data;
+    const { batch } = (
+      await f.post({
+        action: 'memory_import.preview',
+        ticket,
+        assistant: 'Claude',
+        paste: '答复先给结论。'
+      })
+    ).data;
+    const selected = [0],
+      confirm = { action: 'memory_import.confirm', batch, selected };
+    f.setFault(fault);
+    assert.equal((await f.post(confirm)).status, 503);
+    f.restart();
+    const result = await f.post({ action: 'memory_import.receipt', batch, selected });
+    assert.equal(result.status, 200);
+    assert.equal(result.data.state, expected);
+    assert.equal(f.rows.length, expected === 'completed' ? 1 : 0);
+    if (expected === 'completed') {
+      assert.deepEqual(result.data.receipt.items, [
+        { index: 0, status: 'saved', id: f.rows[0].id, version: 1 }
+      ]);
+    } else {
+      assert.ok(!Object.hasOwn(result.data, 'receipt'));
+    }
+    assert.equal((await f.post(confirm)).status, 400);
+    assert.equal(f.writes(), 1);
+  }
 });
 
 test('Markdown inference headings and mixed clauses stay in review until rewritten', () => {

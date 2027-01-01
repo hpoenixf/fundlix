@@ -78,7 +78,10 @@ for (const width of [390, 1280]) {
     await widget('save').waitFor();
     await widget('cards').locator('input').last().uncheck();
     await widget('save').click();
-    await widget('undo').locator('button').waitFor();
+    const undo = widget('undo').getByRole('button', { name: /撤销迁移/ });
+    const lookup = widget('undo').getByRole('button', { name: /核对回执/ });
+    await undo.waitFor();
+    assert.equal(await widget('receipt-batch').inputValue(), requests[3].batch);
     assert.deepEqual(requests[3].selected, [0]);
     assert.match(await status.innerText(), /已保存 1 条，仍需确认 1 条，未保存 0 条，已跳过 1 条/);
     assert.doesNotMatch(await status.innerText(), /指数基金|整体保守/);
@@ -86,8 +89,15 @@ for (const width of [390, 1280]) {
     await open();
     assert.equal(await list.count(), 3);
     assert.match(await list.first().innerText(), /答复先给结论，再举例/);
+    await lookup.click();
+    await widget('receipt-result').filter({ hasText: '此工作区尚不可核对持久回执' }).waitFor();
+    assert.deepEqual(requests.at(-1), {
+      action: 'memory_import.receipt',
+      batch: requests[3].batch
+    });
+    assert.equal(await list.count(), 3);
     page.once('dialog', (dialog) => dialog.accept());
-    await widget('undo').locator('button').click();
+    await undo.click();
     await status.filter({ hasText: '已撤销 1 条' }).waitFor();
     assert.equal(await list.count(), 2);
     await widget('launch').click();
