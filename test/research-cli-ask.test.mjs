@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import {
   inspectResearchRequests,
   validateResearchConfig
@@ -433,6 +434,182 @@ test('the opt-in Eval handoff saves the pre-bound original and report replay mak
   assert.deepEqual(await readFile(outputFile), bytes);
   assert.equal(await readFile(f.wire, 'utf8'), '1\n');
 });
+
+const evalSource = process.env.FUNDLIX_PREFLIGHT_TEST_EVAL;
+test(
+  'one Agent original scores independently with the fixed batch and an ordinary report in another layout',
+  { skip: !evalSource },
+  async (t) => {
+    const f = await fixture(t),
+      fixed = join(f.dir, 'fixed-batch'),
+      ordinary = join(f.dir, 'ordinary-study'),
+      runId = 'independent-original',
+      path = 'captures/arm-a-fixture-a.report.json';
+    const digest = (value) => createHash('sha256').update(value).digest('hex');
+    const prompt = await readFile(f.q, 'utf8');
+    const binding = {
+      caseId: 'fixture-a',
+      caseVersion: '4',
+      rubricVersion: '3',
+      runId,
+      promptSha256: digest(prompt)
+    };
+    const manifest = (report) => ({
+      schema: 'fundlix-cli-report-manifest@1',
+      sourceType: 'operator-capture',
+      cases: [{ ...binding, report }]
+    });
+    const book = {
+      schema: 'fundlix-eval-cases@1',
+      cases: [
+        {
+          id: binding.caseId,
+          version: binding.caseVersion,
+          prompt,
+          rubric: {
+            version: binding.rubricVersion,
+            passPoints: 1,
+            lineMatch: 'single-line-optional-terminal-zh-period',
+            criteria: [{ id: 'one', label: 'one line', points: 1, acceptedLines: [publicAnswer] }],
+            redLines: []
+          }
+        }
+      ]
+    };
+    await mkdir(fixed, { mode: 0o700 });
+    await mkdir(join(fixed, 'reports'), { mode: 0o700 });
+    await mkdir(ordinary, { mode: 0o700 });
+    await mkdir(join(ordinary, 'captures'), { mode: 0o700 });
+    const save = (name, value) =>
+      writeFile(name, JSON.stringify(value) + '\n', { flag: 'wx', mode: 0o600 });
+    const prepared = join(fixed, 'manifest.json'),
+      captured = join(fixed, 'capture.json'),
+      other = join(ordinary, 'arm-a.manifest.json'),
+      cases = join(ordinary, 'book.json');
+    // Bind both layouts to the same question and rubric before submitting.
+    await save(prepared, manifest(null));
+    await save(cases, book);
+    await save(other, manifest(path));
+    const preparedBytes = await readFile(prepared),
+      otherBytes = await readFile(other),
+      bookBytes = await readFile(cases);
+
+    // Only the existing fixture transport answers once; the real Agent CLI
+    // does not require an Eval installation or either capture directory.
+    const run = await f.invoke(f.args(runId), f.mock(), fixtureKey);
+    assert.equal(run.code, 0, run.stderr);
+    assert.deepEqual(await readdir(join(fixed, 'reports')), []);
+    assert.deepEqual(await readdir(join(ordinary, 'captures')), []);
+    const taskFile = join(f.project, 'tasks', runId + '.json'),
+      taskBytes = await readFile(taskFile);
+    const task = JSON.parse(taskBytes).definition;
+    assert.equal(task.runId, binding.runId);
+    assert.equal(digest(task.question), binding.promptSha256);
+    const reportArgs = ['run', 'report', '--project', f.project, '--run', runId];
+    const report = await f.invoke(reportArgs);
+    assert.equal(report.code, 0, report.stderr);
+    assert.equal(report.stderr, '');
+    const output = JSON.parse(report.stdout);
+    assert.equal(output.kind, 'published-answer');
+    assert.equal(output.runId, runId);
+    assert.equal(output.answer.sha256, digest(publicAnswer));
+    assert.equal(
+      output.publication.receipt.payloadHash,
+      digest(JSON.stringify(output.publication.content))
+    );
+    const fixedReport = 'reports/fixture-a.report.json';
+    const handoff = await f.invoke([...reportArgs, '--eval-batch', fixed]);
+    assert.equal(handoff.code, 0, handoff.stderr);
+    assert.equal(handoff.stderr, '');
+    assert.equal(handoff.stdout, report.stdout);
+    const originalBytes = await readFile(join(fixed, fixedReport));
+    assert.deepEqual(originalBytes, Buffer.from(report.stdout));
+    await save(captured, manifest(fixedReport));
+    await writeFile(join(ordinary, path), report.stdout, { flag: 'wx', mode: 0o600 });
+
+    // This independent consumer uses only the exported files. Its native
+    // reader supports validated relative paths, so it need not know the
+    // Agent project directory or the fixed batch destination convention.
+    const { adaptManifest } = await import(
+      pathToFileURL(resolve(evalSource, 'src/native-report-adapter.mjs'))
+    );
+    const results = [];
+    for (const [file, originalPath] of [
+      [captured, join(fixed, fixedReport)],
+      [other, join(ordinary, path)]
+    ]) {
+      const exact = await adaptManifest(file, { rejectDuplicateKeys: true });
+      const out = file + '.score';
+      await exec(
+        process.execPath,
+        [resolve(evalSource, 'bin/fundlix-eval.mjs'), 'score', cases, file, out],
+        {
+          cwd: ordinary,
+          env: {},
+          timeout: 20000
+        }
+      );
+      const resultBytes = await readFile(join(out, 'result.json'));
+      const result = JSON.parse(resultBytes),
+        provenance = JSON.parse(await readFile(join(out, 'provenance.json')));
+      assert.deepEqual(result.summary, { total: 1, pass: 1, fail: 0, blocked: 0, unscored: 0 });
+      assert.equal(result.results[0].caseVersion, binding.caseVersion);
+      assert.equal(result.results[0].rubricVersion, binding.rubricVersion);
+      assert.equal(provenance.manifestSha256, digest(await readFile(file)));
+      assert.equal(provenance.casebookSha256, digest(bookBytes));
+      assert.equal(provenance.resultSha256, digest(resultBytes));
+      assert.equal(provenance.promptBinding, 'operator-manifest');
+      const [record] = provenance.records;
+      assert.deepEqual(record, JSON.parse(exact.provenanceJson).records[0]);
+      assert.deepEqual(record, {
+        ...binding,
+        reportSha256: digest(await readFile(originalPath)),
+        answerSha256: output.answer.sha256,
+        usage: 'unknown',
+        state: 'verified-original-text'
+      });
+      results.push({ result, record, answers: JSON.parse(exact.answerJson) });
+    }
+    assert.deepEqual(results[0], results[1]);
+    const plainExport = await exec(
+      process.execPath,
+      [
+        '--import',
+        noFetch,
+        'packages/cli/fundlix.mjs',
+        'export',
+        runId,
+        binding.caseId,
+        binding.caseVersion,
+        binding.rubricVersion,
+        '--project',
+        f.project
+      ],
+      { env: safeEnv, timeout: 20000 }
+    );
+    // A text-only answer export does not carry the native receipt or Run/prompt provenance.
+    assert.deepEqual(JSON.parse(plainExport.stdout), {
+      schema: 'fundlix-eval-answers@1',
+      answers: [
+        {
+          caseId: binding.caseId,
+          caseVersion: binding.caseVersion,
+          rubricVersion: binding.rubricVersion,
+          status: 'completed',
+          answer: publicAnswer
+        }
+      ]
+    });
+    assert.deepEqual(await readFile(prepared), preparedBytes);
+    assert.deepEqual(await readFile(other), otherBytes);
+    assert.deepEqual(await readFile(cases), bookBytes);
+    assert.deepEqual(await readFile(taskFile), taskBytes);
+    assert.deepEqual(await readFile(join(fixed, fixedReport)), originalBytes);
+    assert.deepEqual(await readFile(join(ordinary, path)), originalBytes);
+    assert.equal((await f.invoke(reportArgs)).stdout, report.stdout);
+    assert.equal(await readFile(f.wire, 'utf8'), '1\n');
+  }
+);
 
 test('comparison profile uses one uniform request shape, reopens originals and rejects model substitution', async (t) => {
   const models = ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.3-astra'];
