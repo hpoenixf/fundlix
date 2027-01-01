@@ -98,11 +98,56 @@ for (const width of [390, 1280]) {
     await fill(widget('intent'), '请生成迁移请求');
     await page.click(widget('send'));
     await wait(widget('copy'));
+    // Chrome's real clipboard requires focus. Do not grant additional browser
+    // permissions or replace navigator.clipboard with a synthetic implementation.
+    await page.bringToFront();
+    await page.waitForFunction(
+      (selector) => document.hasFocus() && !document.querySelector(selector)?.matches(':disabled'),
+      {},
+      widget('copy')
+    );
+    assert.equal(await page.evaluate(() => document.hasFocus()), true);
+    const expectedPrompt = await value(widget('prompt'));
+    assert.ok(expectedPrompt.length > 0);
+    const copied = '已复制提示词',
+      manual = '请手动复制已选中的提示词。';
     await page.click(widget('copy'));
-    await waitText(widget('result'), '已复制提示词');
-    assert.equal(
-      await page.evaluate(() => navigator.clipboard.readText()),
-      await value(widget('prompt'))
+    try {
+      await page.waitForFunction(
+        (selector, written, selected) =>
+          [written, selected].includes(document.querySelector(selector)?.textContent),
+        {},
+        widget('result'),
+        copied,
+        manual
+      );
+    } catch (error) {
+      const observed = await text(widget('result'));
+      throw new Error('Copy did not report a terminal result: ' + observed, { cause: error });
+    }
+    const copyOutcome = await text(widget('result'));
+    if (copyOutcome === manual) {
+      // A real browser denial must leave the entire original prompt selected
+      // for native manual copy. Verify the selection and the actual copy, not
+      // merely the presence of a fallback message.
+      const selection = await page.$eval(widget('prompt'), (el) => ({
+        from: el.selectionStart,
+        to: el.selectionEnd,
+        active: document.activeElement === el
+      }));
+      assert.deepEqual(selection, { from: 0, to: expectedPrompt.length, active: true });
+      await page.keyboard.down('Control');
+      await page.keyboard.press('c');
+      await page.keyboard.up('Control');
+    } else assert.equal(copyOutcome, copied);
+    assert.ok(
+      (await page.evaluate(() => navigator.clipboard.readText())) === expectedPrompt,
+      'Real clipboard did not contain the exact synthetic prompt'
+    );
+    t.diagnostic(
+      copyOutcome === copied
+        ? 'clipboard automatic copy verified'
+        : 'clipboard manual fallback and native copy verified'
     );
     assert.deepEqual(requests[0], {
       action: 'memory_import.generate_prompt',
