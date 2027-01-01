@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { packagePostgresAssets } from '../scripts/package-postgres-assets.mjs';
 import { migration as memoryMigration } from '../scripts/deploy/postgres-owner-memory.mjs';
+import { migration as receiptMigration } from '../scripts/deploy/postgres-owner-memory-import-receipts.mjs';
 import { definePostgresAsset, postgresAssets, postgresPlan } from '../scripts/postgres-assets.mjs';
 
 const dir = new URL('../scripts/deploy/', import.meta.url);
@@ -23,7 +24,10 @@ test('every deployment SQL source is packaged exactly once, including rendered m
     postgresAssets
       .filter((asset) => asset.source !== asset.output)
       .map(({ source, output }) => [source, output]),
-    [['postgres-owner-memory.mjs', 'postgres-owner-memory.sql']]
+    [
+      ['postgres-owner-memory.mjs', 'postgres-owner-memory.sql'],
+      ['postgres-owner-memory-import-receipts.mjs', 'postgres-owner-memory-import-receipts.sql']
+    ]
   );
 });
 
@@ -50,7 +54,15 @@ test('profile subsets preserve dependencies and do not turn Compose preview into
   assert.deepEqual(composeFiles, ['postgres-runtime.sql']);
   assert.ok(postgresPlan('runtime-qualification').some((x) => x.id === 'daily-scheduled-grant'));
   assert.ok(!postgresPlan('runtime-qualification').some((x) => x.id === 'owner-memory'));
-  assert.equal(postgresPlan('account-memory-qualification').at(-1).id, 'owner-memory');
+  assert.deepEqual(
+    postgresPlan('account-memory-qualification')
+      .slice(-2)
+      .map((x) => x.id),
+    ['owner-memory', 'owner-memory-import-receipts']
+  );
+  assert.ok(
+    !postgresPlan('runtime-qualification').some((x) => x.id === 'owner-memory-import-receipts')
+  );
 });
 
 test('shell selectors print only ordered filenames and reject an unknown profile before printing', () => {
@@ -92,7 +104,9 @@ test('the release inventory describes the exact shipped SQL, including rendered 
     const expected =
       id === 'owner-memory'
         ? Buffer.from(memoryMigration)
-        : await readFile(new URL(row.source, dir));
+        : id === 'owner-memory-import-receipts'
+          ? Buffer.from(receiptMigration)
+          : await readFile(new URL(row.source, dir));
     assert.deepEqual(await readFile(join(out, file)), expected);
     assert.equal(sha256, createHash('sha256').update(expected).digest('hex'), file);
   }
@@ -155,4 +169,23 @@ test('an explicit source asset transaction mode is carried through packaging wit
   } finally {
     postgresAssets[index] = original;
   }
+});
+
+// Text contract checks only: the opt-in pgvector qualification executes this SQL.
+test('the optional import receipt migration only adds scoped append-only metadata', () => {
+  assert.match(receiptMigration, /PRIMARY KEY \(workspace_id,batch_id\)/);
+  assert.match(
+    receiptMigration,
+    /ALTER TABLE owner_memory_import_receipts FORCE ROW LEVEL SECURITY/
+  );
+  assert.match(receiptMigration, /USING \(workspace_id = open_etf_runtime.scope_key\(\)\)/);
+  assert.match(receiptMigration, /WITH CHECK \(workspace_id = open_etf_runtime.scope_key\(\)\)/);
+  assert.match(receiptMigration, /REVOKE ALL ON owner_memory_import_receipts FROM PUBLIC/);
+  assert.deepEqual(receiptMigration.match(/^GRANT .*$/gm), [
+    'GRANT SELECT, INSERT ON owner_memory_import_receipts TO :"runtime_role";'
+  ]);
+  assert.doesNotMatch(
+    receiptMigration,
+    /CREATE ROLE|ALTER ROLE|(?:ALTER|DROP) TABLE owner_memory_records|INSERT INTO owner_memory_records/i
+  );
 });

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import pg from 'pg';
@@ -20,6 +23,12 @@ import {
   OPENCODE_GO_OWNER_PROVIDER
 } from '../src/providers/chat.mts';
 import { inspectResearchProject, inspectResearchTask } from '../src/research-project/project.mts';
+import { OPENAI_RESPONSES_MODEL } from '../src/providers/openai-responses.mts';
+import {
+  enactDeferredRetirement,
+  inDeferredRetirementFixture,
+  retireResponsesRoute
+} from './helpers/retired-responses-route.mjs';
 import { importProjectSources } from '../src/research-project/sources.mts';
 
 const postgres = process.env.OPEN_ETF_TEST_POSTGRES_URL;
@@ -369,6 +378,7 @@ async function fixture(
     preparedWorkspaces.set(slug, mounted);
     mounts.push(mounted);
   }
+  const activeSessions = new Set(subjects);
   app = await startAccountSite({
     origin,
     preparedWorkspaces,
@@ -377,13 +387,16 @@ async function fixture(
         assert.fail('timeline does not send sign-in or change a session');
       },
       async getSession(headers) {
-        const owner = subjects.find((id) => headers.get('cookie') === cookie(id));
+        const owner = subjects.find(
+          (id) => activeSessions.has(id) && headers.get('cookie') === cookie(id)
+        );
         return owner ? { user: { id: owner } } : null;
       }
     }
   });
   return {
     root,
+    revokeFixtureSession: (subject) => activeSessions.delete(subject),
     projectDir: (subject) => bindings.get(subject),
     read: (path, subject = subjects[0]) => http(app, path, { subject }),
     request: (path, options) => http(app, path, options),
@@ -409,6 +422,122 @@ async function submit(projectDir, conversationId, messageId, text, extra = {}) {
     ...extra
   });
 }
+
+const retiredOwnerAnswerTest =
+  'native Owner historical Responses answer remains readable only by its current authorized account';
+test(
+  retiredOwnerAnswerTest,
+  { skip: !postgres && 'requires disposable PostgreSQL', timeout: 75000 },
+  async (t) => {
+    if (!inDeferredRetirementFixture()) {
+      // Isolate the existing policy fixture. No mutation of provider code, real
+      // identity, production credentials, or another test's module cache.
+      const env = Object.fromEntries(
+        ['PATH', 'HOME', 'TMPDIR', 'LANG', 'OPEN_ETF_TEST_POSTGRES_URL']
+          .map((name) => [name, process.env[name]])
+          .filter(([, value]) => value !== undefined)
+      );
+      let stdout;
+      try {
+        ({ stdout } = await promisify(execFile)(
+          process.execPath,
+          [
+            '--import',
+            retireResponsesRoute(OPENAI_RESPONSES_MODEL, { deferred: true }),
+            '--test',
+            '--test-reporter=tap',
+            '--test-name-pattern=^' + retiredOwnerAnswerTest + '$',
+            fileURLToPath(import.meta.url)
+          ],
+          { env, timeout: 65000 }
+        ));
+      } catch (error) {
+        const phases = Array.from(
+          String(error.stdout ?? '').matchAll(
+            /^# retired_owner_answer_phase (mounted|published|retired|same-bytes|foreign-denied|revoked-denied)$/gm
+          )
+        );
+        assert.fail(
+          'isolated retired Owner fixture failed at ' + (phases.at(-1)?.[1] ?? 'startup')
+        );
+      }
+      assert.ok(
+        /^# tests 1$/m.test(stdout) &&
+          /^# pass 1$/m.test(stdout) &&
+          /^# fail 0$/m.test(stdout) &&
+          /^# skipped 0$/m.test(stdout) &&
+          /^# retired_owner_answer_phase revoked-denied$/m.test(stdout),
+        'expected one fully qualified isolated retired Owner assertion'
+      );
+      return;
+    }
+
+    const f = await fixture(t, 2, undefined, true);
+    t.diagnostic('retired_owner_answer_phase mounted');
+    const [owner, sibling] = subjects;
+    const projectDir = f.projectDir(owner);
+    assert.equal(
+      (await inspectResearchProject({ projectDir })).config.gateway.model,
+      OPENAI_RESPONSES_MODEL
+    );
+    f.allowFixtureModel();
+    const created = await f.request('/api/conversations', {
+      subject: owner,
+      method: 'POST',
+      body: {}
+    });
+    assert.equal(created.status, 201);
+    const path = '/api/conversations/' + created.body.id;
+    const messageId = 'retired-owner-answer';
+    const admitted = await f.request(path + '/messages', {
+      subject: owner,
+      method: 'POST',
+      body: { messageId, question: 'Explain a fictional non-scheduled observation.' }
+    });
+    assert.equal(admitted.status, 202);
+    let finished;
+    for (let i = 0; i < 100; i++) {
+      const detail = await f.read(path, owner);
+      const row = detail.body?.messages?.find((item) => item.id === messageId);
+      if (row && !row.working && ['completed', 'failed'].includes(row.status)) {
+        finished = row;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    assert.equal(finished?.status, 'completed');
+    const bodyPath = path + '/messages/' + messageId + '/body';
+    const original = await f.read(bodyPath, owner);
+    assert.equal(original.status, 200);
+    assert.equal(original.body.body.text, '合成答复，是否保存以任务账本为准。');
+    assert.equal(f.modelCalls(), 1);
+    t.diagnostic('retired_owner_answer_phase published');
+    f.disableModel();
+
+    // Retire this previously admitted route within the isolated test process.
+    // This is an already mounted workspace, not a route migration or restart.
+    enactDeferredRetirement();
+    await assert.rejects(inspectResearchProject({ projectDir }), {
+      code: 'PROJECT_OPENAI_RESPONSES_CONFIG'
+    });
+    t.diagnostic('retired_owner_answer_phase retired');
+    const historical = await f.read(bodyPath, owner);
+    assert.equal(historical.status, 200);
+    assert.deepEqual(historical.raw, original.raw);
+    t.diagnostic('retired_owner_answer_phase same-bytes');
+    const other = await f.read(bodyPath, sibling);
+    assert.equal(other.status, 404);
+    assert.notDeepEqual(other.raw, original.raw);
+    t.diagnostic('retired_owner_answer_phase foreign-denied');
+    assert.ok(f.revokeFixtureSession(owner));
+    const revoked = await f.read(bodyPath, owner);
+    assert.equal(revoked.status, 401);
+    assert.notDeepEqual(revoked.raw, original.raw);
+    assert.equal((await f.request(bodyPath, {})).status, 401);
+    assert.equal(f.modelCalls(), 1, 'historical read and revocation must not call the model');
+    t.diagnostic('retired_owner_answer_phase revoked-denied');
+  }
+);
 
 test(
   'owner timeline preserves tied pairs, original status and routes across pages without dispatch',
@@ -3999,6 +4128,48 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       assert.equal(persisted[0].source.kind, 'import');
       assert.equal(persisted[0].source.ref, 'import:' + preview.body.batch + ':0');
       assert.deepEqual((await list(subjects[1])).body.memories, []);
+      const lookup = {
+        action: 'memory_import.receipt',
+        batch: preview.body.batch,
+        selected: confirm.selected
+      };
+      const historical = await invoke(subjects[0], lookup);
+      assert.equal(historical.status, 200);
+      assert.equal(historical.body.state, 'completed');
+      assert.deepEqual(historical.body.receipt.items, [
+        { index: 0, status: 'saved', id: persisted[0].id, version: 1 },
+        { index: 1, status: 'skipped' },
+        { index: 2, status: 'review' },
+        { index: 3, status: 'skipped' }
+      ]);
+      assert.equal((await invoke(subjects[0], { ...lookup, selected: [1] })).status, 400);
+      assert.equal((await invoke(undefined, lookup)).status, 401);
+      assert.deepEqual((await invoke(subjects[1], lookup)).body, {
+        batch: preview.body.batch,
+        state: 'unknown'
+      });
+      assert.doesNotMatch(JSON.stringify(historical.body), /SYNTHETIC_FIXTURE|reason|body/);
+      // The actual fixture runs with the existing restricted role. Even without
+      // an application-side workspace filter, RLS must scope a cold SQL read.
+      const receiptScope = (subject) =>
+        createHash('sha256')
+          .update(JSON.stringify(['account-memory@1', workspace[subject].projectId]))
+          .digest('hex');
+      const rawReceipts = (subject) =>
+        withPostgresRuntimeScope(
+          postgres,
+          {
+            scope: receiptScope(subject),
+            readOnly: true
+          },
+          (tx) =>
+            tx.query('SELECT batch_id FROM owner_memory_import_receipts WHERE batch_id=$1', [
+              lookup.batch
+            ])
+        );
+      assert.deepEqual((await rawReceipts(subjects[0])).rows, [{ batch_id: lookup.batch }]);
+      assert.deepEqual((await rawReceipts(subjects[1])).rows, []);
+
       assert.equal(seen.length, beforeImport, 'import must not call a model');
       await turn(subjects[0], '我偏好什么？');
       assert.deepEqual(seen.at(-1).reference, [importedFact]);
@@ -4010,6 +4181,7 @@ if (process.env.OPEN_ETF_TEST_ACCOUNT_MEMORY === '1')
       assert.equal(undone.status, 200);
       assert.deepEqual(undone.body.removed, [persisted[0].id]);
       assert.deepEqual((await list(subjects[0])).body.memories, []);
+      assert.deepEqual((await invoke(subjects[0], lookup)).body, historical.body);
       await turn(subjects[0], '我偏好什么？');
       assert.deepEqual(seen.at(-1).reference, []);
 

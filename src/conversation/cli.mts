@@ -133,7 +133,10 @@ try {
     );
     if (!result) throw Error('CONVERSATION_UNKNOWN_MESSAGE');
   } else if (action === 'read')
-    result = await readConversationMessage({ ...common, messageId: opts['--message'] });
+    result = await readConversationMessage(
+      { ...common, messageId: opts['--message'] },
+      'observation'
+    );
   else if (action === 'cancel')
     result = await cancelConversationMessage({ ...common, messageId: opts['--message'] });
   else {

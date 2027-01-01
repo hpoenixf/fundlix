@@ -16,6 +16,7 @@ export { readProjectJson };
 import {
   capacityBinding,
   inspectResearchProject,
+  inspectRecordedResearchProject,
   postgresBinding,
   projectValueHash as hash,
   readProjectRecord,
@@ -23,7 +24,7 @@ import {
   requireCapacityRegistration,
   type ProjectBinding as Binding
 } from './project-reader.mts';
-export { inspectResearchProject };
+export { inspectResearchProject, inspectRecordedResearchProject };
 import {
   prepareResearchMethod,
   validateFrozenResearchMethod

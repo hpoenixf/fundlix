@@ -1,6 +1,18 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { createOwnerMemoryStore } from './pg.mts';
 import type { ImportHost } from './import.mts';
+import { createImportReceiptStore } from './import-receipt.mts';
+
+async function receiptsAvailable(client: PoolClient) {
+  const { rows } = await client.query(`
+    SELECT COALESCE(has_table_privilege(current_user, to_regclass('owner_memory_import_receipts'), 'SELECT') AND
+      has_table_privilege(current_user, to_regclass('owner_memory_import_receipts'), 'INSERT') AND
+      NOT has_table_privilege(current_user, to_regclass('owner_memory_import_receipts'), 'UPDATE') AND
+      NOT has_table_privilege(current_user, to_regclass('owner_memory_import_receipts'), 'DELETE') AND
+      NOT has_table_privilege(current_user, to_regclass('owner_memory_import_receipts'), 'TRUNCATE'), false) AS available
+  `);
+  return rows[0]?.available === true;
+}
 
 // The existing Owner store owns every write and revision. Use a local encoder only.
 export function postgresMemoryImport({
@@ -35,6 +47,10 @@ export function postgresMemoryImport({
         const value = await work({
           list: store.list,
           remove: store.remove,
+          async saveReceipt(...args) {
+            if (await receiptsAvailable(client))
+              await createImportReceiptStore(client).save(...args);
+          },
           async create(...args) {
             await client.query('SAVEPOINT import_item');
             try {
@@ -52,6 +68,22 @@ export function postgresMemoryImport({
         return value;
       } catch (error) {
         await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+    async readReceipt(workspace, batch) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN READ ONLY');
+        const receipt = (await receiptsAvailable(client))
+          ? await createImportReceiptStore(client).read(workspace, batch)
+          : undefined;
+        await client.query('COMMIT');
+        return receipt;
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
         throw error;
       } finally {
         client.release();

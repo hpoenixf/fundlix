@@ -3,8 +3,10 @@
 Run `node scripts/postgres-assets.mjs PROFILE` in the source checkout. It prints
 ordered SQL filenames, one per line. It neither contacts PostgreSQL nor decides
 what is installed. The release build packages all listed assets. The
-`postgres-owner-memory.mjs` source **renders** `postgres-owner-memory.sql`; the
-other inputs are copied unchanged.
+`postgres-owner-memory.mjs` and `postgres-owner-memory-import-receipts.mjs`
+sources **render** their corresponding SQL files; the other inputs are copied
+unchanged. The existing owner memory SQL bytes are unchanged by the separate
+receipt asset.
 
 - **preview**: the Compose quickstart initializes only the base runtime on a new
   volume. Do not turn this into a full installation. The tagged preview kit
@@ -14,7 +16,10 @@ other inputs are copied unchanged.
   order. Daily scheduled grants reference Daily Watch and must come after it.
   Artifact-only and restore modes keep their separate existing paths.
 - **account-memory-qualification**: the pgvector fixture reads its SQL from the
-  built package, with owner memory last. Research delivery and Jaeger receipts
+  built package, with the additive import receipt asset after owner memory. The
+  receipt asset records only final confirmation metadata and grants existing
+  scoped runtime roles SELECT and INSERT on the new table. It is not required
+  for ordinary memory or legacy import. Research delivery and Jaeger receipts
   remain capability-specific assets. Packaging them does not activate them.
 
 ## Reading a released package without the source checkout
@@ -22,7 +27,7 @@ other inputs are copied unchanged.
 Open `dist/scripts/deploy/postgres-assets.json` in the extracted release. In
 `fundlix-postgres-assets@1`, rows are in dependency order. Each row names the
 SQL file **next to this manifest**, its upstream asset IDs, the profiles that
-use it, and SHA-256 of the exact packaged SQL bytes. For owner memory the
+use it, and SHA-256 of the exact packaged SQL bytes. For the two owner memory generators the
 digest covers the rendered SQL, not the generator. An empty `profiles` list
 means the asset is shipped for a capability-specific setup, not selected
 by preview or either qualification profile.

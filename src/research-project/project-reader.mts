@@ -133,11 +133,11 @@ export async function readProjectRecord(projectDir: string): Promise<ProjectReco
 export async function readRecordedProjectRecord(projectDir: string): Promise<ProjectRecord> {
   return readProject(projectDir, validateRecordedResearchConfig);
 }
-export async function inspectResearchProject({
-  projectDir,
-  expectedPostgresProjectId
-}: ProjectRef & { expectedPostgresProjectId?: string }) {
-  const project = await readProjectRecord(projectDir);
+async function inspectProject(
+  { projectDir, expectedPostgresProjectId }: ProjectRef & { expectedPostgresProjectId?: string },
+  readRecord: typeof readProjectRecord
+) {
+  const project = await readRecord(projectDir);
   const postgres = projectPostgres(project);
   if (expectedPostgresProjectId !== undefined) {
     if (!postgres) fail('PROJECT_POSTGRES_FRESH_WORKSPACE_REQUIRED');
@@ -150,4 +150,16 @@ export async function inspectResearchProject({
       postgres
     );
   return project;
+}
+
+// Historical observation retains all Project identity and capacity-registration
+// checks. It differs only in the validation of an already recorded route.
+export async function inspectRecordedResearchProject(ref: ProjectRef) {
+  return inspectProject(ref, readRecordedProjectRecord);
+}
+
+export async function inspectResearchProject(
+  ref: ProjectRef & { expectedPostgresProjectId?: string }
+) {
+  return inspectProject(ref, readProjectRecord);
 }

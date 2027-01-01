@@ -15,7 +15,7 @@ import {
 
 export async function launchOwnerWorkspacePreview(
   port = 0,
-  { memoryOnly = false, firstUse = false } = {}
+  { memoryOnly = false, firstUse = false, memoryImportReceipts = false } = {}
 ) {
   await mkdir('test-output', { recursive: true });
   const projectDir = await mkdtemp(resolve('test-output/owner-workspace-preview-'));
@@ -41,6 +41,9 @@ export async function launchOwnerWorkspacePreview(
     authorized = (req) => req.headers.cookie === cookie;
   const bridgeSession = (req) => (req.headers.get('cookie') === cookie ? session() : null);
   let failMemory = false;
+  // Synthetic fixture only. Real PG receipt transaction/RLS qualification is separate.
+  const importReceipts = new Map();
+  const receiptKey = (workspace, batch) => JSON.stringify([workspace, batch]);
   const store = {
     list: () => {
       if (failMemory) throw Error('synthetic memory unavailable');
@@ -301,7 +304,25 @@ export async function launchOwnerWorkspacePreview(
           resolveSession: bridgeSession,
           memoryImport: {
             chooseTool: async ({ tool }) => tool,
-            withStore: async (_workspace, work) => work(store)
+            withStore: async (_workspace, work) =>
+              work({
+                ...store,
+                ...(memoryImportReceipts
+                  ? {
+                      saveReceipt: async (workspace, batch, receipt) => {
+                        const key = receiptKey(workspace, batch);
+                        if (importReceipts.has(key)) throw Error('Synthetic duplicate receipt');
+                        importReceipts.set(key, structuredClone(receipt));
+                      }
+                    }
+                  : {})
+              }),
+            ...(memoryImportReceipts
+              ? {
+                  readReceipt: async (workspace, batch) =>
+                    importReceipts.get(receiptKey(workspace, batch)) ?? null
+                }
+              : {})
           },
           store
         })

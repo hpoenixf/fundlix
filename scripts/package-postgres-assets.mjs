@@ -3,6 +3,7 @@ import { copyFile, lstat, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { postgresAssets } from './postgres-assets.mjs';
 import { migration as memoryMigration } from './deploy/postgres-owner-memory.mjs';
+import { migration as receiptMigration } from './deploy/postgres-owner-memory-import-receipts.mjs';
 
 // Only the release build creates the checked destination directory. These are
 // package bytes, not an inventory of installed tables or applied migrations.
@@ -23,6 +24,7 @@ export async function packagePostgresAssets(directory) {
       throw new Error('Build accepts an ordinary PostgreSQL migration only');
     const path = await target(output);
     if (id === 'owner-memory') await writeFile(path, memoryMigration);
+    else if (id === 'owner-memory-import-receipts') await writeFile(path, receiptMigration);
     else await copyFile(input, path);
     assets.push({
       id,

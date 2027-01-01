@@ -19,6 +19,8 @@ import {
   scheduleActionCard
 } from '../src/actions/workspace-card.mts';
 import * as browserCard from '../dist/browser/workspace-card.mjs';
+import * as portfolioIntent from '../src/finance/portfolio-intent.mts';
+import * as browserPortfolioIntent from '../dist/browser/portfolio-intent.mjs';
 import {
   assertBrowserAssetCurrent,
   browserOnlyTypeSources,
@@ -87,7 +89,13 @@ test('only browser-only authors are excluded; compiled output matches every name
   ]) {
     const accountAsset = name === 'login' || name === 'login-native';
     const source = await readFile(
-      guiFile(accountAsset ? '../account-ui/' + name + '.mts' : name + '.mts'),
+      guiFile(
+        accountAsset
+          ? '../account-ui/' + name + '.mts'
+          : name === 'portfolio-intent'
+            ? '../finance/portfolio-intent.mts'
+            : name + '.mts'
+      ),
       'utf8'
     );
     const obsolete =
@@ -107,6 +115,35 @@ test('only browser-only authors are excluded; compiled output matches every name
     );
   }
   assert.throws(() => renderBrowserAsset('unknown', ''), /Unknown typed browser asset/);
+  await assert.rejects(access(guiFile('portfolio-intent.mts')), { code: 'ENOENT' });
+  await assert.rejects(access(new URL('../dist/src/gui/portfolio-intent.mts', import.meta.url)), {
+    code: 'ENOENT'
+  });
+  assert.equal(
+    await readFile(new URL('../dist/src/finance/portfolio-intent.mts', import.meta.url), 'utf8'),
+    await readFile(guiFile('../finance/portfolio-intent.mts'), 'utf8')
+  );
+  const gui = await readFile(new URL('gui.mjs', browserOutput), 'utf8');
+  assert.match(gui, /from ['"]\.\/portfolio-intent\.mjs['"]/);
+  assert.doesNotMatch(gui, /from ['"]\.\.\/finance\/portfolio-intent/);
+  for (const question of [
+    '我以前买过什么',
+    '我的实际持仓',
+    '请记住我买了虚构基金',
+    '请记住我喜欢虚构基金',
+    '我买了什么基金并查看持仓'
+  ])
+    for (const key of [
+      'privateHoldingIntent',
+      'explicitInvestmentMemory',
+      'selfReportPurchaseQuestion',
+      'mixedInvestmentIntent'
+    ])
+      assert.equal(
+        browserPortfolioIntent[key](question),
+        portfolioIntent[key](question),
+        key + ': ' + question
+      );
 });
 
 test('release verification rejects stale and missing browser build files', async (t) => {
@@ -155,6 +192,7 @@ test('Workspace serves exact built GUI and financial chart bytes over their norm
     'gui.mjs',
     'answer-sources.mjs',
     'financial-chart-view.mjs',
+    'portfolio-intent.mjs',
     'markdown-citations.mjs',
     'workspace-card.mjs',
     'workspace-action-card.mjs',

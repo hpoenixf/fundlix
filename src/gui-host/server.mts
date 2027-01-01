@@ -16,7 +16,7 @@ import {
   explicitInvestmentMemory,
   privateHoldingIntent,
   selfReportPurchaseQuestion
-} from '../gui/portfolio-intent.mts';
+} from '../finance/portfolio-intent.mts';
 import { workspaceQuery } from '../portfolio-ledger/workspace-query.mts';
 import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
 import { readOwnerRequestUsage } from './owner-request-usage.mts';
@@ -2662,7 +2662,10 @@ async function openWorkspace(
           const [, conversationId, messageId] = bodyMatch;
           let result;
           try {
-            result = await readConversationBody({ projectDir, conversationId, messageId });
+            result = await readConversationBody(
+              { projectDir, conversationId, messageId },
+              'observation'
+            );
           } catch (error) {
             if (
               ['ENOENT', 'UNKNOWN_RUN', 'CONVERSATION_PROJECT_MISMATCH'].includes(errorCode(error))
@@ -2684,7 +2687,10 @@ async function openWorkspace(
           const [, conversationId, messageId] = sourcesMatch;
           let result;
           try {
-            result = await readConversationSources({ projectDir, conversationId, messageId });
+            result = await readConversationSources(
+              { projectDir, conversationId, messageId },
+              'observation'
+            );
           } catch (error) {
             if (
               ['ENOENT', 'UNKNOWN_RUN', 'CONVERSATION_PROJECT_MISMATCH'].includes(errorCode(error))
@@ -2699,11 +2705,14 @@ async function openWorkspace(
         const reportMatch = reportPath.exec(target);
         if (reportMatch) {
           const [, conversationId, messageId] = reportMatch;
-          const { output } = await readConversationMessage({
-            projectDir,
-            conversationId,
-            messageId
-          });
+          const { output } = await readConversationMessage(
+            {
+              projectDir,
+              conversationId,
+              messageId
+            },
+            'observation'
+          );
           if (!output.report) reject(404, 'NOT_FOUND');
           return send(200, Buffer.from(output.report.text), 'text/markdown; charset=utf-8', {
             'content-disposition': 'attachment; filename="etf-report-' + messageId + '.md"'

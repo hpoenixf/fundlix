@@ -231,3 +231,46 @@ test('uncertain valuations suppress all calculated amounts', async () => {
     );
   }
 });
+
+test('the direct confirmed portfolio entry clarifies explicit autobiographical memory rather than reading holdings', async (t) => {
+  const { root, ledger, owner, add, cli } = await ledgerFixture(t);
+  const dir = join(root, 'project');
+  const { projectId } = await createResearchProject({
+    directory: dir,
+    config: {
+      schemaVersion: 'research-project@1',
+      gateway: { mode: 'fixture', provider: 'test', protocol: 'fixture@1', model: 'synthetic' },
+      capabilities: ['report']
+    }
+  });
+  const jan = await snapshot('january');
+  jan.accounts = [jan.accounts[0]];
+  const versionId = await add(jan);
+  cli('grant-read', dir, projectId);
+  const query = (q) => workspaceQuery(dir, projectId, q);
+  const actual = await query('我的实际持仓');
+  assert.equal(actual.status, 'available');
+  assert.deepEqual(actual.rows, (await ledger.overview(owner, { versionId })).rows);
+  for (const question of [
+    '我以前买过什么',
+    '我买了什么基金',
+    '请记住我买了虚构基金',
+    '请记住我买过虚构基金',
+    '请记住我喜欢虚构基金',
+    '我买了什么基金并查看最新持仓',
+    '我以前买过什么，然后查看我的实际持仓',
+    '查看我的实际持仓，同时告诉我我以前买过什么',
+    '请记住我买过虚构基金并查看最新持仓'
+  ]) {
+    assert.equal((await query(question)).status, 'needs-clarification', question);
+    // If the lower grant identity or read path were used, malformed identity
+    // would produce denied, not the intent clarification.
+    assert.equal(
+      (await workspaceQuery(dir, 'invalid-fixture-project', question)).status,
+      'needs-clarification',
+      question
+    );
+  }
+  assert.equal((await query('请记住我买了虚构基金然后删除持仓')).status, 'read-only');
+  assert.equal((await query('查看我的实际持仓')).status, 'available');
+});

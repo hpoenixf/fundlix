@@ -27,10 +27,11 @@ REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"db" TO :"role";
 SQL
 printf "CREATE EXTENSION vector;\n" | admin -d "$database"
-node --input-type=module -e 'import {ownerMemorySchema} from "./src/owner-memory/pg.mts";console.log(ownerMemorySchema)' | admin -d "$database"
+node --input-type=module -e 'import {ownerMemorySchema} from "./src/owner-memory/pg.mts";import {ownerMemoryImportReceiptSchema} from "./src/owner-memory/import-receipt.mts";console.log(ownerMemorySchema, ownerMemoryImportReceiptSchema)' | admin -d "$database"
 admin -d "$database" -v role="$role" <<'SQL'
 GRANT USAGE ON SCHEMA public TO :"role";
 GRANT SELECT,INSERT,UPDATE ON TABLE public.owner_memory_records,public.owner_memory_revisions TO :"role";
+GRANT SELECT,INSERT ON TABLE public.owner_memory_import_receipts TO :"role";
 SQL
 # The fresh conversation uses the normal Workspace host and its compiled browser assets.
 node scripts/build.mjs

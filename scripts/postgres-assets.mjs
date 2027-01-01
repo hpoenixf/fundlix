@@ -16,7 +16,8 @@ const rows = [
   ['request-usage', [base], [qualify, memory]],
   ['answer-feedback', [base], [qualify, memory]],
   ['household', [base], [qualify, memory]],
-  ['owner-memory', [base], [memory], { extension: 'mjs' }]
+  ['owner-memory', [base], [memory], { extension: 'mjs' }],
+  ['owner-memory-import-receipts', ['owner-memory'], [memory], { extension: 'mjs' }]
 ];
 // This is a declaration, not an execution capability. The managed migration
 // consumer decides which modes it supports; old assets omit the field.

@@ -8,20 +8,20 @@
 
 **A self-hosted personal finance workspace for comparing household decisions and tracing investment research back to its sources.**
 
-If you paused saving for three months, would your cash cover living costs? **[Calculate your own cash buffer](https://hpoenixf.com/fundlix/try/#household-trial)**. No installation, account or model key. Your numbers stay in the browser; this is a calculation, not a hosted Agent session.
+If you paused saving for three months, would your cash cover living costs? **[Calculate your own cash buffer](https://fundlix.net/try/#household-trial)**. No installation, account or model key. Your numbers stay in the browser; this is a calculation, not a hosted Agent session.
 
-[Inspect a fund comparison](https://hpoenixf.com/fundlix/try/#fund-vs-benchmark) · [Self-host the Workspace](#try-workspace) · [Product guide](https://hpoenixf.com/fundlix/) · [Developer docs](https://fundlix.net/developers/agent/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Find a starter task](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)
+[Inspect a fund comparison](https://fundlix.net/try/#fund-vs-benchmark) · [Self-host the Workspace](#try-workspace) · [Product guide](https://fundlix.net/) · [Developer docs](https://fundlix.net/developers/agent/) · [Latest release](https://github.com/hpoenixf/fundlix/releases/latest) · [Find a starter task](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)
 
 <a id="quickstart"></a>
 ## Quickstart
 
-**When is a fund’s net asset value measured, and when is it disclosed?** With [supported Node.js and npm](packages/cli/README.md), run this in an empty directory. It reads an **offline, synthetic example, not a live quote**. The first download needs internet access; the example needs no account, model key or database.
+**When is a fund’s net asset value measured, and when is it disclosed?** With npm and [supported Node.js](packages/cli/README.md) (22.23.2–22.x, 24.12.0–24.x, or 26.15.1–26.x), run this in an empty directory. It reads an **offline, synthetic example, not a live quote**. The first download needs internet access; the example needs no account, model key or database.
 
 ```sh
-npx --yes --ignore-scripts @fundlix/cli@2.0.2 data
+npx --yes --ignore-scripts @fundlix/cli@2.3.2 data
 ```
 
-The fund code (510300) is real, but the dates and value are fictional: CNY 1.2345 per share on February 29, 2028, disclosed on March 1. Compare `observedOn` with `disclosedOn` in the output. To reopen the same record without fetching it again, run `npx --yes --ignore-scripts @fundlix/cli@2.0.2 read RUN_ID` in the same directory, replacing `RUN_ID` with the ID it printed.
+The fund code (510300) is real, but the dates and value are fictional: CNY 1.2345 per share on February 29, 2028, disclosed on March 1. Compare `observedOn` with `disclosedOn` in the output. To reopen the same record without fetching it again, run `npx --yes --ignore-scripts @fundlix/cli@2.3.2 read RUN_ID` in the same directory, replacing `RUN_ID` with the ID it printed.
 
 <details>
 <summary>Developer examples: the T3 report, PDF readback, supported Node.js and source setup</summary>
@@ -29,7 +29,7 @@ The fund code (510300) is real, but the dates and value are fictional: CNY 1.234
 In an empty directory with supported Node.js and npm, run this synthetic example. Only the first download needs npm access; the example needs no API key, model or database.
 
 ```sh
-npx --yes --ignore-scripts @fundlix/cli@2.0.2 demo --case T3
+npx --yes --ignore-scripts @fundlix/cli@2.3.2 demo --case T3
 ```
 
 Find the completed **T3** entry and open `report.md` in its `directory`. An excerpt from that report:
@@ -47,9 +47,9 @@ The image shows a different bundled example: [trace the Orion Workspace report b
 
 Formerly Open ETF Agent. [Architecture and module map](#module-map) · [Documentation](#documentation)
 
-For the offline CLI, use **Node.js 22.23.2+ within Node 22** or **24.12.0+ within Node 24** (both verified on Linux), or **26.15.1+ within Node 26**, plus npm. The demo needs no model key after installation. The Node 22 and 24 lanes are for offline CLI only. Use patched Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) are pinned to **26.15.1**.
+The Node 22 and 24 lanes listed above are verified on Linux and are for offline CLI only. The demo needs no model key after installation. Use patched Node 26 for self-hosting, account setup, and other non-CLI paths; the [reproducible release build](scripts/deploy/build-open-release.sh) and optional [pinned web proxy profile](src/web/platform-profile.mts) are pinned to **26.15.1**.
 
-Try the [standalone CLI](https://www.npmjs.com/package/@fundlix/cli) from an empty directory: `npm exec --yes --ignore-scripts --package=@fundlix/cli@latest -- fundlix demo`. The first install needs npm access; the demo then writes four synthetic reports under `runs/` without a model key or database. To reproduce the [verified 2.0.2 npm install](https://github.com/hpoenixf/fundlix/actions/runs/50633535029/job/156237761089), run `npm exec --yes --ignore-scripts --package=@fundlix/cli@2.0.2 -- fundlix demo` instead. The npm CLI and the server release have separate version numbers. See the [CLI guide](packages/cli/README.md) for other commands, or use the POSIX commands below to run from source.
+Try the [standalone CLI](https://www.npmjs.com/package/@fundlix/cli) from an empty directory: `npm exec --yes --ignore-scripts --package=@fundlix/cli@latest -- fundlix demo`. The first install needs npm access; the demo then writes four synthetic reports under `runs/` without a model key or database. To reproduce the [verified 2.3.2 npm install](https://github.com/hpoenixf/fundlix/actions/runs/53091328434/job/164403693801), run `npm exec --yes --ignore-scripts --package=@fundlix/cli@2.3.2 -- fundlix demo` instead. The earlier [2.0.2 npm install evidence](https://github.com/hpoenixf/fundlix/actions/runs/50633535029/job/156237761089) remains available. The npm CLI and the server release have separate version numbers. See the [CLI guide](packages/cli/README.md) for other commands, or use the POSIX commands below to run from source.
 
 ```sh
 # Clone main for current development; use a release tag for a fixed version
@@ -97,7 +97,7 @@ Without Docker, [prepare PostgreSQL](docs/local-gui.md#start), then run `npm run
 <a id="module-map"></a>
 ## What is here, and how far does it go?
 
-**Reviewed version: v2.3.1** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/fundlix-article/en/fundlix#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
+**Reviewed version: v2.3.2** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/fundlix-article/en/fundlix#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
 
 These six layers map the public implementation, not a completion percentage.
 <!-- module-map:end -->
@@ -108,9 +108,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v2.3.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.2) · Compare household costs and available cash, inspect research recovery and review report changes.** [Scope and verification](docs/handoffs/v2.3.2-release-preflight.md)
 - **[v2.3.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.1) · Additional HTTPS sign-in domains per environment, with separate sessions for each host.** [Scope and verification](docs/handoffs/v2.3.1-release-preflight.md)
 - **[v2.3.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.0) · Household cash flow, fund allocation and editable scheduled research with revision history.** [Scope and verification](docs/handoffs/v2.3.0-release-preflight.md)
-- **[v2.2.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.2.2) · Clearer workspace, receipt-backed memory import, household ledger and evidence views.** [Scope and verification](docs/handoffs/v2.2.2-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 

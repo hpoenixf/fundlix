@@ -249,6 +249,32 @@ test('CLI completes an approved no-source text run with one Responses request an
   assert.equal(globalThis.fetch.mock.callCount(), 2);
 });
 
+test('deferred fixture keeps recorded route identity when current admission is retired', async () => {
+  const { stdout } = await exec(
+    process.execPath,
+    [
+      '--import',
+      retireResponsesRoute(gateway.model, { deferred: true }),
+      '--input-type=module',
+      '-e',
+      `
+      import assert from 'node:assert/strict';
+      import { matchesOpenAIResponsesRoute, matchesRecordedOpenAIResponsesRoute } from './src/providers/openai-responses.mts';
+      import { inDeferredRetirementFixture, enactDeferredRetirement } from './test/helpers/retired-responses-route.mjs';
+      const route = ${JSON.stringify(gateway)};
+      assert.equal(inDeferredRetirementFixture(), true);
+      assert.equal(matchesOpenAIResponsesRoute(route), true);
+      enactDeferredRetirement();
+      assert.equal(matchesOpenAIResponsesRoute(route), false);
+      assert.equal(matchesRecordedOpenAIResponsesRoute(route), true);
+      process.stdout.write('deferred-retirement-fixture');
+    `
+    ],
+    { env: {}, timeout: 10000 }
+  );
+  assert.equal(stdout, 'deferred-retirement-fixture');
+});
+
 test('retired Responses route cannot take new work but its published original remains readable', async (t) => {
   assert.equal(Object.hasOwn(process.env, gateway.apiKeyEnv), false);
   const f = await workspace(t, config);

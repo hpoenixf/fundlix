@@ -4,22 +4,24 @@
 
 # Fundlix
 
-**一套可自部署的私人家办工作台：比较家庭财务方案、做投资研究，结论可追溯到原文。**
+**晚两年退休，家里要多存多少钱？两只基金的持仓有多少重叠？**
 
-暂停储蓄三个月，手头的现金还够付生活费吗？**[免安装试算自己的备用金](https://hpoenixf.com/fundlix/zh-CN/try/#household-trial)**。不用登录或配置模型密钥，数字留在当前浏览器。这是试算，不是线上 Agent 会话。
+Fundlix 是一套可自部署的私人家办工作台。你可以换一组收支数字，比较两份家庭财务方案。做投资研究时，还能从报告里的引用回到原文，核对结论。
 
-[核对基金对比示例](https://hpoenixf.com/fundlix/zh-CN/try/#fund-vs-benchmark) · [自部署工作台](#try-workspace) · [产品指南](https://hpoenixf.com/fundlix/zh-CN/) · [开发者文档](https://fundlix.net/zh-CN/developers/agent/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest) · [查找新人任务](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)
+暂停储蓄三个月，手头的现金还够付生活费吗？**[免安装试算自己的备用金](https://fundlix.net/zh-CN/try/#household-trial)**。不用登录或配置模型密钥，数字留在当前浏览器。这是试算，不是线上 Agent 会话。
+
+[核对基金对比示例](https://fundlix.net/zh-CN/try/#fund-vs-benchmark) · [自部署工作台](#try-workspace) · [产品指南](https://fundlix.net/zh-CN/) · [开发者文档](https://fundlix.net/zh-CN/developers/agent/) · [最新正式版](https://github.com/hpoenixf/fundlix/releases/latest) · [查找新人任务](https://github.com/hpoenixf/fundlix/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22%20no%3Aassignee)
 
 <a id="quickstart"></a>
 ## 快速运行 · Quickstart
 
-**一份基金净值是哪天的，又是哪天披露的？** 装好[受支持的 Node.js 和 npm](packages/cli/README.md) 后，在空目录运行下面的命令。它读取随包的**离线合成示例，不是实时行情**。首次下载需要联网；示例不需要账号、模型密钥或数据库。
+**今天查到的净值，昨天也能看到吗？** 装好 npm 和[受支持的 Node.js](packages/cli/README.md)（22.23.2 至 22.x、24.12.0 至 24.x 或 26.15.1 至 26.x），在空目录运行下面的命令。它读取随包的**离线合成示例，不是实时行情**。首次下载需要联网。运行示例无需账号、模型密钥或数据库。
 
 ```sh
-npx --yes --ignore-scripts @fundlix/cli@2.0.2 data
+npx --yes --ignore-scripts @fundlix/cli@2.3.2 data
 ```
 
-样例使用真实基金代码 510300，但日期和数值都是虚构的：2028 年 2 月 29 日的单位净值为每份 1.2345 元，到 3 月 1 日才披露。对照输出里的 `observedOn` 和 `disclosedOn`，就能分清这两个日期。想再看这份记录？在原目录运行 `npx --yes --ignore-scripts @fundlix/cli@2.0.2 read RUN_ID`，用刚才的编号替换 `RUN_ID`，不会重新取数。
+样例使用真实基金代码 510300，但日期和数值都是虚构的：2028 年 2 月 29 日的单位净值为每份 1.2345 元，到 3 月 1 日才披露。对照输出里的 `observedOn` 和 `disclosedOn`，就能分清这两个日期。想再看这份记录？在原目录运行 `npx --yes --ignore-scripts @fundlix/cli@2.3.2 read RUN_ID`，用刚才的编号替换 `RUN_ID`，不会重新取数。
 
 <details>
 <summary>工程演示：T3 报告、PDF 核对、Node 版本和源码安装</summary>
@@ -27,7 +29,7 @@ npx --yes --ignore-scripts @fundlix/cli@2.0.2 data
 装好受支持的 Node.js 和 npm 后，在空目录运行；首次需从 npm 下载，运行这份合成示例不用 Key、模型或数据库。
 
 ```sh
-npx --yes --ignore-scripts @fundlix/cli@2.0.2 demo --case T3
+npx --yes --ignore-scripts @fundlix/cli@2.3.2 demo --case T3
 ```
 
 JSON 中找已完成的 **T3** 和它的 `directory`，再打开里面的 `report.md`。报告原文节选：
@@ -45,9 +47,9 @@ Baseline A: 120 rows/export. Current B: 300 rows/export.
 
 原名 Open ETF Agent。想了解 Agent 怎么保存和回读，请读[一条研究是怎么保存和回读的](https://hpoenixf.com/fundlix-article/articles/open-etf-agent-verify-and-reopen-research)。[模块图](#module-map) · [完整资料](#documentation) · [反馈与参与](#反馈与参与)
 
-离线 CLI 可用 **Node.js 22.23.2 至 22.x**、**24.12.0 至 24.x**（均已在 Linux 验证）或 **26.15.1 至 26.x**，并需要 npm。安装依赖后，示例不需要模型密钥。Node 22 和 24 仅用于离线 CLI。自托管、账号安装等其他路径请使用已修复的 Node 26；[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)固定使用 **26.15.1**。
+上文所列 Node 22 和 24 版本均已在 Linux 验证，仅用于离线 CLI。安装依赖后，示例不需要模型密钥。自托管、账号安装等其他路径请使用已修复的 Node 26；[可复现发布构建](scripts/deploy/build-open-release.sh)和可选的[固定代理网络配置](src/web/platform-profile.mts)固定使用 **26.15.1**。
 
-在空目录运行 `npm exec --yes --ignore-scripts --package=@fundlix/cli@latest -- fundlix demo` 即可试用 [npm 独立 CLI](https://www.npmjs.com/package/@fundlix/cli)。首次安装需要访问 npm；演示随后把四份合成报告写到 `runs/`，不需要模型密钥或数据库。要复现[已核验的 npm 2.0.2 安装](https://github.com/hpoenixf/fundlix/actions/runs/50633535029/job/156237761089)，改用 `npm exec --yes --ignore-scripts --package=@fundlix/cli@2.0.2 -- fundlix demo`。npm CLI 和服务端各自管理版本。更多命令见 [CLI 指南](packages/cli/README.md)，从源码运行则用下方的 POSIX 命令。
+在空目录运行 `npm exec --yes --ignore-scripts --package=@fundlix/cli@latest -- fundlix demo` 即可试用 [npm 独立 CLI](https://www.npmjs.com/package/@fundlix/cli)。首次安装需要访问 npm；演示随后把四份合成报告写到 `runs/`，不需要模型密钥或数据库。要复现[已核验的 npm 2.3.2 安装](https://github.com/hpoenixf/fundlix/actions/runs/53091328434/job/164403693801)，改用 `npm exec --yes --ignore-scripts --package=@fundlix/cli@2.3.2 -- fundlix demo`。此前的 [2.0.2 安装回执](https://github.com/hpoenixf/fundlix/actions/runs/50633535029/job/156237761089) 仍可查看。npm CLI 和服务端各自管理版本。更多命令见 [CLI 指南](packages/cli/README.md)，从源码运行则用下方的 POSIX 命令。
 
 ```sh
 # main 是持续演进的开发分支；复现固定版本时使用对应 Release tag
@@ -96,7 +98,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v2.3.1** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/fundlix#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
+**审阅版本: v2.3.2** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/fundlix#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -107,9 +109,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v2.3.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.2) · 比较家庭开支和应急金可用月数，回看研究任务进度与报告变更。** [范围与验证](docs/handoffs/v2.3.2-release-preflight.md)
 - **[v2.3.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.1) · 各环境可分别添加 HTTPS 登录域名，登录会话仅在当前主机有效。** [范围与验证](docs/handoffs/v2.3.1-release-preflight.md)
 - **[v2.3.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.0) · 家庭现金流与资金分配，定时研究支持编辑、归档和追溯历史版本。** [范围与验证](docs/handoffs/v2.3.0-release-preflight.md)
-- **[v2.2.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.2.2) · 更易用的工作台、带回执的记忆导入、家庭账本与来源查看。** [范围与验证](docs/handoffs/v2.2.2-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 

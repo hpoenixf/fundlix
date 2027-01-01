@@ -594,6 +594,72 @@ sourceBoundTest(
       // Real cold GUI HTTP read after a valid new route was selected; the old
       // route no longer qualifies for any model dispatch in the cold process.
       await cold.close();
+      const deferredProgram = `
+        import assert from 'node:assert/strict';
+        import { get } from 'node:http';
+        import { startLocalGui } from './src/gui-host/server.mts';
+        import { createConversation, readConversationBody, readConversationMessage, readConversationSources } from './src/conversation/service.mts';
+        import { enactDeferredRetirement } from './test/helpers/retired-responses-route.mjs';
+        const projectDir = ${JSON.stringify(projectDir)};
+        const gui = await startLocalGui({
+          projectDir,
+          liveConfig: ${JSON.stringify(responsesPdf)},
+          env: ${JSON.stringify(env)},
+          fetchImpl: () => process.exit(93)
+        });
+        const reportPath = ${JSON.stringify(report)};
+        const paths = [reportPath, reportPath.replace(/report[.]md$/, 'body'), reportPath.replace(/report[.]md$/, 'sources')];
+        const read = path => new Promise((ok, fail) => {
+          get(gui.origin + path, res => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', chunk => body += chunk);
+            res.on('end', () => ok({ status: res.statusCode, body }));
+          }).on('error', fail);
+        });
+        try {
+          const before = await Promise.all(paths.map(read));
+          assert.ok(before.every(row => row.status === 200));
+          enactDeferredRetirement();
+          const after = await Promise.all(paths.map(read));
+          await assert.rejects(createConversation({ projectDir, conversationId: 'retired-new-conversation' }),
+            { code: 'PROJECT_OPENAI_RESPONSES_CONFIG' });
+          const [, , , conversationId, , messageId] = reportPath.split('/');
+          const ref = { projectDir, conversationId, messageId };
+          for (const strictRead of [readConversationBody, readConversationMessage, readConversationSources])
+            await assert.rejects(strictRead(ref), { code: 'PROJECT_OPENAI_RESPONSES_CONFIG' });
+          process.stdout.write(JSON.stringify({
+            before: before.map(row => row.status),
+            after: after.map(row => row.status),
+            exact: after.every((row, index) => row.body === before[index].body)
+          }));
+        } finally {
+          await gui.close();
+        }
+      `;
+      const deferred = await promisify(execFile)(
+        process.execPath,
+        [
+          '--import',
+          retireResponsesRoute(config.gateway.model, { deferred: true }),
+          '--input-type=module',
+          '-e',
+          deferredProgram
+        ],
+        {
+          env: {
+            OPEN_ETF_AGENT_RUNTIME_STORE: process.env.OPEN_ETF_AGENT_RUNTIME_STORE,
+            OPEN_ETF_AGENT_RUNTIME_DATABASE_URL: process.env.OPEN_ETF_AGENT_RUNTIME_DATABASE_URL
+          },
+          timeout: 30000
+        }
+      );
+      assert.deepEqual(JSON.parse(deferred.stdout), {
+        before: [200, 200, 200],
+        after: [200, 200, 200],
+        exact: true
+      });
+
       const project = await inspectResearchProject({ projectDir });
       await updateResearchProject({
         projectDir,
