@@ -146,7 +146,7 @@ These are the existing live research commands, not evidence of a completed live 
 
 在 [Fundlix Eval](https://github.com/hpoenixf/fundlix-eval) 中先为新的十题建立私有 v2 批次，并在独立终端运行 `node integrations/observe.mjs watch "$batch"`。使用清单中的 Run ID 与对应题面文件，在原来的 `run ask` 或 `run work` 命令末尾加 `--eval-batch "$batch"`。一旦有已发布原答，CLI 会原子写入清单对应的位置，由 Eval 单独评分；不等待评分，也不查用量。不要把报告目录提交到 Git。
 
-这里的 `--eval-batch` 是可选的本地交接适配器，只读取预绑定的私有 `fundlix-cli-report-manifest@1` 并在其固定的 `reports/` 目录原子交接已发布原答。题目与评分版本必须是 1–40 位无前导零的正整数**字符串**；它们只是交接标识，Agent 不判断评分尺的含义或某个合法版本是否属于实际题包。换用独立 Eval 支持的新版评分尺，应使用新的、事先绑定的批次，并由 Eval 按该批次的冻结题包核验、评分，不能把旧回执改标成新版本。上面的 v2 observer 仍有自己的固定评测范围；交接成功不是评分通过，也不是发版资格。不启用此适配器时，Agent 无需安装 Eval 或启动 Eval 服务。
+这里的 `--eval-batch` 是可选的本地交接适配器，只读取预绑定的私有 `fundlix-cli-report-manifest@1` 并在其固定的 `reports/` 目录原子交接已发布原答。题目与评分版本必须是 1–40 位无前导零的正整数**字符串**；它们只是交接标识，Agent 不判断评分尺的含义或某个合法版本是否属于实际题包。换用独立 Eval 支持的新版评分尺，应使用新的、事先绑定的批次，并由 Eval 按该批次的冻结题包核验、评分，不能把旧回执改标成新版本。上面的 v2 observer 仍有自己的固定评测范围；交接成功不是评分通过，也不是发版资格。清单及已有原答的原始 JSON 不允许重复对象字段（包括转义后同名的字段）；拒绝时不改写已有文件。不启用此适配器时，Agent 无需安装 Eval 或启动 Eval 服务。
 
 已经运行过的题不要重新提问。用下面的只读命令补交同一 Run 的原答：
 

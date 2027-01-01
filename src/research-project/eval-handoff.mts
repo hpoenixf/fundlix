@@ -70,7 +70,9 @@ export async function handoffOriginal(
     if ((attrs.mode & 0o077) !== 0 || (process.getuid && attrs.uid !== process.getuid()))
       reject('CLI_EVAL_BATCH_NOT_PRIVATE');
   }
-  const manifest = await readProjectJson<unknown>(join(dir, 'manifest.json'), 65536);
+  const manifest = await readProjectJson<unknown>(join(dir, 'manifest.json'), 65536, {
+    rejectDuplicateKeys: true
+  });
   if (
     !exact(manifest, ['schema', 'sourceType', 'cases']) ||
     manifest.schema !== 'fundlix-cli-report-manifest@1' ||
@@ -101,7 +103,12 @@ export async function handoffOriginal(
     await publishImmutable(reports, file, text);
   } catch (e) {
     if ((e as NodeJS.ErrnoException)?.code !== 'EEXIST') throw e;
-    if (!isDeepStrictEqual(await readProjectJson(join(reports, file)), JSON.parse(text)))
+    if (
+      !isDeepStrictEqual(
+        await readProjectJson(join(reports, file), undefined, { rejectDuplicateKeys: true }),
+        JSON.parse(text)
+      )
+    )
       reject('CLI_EVAL_ORIGINAL_CONFLICT');
   }
 }

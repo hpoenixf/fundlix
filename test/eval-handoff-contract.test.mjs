@@ -164,6 +164,75 @@ test('malformed, stale or ambiguous prepared manifest bindings cannot write an o
   }
 });
 
+test('prepared manifest refuses duplicate JSON members without rewriting its bytes', async (t) => {
+  const f = await batch(t);
+  const prepared = JSON.stringify(f.manifest, null, 2);
+  for (const raw of [
+    prepared.replace(
+      '"sourceType": "operator-capture"',
+      '"sourceType": "operator-capture", "sourceType": "operator-capture"'
+    ),
+    prepared.replace('"caseVersion": "1"', '"caseVersion": "1", "case\\u0056ersion": "1"')
+  ]) {
+    assert.notEqual(raw, prepared);
+    await writeFile(f.path, raw);
+    const before = await readFile(f.path);
+    await assert.rejects(handoffOriginal(f.root, runId, question, report, redact), {
+      code: 'PROJECT_JSON_DUPLICATE_KEY'
+    });
+    assert.deepEqual(await readdir(f.reports), []);
+    assert.deepEqual(await readFile(f.path), before);
+  }
+});
+
+test('identical duplicate member in a saved report is not an idempotent original', async (t) => {
+  const f = await batch(t);
+  const manifestBytes = await readFile(f.path);
+  const plain = JSON.stringify(report);
+  const raw = plain.replace(
+    '"verification":"at-publication"',
+    '"verification":"at-publication","verification":"at-publication"'
+  );
+  assert.notEqual(raw, plain);
+  await writeFile(f.file, raw, { mode: 0o600 });
+  const originalBytes = await readFile(f.file);
+  await assert.rejects(handoffOriginal(f.root, runId, question, report, redact), {
+    code: 'PROJECT_JSON_DUPLICATE_KEY'
+  });
+  assert.deepEqual(await readFile(f.file), originalBytes);
+  assert.deepEqual(await readFile(f.path), manifestBytes);
+  assert.deepEqual(await readdir(f.reports), ['synthetic-case.report.json']);
+});
+
+test('distinct objects, escaped member spellings and quoted JSON-looking text preserve original bytes', async (t) => {
+  const f = await batch(t, [row(), { ...row(), caseId: 'second-case', runId: 'second-run' }]);
+  const prepared = JSON.stringify(f.manifest, null, 2).replace(
+    '"caseVersion"',
+    '"case\\u0056ersion"'
+  );
+  await writeFile(f.path, prepared + '\n');
+  const manifestBytes = await readFile(f.path);
+  const text = 'Synthetic text ' + '{"verification":"same"} [] \\ ". '.repeat(1300);
+  const original = {
+    ...report,
+    publication: {
+      ...report.publication,
+      receipt: {
+        ...report.publication.receipt,
+        payloadHash: digest(JSON.stringify({ type: 'text', text }))
+      },
+      content: { type: 'text', text }
+    },
+    answer: { ...report.answer, text, bytes: Buffer.byteLength(text), sha256: digest(text) }
+  };
+  await handoffOriginal(f.root, runId, question, original, redact);
+  const originalBytes = await readFile(f.file);
+  assert.deepEqual(JSON.parse(originalBytes), original);
+  await handoffOriginal(f.root, runId, question, original, redact);
+  assert.deepEqual(await readFile(f.file), originalBytes);
+  assert.deepEqual(await readFile(f.path), manifestBytes);
+});
+
 // The Agent always supports the offline transport on its own. This optional
 // cross-product check uses the independently provided public Eval source,
 // rather than making it a required package, service or release gate.
