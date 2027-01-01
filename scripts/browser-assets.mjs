@@ -24,7 +24,6 @@ const browserAssets = new Map(
     'household-entry',
     'household-finance',
     'household-funds',
-    'portfolio-intent',
     'public-pdf-navigation',
     'guest',
     'gui'
@@ -51,6 +50,13 @@ browserAssets.set('login-native', {
 browserAssets.set('markdown-citations', {
   typed: new URL('../src/markdown/markdown-citations.mts', import.meta.url),
   legacy: new URL('../src/gui/markdown-citations.mjs', import.meta.url)
+});
+// Both UI and server import one neutral finance source. Only the generated
+// browser specifier is flattened; the retired GUI source is not a shim.
+browserAssets.set('portfolio-intent', {
+  typed: new URL('../src/finance/portfolio-intent.mts', import.meta.url),
+  legacy: new URL('../src/gui/portfolio-intent.mjs', import.meta.url),
+  retired: [new URL('../src/gui/portfolio-intent.mts', import.meta.url)]
 });
 browserAssets.set('workspace-card', {
   typed: new URL('../src/actions/workspace-card.mts', import.meta.url),
@@ -105,15 +111,19 @@ async function directory(url) {
 
 async function refuseLegacyCopies() {
   const source = new URL('../', import.meta.url);
-  for (const { legacy } of browserAssets.values()) {
-    const packaged = new URL(legacy.href.slice(source.href.length), dist);
-    for (const file of [legacy, packaged]) {
-      const stale = await lstat(file).catch((error) => {
-        if (error.code === 'ENOENT') return null;
-        throw error;
-      });
-      if (stale)
-        throw new Error('Obsolete browser artifact: ' + file.pathname + '; remove it and rebuild');
+  for (const { legacy, retired = [] } of browserAssets.values()) {
+    for (const old of [legacy, ...retired]) {
+      const packaged = new URL(old.href.slice(source.href.length), dist);
+      for (const file of [old, packaged]) {
+        const stale = await lstat(file).catch((error) => {
+          if (error.code === 'ENOENT') return null;
+          throw error;
+        });
+        if (stale)
+          throw new Error(
+            'Obsolete browser artifact: ' + file.pathname + '; remove it and rebuild'
+          );
+      }
     }
   }
 }
@@ -129,6 +139,34 @@ export function renderBrowserAsset(name, source) {
   const result = ts.transpileModule(source, {
     fileName: name + '.mts',
     reportDiagnostics: true,
+    // Keep the existing flat browser asset URL without a duplicate native
+    // module. Match only the canonical import declaration of the GUI entry.
+    ...(name === 'gui'
+      ? {
+          transformers: {
+            before: [
+              ({ factory }) =>
+                (file) =>
+                  factory.updateSourceFile(
+                    file,
+                    file.statements.map((statement) =>
+                      ts.isImportDeclaration(statement) &&
+                      ts.isStringLiteral(statement.moduleSpecifier) &&
+                      statement.moduleSpecifier.text === '../finance/portfolio-intent.mts'
+                        ? factory.updateImportDeclaration(
+                            statement,
+                            statement.modifiers,
+                            statement.importClause,
+                            factory.createStringLiteral('./portfolio-intent.mjs'),
+                            statement.attributes
+                          )
+                        : statement
+                    )
+                  )
+            ]
+          }
+        }
+      : {}),
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
       module: ts.ModuleKind.ES2022,

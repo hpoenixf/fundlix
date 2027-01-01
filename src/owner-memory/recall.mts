@@ -1,4 +1,9 @@
-import { selfReportPurchaseQuestion } from '../gui/portfolio-intent.mts';
+import {
+  explicitInvestmentMemory,
+  mixedInvestmentIntent,
+  privateHoldingIntent,
+  selfReportPurchaseQuestion
+} from '../finance/portfolio-intent.mts';
 import type { IncomingMessage } from 'node:http';
 import type { ConversationRecallOrder, MemorySelection, OwnerMemoryStore } from './pg.mts';
 import type { PrivateReference } from '../providers/contracts.mts';
@@ -52,7 +57,17 @@ export async function bindOwnerMemoryRecall(
   turn: Turn,
   question: string
 ): Promise<PrivateReference | undefined> {
-  if (!host) return;
+  // Keep the same private-portfolio distinction even when a non-GUI
+  // composition calls this port directly. A holdings request must not attach
+  // a self-report as a substitute for confirmed ledger evidence.
+  if (
+    !host ||
+    mixedInvestmentIntent(question) ||
+    (privateHoldingIntent(question) &&
+      !selfReportPurchaseQuestion(question) &&
+      !explicitInvestmentMemory(question))
+  )
+    return;
   const binding = Object.freeze({ ...turn });
   const note = (status: Parameters<NonNullable<OwnerMemoryRecallHost['observe']>>[1]) => {
     try {

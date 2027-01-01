@@ -200,7 +200,7 @@ test('an async session revoked immediately before transport never sends a privat
 
 test('the local portfolio guard admits only explicit low-sensitivity investment memory on the private capture lane', async () => {
   const { privateHoldingIntent, explicitInvestmentMemory } =
-    await import('../src/gui/portfolio-intent.mts');
+    await import('../src/finance/portfolio-intent.mts');
   for (const question of [
     '请记住：我买了虚构的北辰指数基金',
     '我买了虚构指数基金，请记住',
@@ -229,7 +229,7 @@ test('the local portfolio guard admits only explicit low-sensitivity investment 
 
 test('purchase memory questions are exact, separate from current portfolio records and mixed requests', async () => {
   const { selfReportPurchaseQuestion, privateHoldingIntent } =
-    await import('../src/gui/portfolio-intent.mts');
+    await import('../src/finance/portfolio-intent.mts');
   for (const question of [
     '我买了什么',
     '我买了什么基金？',

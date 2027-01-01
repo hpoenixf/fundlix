@@ -11,7 +11,7 @@ import {
   explicitInvestmentMemory,
   privateHoldingIntent,
   selfReportPurchaseQuestion
-} from './portfolio-intent.mts';
+} from '../finance/portfolio-intent.mts';
 import type { AnswerReference } from '../conversation/answer-reference.mts';
 import type { EffortReceipt } from '../gui-host/progress.mts';
 import type { readConversationProgress } from '../conversation/progress.mts';
