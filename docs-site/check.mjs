@@ -484,9 +484,10 @@ for (const [home, trial, readme] of [
   const commandAt = quickstart?.indexOf('```sh') ?? -1;
   assert.ok(commandAt >= 0 && quickstart.slice(0, commandAt).includes('](packages/cli/README.md)'),
     readme + ' links to supported Node and npm requirements before the first CLI command');
-  const firstWebTrial = readmeIntro.match(/\]\((https:\/\/hpoenixf\.com\/fundlix\/[^)]+)\)/)?.[1];
-  assert.equal(firstWebTrial, base + trial + '#' + householdRoute, readme + ' opens the interactive personal calculator first');
-  assert.ok(readmeIntro.includes('](' + base + trial + '#' + trialRoute + ')'), readme + ' preserves the localized beginner fund comparison');
+  const readmeCanonical = 'https://fundlix.net/';
+  const firstWebTrial = readmeIntro.match(/\]\((https:\/\/(?:fundlix\.net\/|hpoenixf\.com\/fundlix\/)[^)]+)\)/)?.[1];
+  assert.equal(firstWebTrial, readmeCanonical + trial + '#' + householdRoute, readme + ' opens the interactive personal calculator first');
+  assert.ok(readmeIntro.includes('](' + readmeCanonical + trial + '#' + trialRoute + ')'), readme + ' preserves the localized beginner fund comparison');
   assert.doesNotMatch(readmeIntro, /\bIVV\b|#ivv-disclosure/i, readme + ' keeps the archived fee example out of the introduction');
   assert.ok(trialHtml.includes('href="#' + ivvEvidenceId + '"'), trial + ' fee links to exact row');
   const exactRow = trialHtml.match(
