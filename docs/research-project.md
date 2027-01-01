@@ -110,6 +110,8 @@ node src/research-cli.mjs project update --project DIR --config updated-config.j
 
 The project identity remains unchanged. Existing tasks keep their original configuration, grant and sources. A stale expected hash or busy update fails closed; the application does not automatically delete an expired lock. This does not approve a new provider or new data transmission: new live submissions still require their approval flags.
 
+If the current model route has already retired, execution-oriented `project inspect` may refuse it. An authorized operator can still use `project update` with the previously verified current configuration hash and a reviewed, currently supported target. The recorded predecessor is checked as history, not as permission to dispatch; this does not reroute old pending Runs or enable the separate managed Owner provider handoff.
+
 Ctrl-C or SIGTERM during `work` requests a cooperative Host stop. To continue, invoke **the same `run work --project ... --run ...`** in a new process. This preserves the original source/config bindings, grant, deadline, budget and run identity. There is no separate `resume` command. Re-importing changed documents produces a new manifest for a new task; it does not update an existing task. Terminal tasks do not receive a fresh execution budget.
 
 `run cancel --project DIR --run ID` is an explicit task cancellation, not a pause. It does not delete the project or erase accounting. Report inspection and the Reader use existing persisted artifacts. The Reader binds to `127.0.0.1`, prints its actual origin and serves verified artifact/source bytes without executing a model; stop it with Ctrl-C.

@@ -535,7 +535,9 @@ function taskCapacity(definition: FrozenTask, project: ProjectRecord) {
   return binding;
 }
 async function historicalCapacityGroup(projectDir: string, group: Group) {
-  const project = await inspectResearchProject({ projectDir });
+  // This read only identifies previously registered endpoint owners. A retired
+  // model is still part of that history, never a new capacity owner.
+  const project = await inspectRecordedResearchProject({ projectDir });
   if (capacityBinding(project.config, project.schemaVersion).groupId === group.groupId) return true;
   const original = await readProjectJson<ProjectRecord>(join(projectDir, 'project.json'));
   if (capacityBinding(original.config, original.schemaVersion).groupId === group.groupId)
@@ -793,7 +795,7 @@ export async function updateResearchProject({
   // original history proof. Never enable it as an ordinary settings update.
   if (
     config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE &&
-    (await inspectResearchProject({ projectDir })).config.openAIResponsesProfile !==
+    (await inspectRecordedResearchProject({ projectDir })).config.openAIResponsesProfile !==
       OWNER_OPENAI_PRIMARY_PROFILE
   )
     fail('PROJECT_OWNER_OPENAI_MIGRATION_REQUIRED');
@@ -814,7 +816,10 @@ export async function updateResearchProject({
   try {
     await lock.writeFile(JSON.stringify({ expectedConfigSha256 }));
     await lock.sync();
-    const previous = await inspectResearchProject({ projectDir });
+    // The compare-and-swap predecessor is a recorded identity, not a request
+    // to execute its old route. The proposed config was strictly validated
+    // above, and the existing owner/profile and capacity checks still apply.
+    const previous = await inspectRecordedResearchProject({ projectDir });
     if (previous.configSha256 !== expectedConfigSha256) fail('PROJECT_CONFIG_CONFLICT');
     if (
       (previous.config.openAIResponsesProfile === OWNER_OPENAI_PRIMARY_PROFILE ||

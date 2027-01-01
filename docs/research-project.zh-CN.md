@@ -110,6 +110,8 @@ node src/research-cli.mjs project update --project DIR --config updated-config.j
 
 项目身份不变，已有任务保留原配置、grant 和资料。预期 hash 过期或更新忙碌均拒绝；应用不自动删除过期锁。配置更新不构成新提供方或数据传输批准，新真实提交仍需对应批准标志。
 
+如果当前模型路由已退役，面向执行准入的 `project inspect` 可能拒绝该路由。已授权的本地操作者仍可以用之前核实的当前配置 hash 和已审阅、现行支持的目标配置显式执行 `project update`；旧配置仅作为历史身份被核对，不获得再次派发的资格。未执行的旧 Run 不会自动切换路由，也不会因此开启独立的托管 Owner 提供方迁移。
+
 `work` 中按 Ctrl-C 或发送 SIGTERM 会请求协作式 Host 停止。新进程继续执行**同一个 `run work --project ... --run ...`**，保留原资料/配置 binding、grant、deadline、预算和 Run 身份；没有单独的 `resume` 命令。重新导入修改后的文件得到新 manifest，供新任务使用，不覆盖旧 Run。终态任务不会获得新预算。
 
 `run cancel --project DIR --run ID` 是明确取消任务，不是暂停；它不删除项目、不清空计账。报告检查和 Reader 读取原持久产物。Reader 只监听 `127.0.0.1`，输出实际 origin，提供经验证的产物/来源字节，不运行模型；Ctrl-C 可关闭服务。
