@@ -1,4 +1,4 @@
-import { selfReportPurchaseQuestion } from '../gui/portfolio-intent.mts';
+import { selfReportPurchaseQuestion } from '../finance/portfolio-intent.mts';
 import type { IncomingMessage } from 'node:http';
 import type { ConversationRecallOrder, MemorySelection, OwnerMemoryStore } from './pg.mts';
 import type { PrivateReference } from '../providers/contracts.mts';

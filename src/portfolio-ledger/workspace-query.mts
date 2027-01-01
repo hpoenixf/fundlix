@@ -1,4 +1,8 @@
-import { privateHoldingIntent } from '../gui/portfolio-intent.mts';
+import {
+  explicitInvestmentMemory,
+  privateHoldingIntent,
+  selfReportPurchaseQuestion
+} from '../finance/portfolio-intent.mts';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { readPrivatePortfolioJson } from './statement.mts';
@@ -58,7 +62,17 @@ export async function workspaceQuery(
   now = Date.now()
 ) {
   const q = question.trim();
-  if (!q || q.length > 2000 || !privateHoldingIntent(q)) return clarify();
+  // The read-only ledger also owns this boundary for callers other than the
+  // composer. An exact self-report or request to remember is not a holdings
+  // query, even if the broad portfolio matcher also recognizes its words.
+  // Mixed requests retain the existing read-only / clarification checks.
+  if (!q || q.length > 2000) return clarify();
+  if (selfReportPurchaseQuestion(q) || explicitInvestmentMemory(q))
+    return local(
+      'needs-clarification',
+      '这是关于自述记忆或记住投资偏好的请求。请明确是否要查询已确认的实际持仓。未读取账本或调用模型。'
+    );
+  if (!privateHoldingIntent(q)) return clarify();
   if (
     /新增|添加|加仓|减仓|清掉|改成|改为|调整|删掉|导入|确认|删除|移除|换掉|替换|修改|更正|恢复|撤销|清空|调仓|买入|卖出|交易|更新|写入|confirm|replace|delete|buy|sell|change my/i.test(
       q

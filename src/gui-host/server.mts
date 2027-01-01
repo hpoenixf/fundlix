@@ -16,7 +16,7 @@ import {
   explicitInvestmentMemory,
   privateHoldingIntent,
   selfReportPurchaseQuestion
-} from '../gui/portfolio-intent.mts';
+} from '../finance/portfolio-intent.mts';
 import { workspaceQuery } from '../portfolio-ledger/workspace-query.mts';
 import { bindOwnerMemoryRecall, type OwnerMemoryRecallHost } from '../owner-memory/recall.mts';
 import { readOwnerRequestUsage } from './owner-request-usage.mts';

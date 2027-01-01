@@ -1,4 +1,4 @@
-import { selfReportPurchaseQuestion } from '../gui/portfolio-intent.mts';
+import { selfReportPurchaseQuestion } from '../finance/portfolio-intent.mts';
 import { createHash } from 'node:crypto';
 import { withPostgresRuntimeScope } from '../postgres/async-transaction.mts';
 import { createOwnerMemoryHandler } from './http.mts';

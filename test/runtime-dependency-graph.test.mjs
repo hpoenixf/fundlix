@@ -90,6 +90,38 @@ test('runtime dependency graph only retires reviewed cycles and Agent boundary p
       'Reading a Child method or profile must not load the executor'
     );
   }
+  const financeIntent = 'src/finance/portfolio-intent.mts';
+  assert.ok(files.has(financeIntent));
+  assert.ok(!files.has('src/gui/portfolio-intent.mts'), 'No native GUI forwarding layer');
+  for (const entry of [
+    financeIntent,
+    'src/owner-memory/account.mts',
+    'src/owner-memory/recall.mts',
+    'src/portfolio-ledger/workspace-query.mts'
+  ]) {
+    assert.ok(files.has(entry), entry);
+    const { boundary } = inspectDependencies(graph, {
+      entry,
+      includeDynamic: true,
+      denied: (name) => /^src\/(?:gui|gui-host|account-ui|guest-ui)\//.test(name)
+    });
+    assert.deepEqual(
+      [...boundary.edges.values()].map((edge) => formatPath(boundary.witness(edge))),
+      [],
+      entry + ' must not need GUI or host code'
+    );
+  }
+  for (const from of [
+    'src/gui/gui.mts',
+    'src/gui-host/server.mts',
+    'src/owner-memory/account.mts',
+    'src/owner-memory/recall.mts',
+    'src/portfolio-ledger/workspace-query.mts'
+  ])
+    assert.ok(
+      graph.edges.has(edgeKey({ from, to: financeIntent, kind: 'static' })),
+      from + ' uses the same finance owner'
+    );
   // The Child call/routing module receives a real Runtime from the composing
   // host. It must not choose or import a product Runtime itself.
   const runner = inspectDependencies(graph, {
