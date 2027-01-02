@@ -5,18 +5,19 @@ import { PROFILE as PUBLIC_SOFR_PROFILE, isSofrDate } from '../data/public-sofr-
 import { validateInteractionConfig } from '../human/interaction.mts';
 import { normalizeKnowledgeConfig } from '../knowledge/index.mts';
 import {
+  GEMINI_FREE_MODEL,
+  GEMINI_FREE_MODEL_ALTERNATE,
   GO_DEEPSEEK_MODEL,
   GO_GLM_EFFORT_PREVIEW,
   matchesGoGlmEffortRoute,
   OPENCODE_GO_CURRENT_ENDPOINT,
   OPENCODE_GO_OWNER_PROVIDER
-} from '../providers/chat.mts';
-import { GEMINI_FREE_MODEL, GEMINI_FREE_MODEL_ALTERNATE } from '../providers/gemini-free.mts';
+} from '../providers/provider-route-identity.mts';
 import {
   matchesOpenAIResponsesRoute,
   matchesRecordedOpenAIResponsesRoute,
   OWNER_OPENAI_PRIMARY_PROFILE
-} from '../providers/openai-responses.mts';
+} from '../providers/responses-route-identity.mts';
 import { createTaskTime } from '../runtime/temporal.mts';
 import { ON_DEMAND_TOOL_MENU } from '../tools/research-tool-menu.mts';
 import { OWNER_SEARCH_PROVIDERS } from '../web/search-providers.mts';

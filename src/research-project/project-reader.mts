@@ -3,7 +3,7 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readPostgresAdmissionGroup } from '../admission/capacity-group.mts';
 import { sha256 } from '../artifacts/source.mts';
-import { OWNER_OPENAI_PRIMARY_PROFILE } from '../providers/openai-responses.mts';
+import { OWNER_OPENAI_PRIMARY_PROFILE } from '../providers/responses-route-identity.mts';
 import { safeDirectory } from '../storage/files.mts';
 import { validateRecordedResearchConfig, validateResearchConfig } from './config.mts';
 import {
