@@ -7,7 +7,8 @@ const help =
   'Usage: node src/finance/planning/retirement-gap-cli.mts --example [--pause-first-year]\n' +
   '       node src/finance/planning/retirement-gap-cli.mts --input FILE|-\n' +
   '       node src/finance/planning/retirement-gap-cli.mts --review-example\n' +
-  '       node src/finance/planning/retirement-gap-cli.mts --review-input FILE|-';
+  '       node src/finance/planning/retirement-gap-cli.mts --review-input FILE|-\n' +
+  '       node src/finance/planning/retirement-gap-cli.mts --progress-input FILE|-';
 const args = process.argv.slice(2);
 try {
   if (args.length === 1 && args[0] === '--help') console.log(help);
@@ -41,6 +42,11 @@ try {
       budget: { kind: 'total', monthlyAmount: '4000' }
     });
     console.log(JSON.stringify({ mode: 'synthetic-review', ...review }, null, 2));
+  } else if (args.length === 2 && args[0] === '--progress-input') {
+    const { reviewRetirementProgress } = await import('./retirement-progress-review.mts');
+    const input = JSON.parse(readFileSync(args[1] === '-' ? 0 : args[1], 'utf8'));
+    const progress = reviewRetirementProgress(input);
+    console.log(JSON.stringify({ mode: 'manual-progress-review', ...progress }, null, 2));
   } else if (args.length === 2 && args[0] === '--review-input') {
     const input = JSON.parse(readFileSync(args[1] === '-' ? 0 : args[1], 'utf8'));
     const review = reviewRetirementContributions(input);

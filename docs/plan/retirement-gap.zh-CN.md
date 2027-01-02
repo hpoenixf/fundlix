@@ -101,3 +101,23 @@ node src/finance/planning/retirement-gap-cli.mts --review-input review.json
 Run the same `--review-example` or `--review-input review.json` command. The opening and review months are month-end observations; the example has 108 months left. **Total** minimum monthly saving is CNY 3,333.34 to restore the original CNY 540,000 plan, or CNY 5,555.56 to meet the CNY 780,000 retirement need. The additional amounts over the original CNY 3,000 monthly saving are CNY 333.34 and 2,555.56, respectively.
 
 The optional budget is either a total monthly limit (including the original saving) or an additional amount. Results use integer cents as strings; a missing confirmed balance (null or omitted) or budget remains unknown. At the deadline no further monthly saving is invented. This zero-return, zero-inflation arithmetic is independent of account access, cash-floor validation, plan writes, or model calls, and is not investment advice.
+
+## 把目标差额、补存与现金底线放在同一次试算
+
+```sh
+node src/finance/planning/retirement-gap-cli.mts --progress-input progress.json
+```
+
+这是独立、只读的合成或手填试算。顶层使用 `retirement-progress@1`，并带三组数据：
+
+- `attribution`：使用 `retirement-attribution@1`，明确目标账户范围、起止确认月末、原计划本期金额、确认余额、入金/损益/转账及其整期覆盖；差额可知并不表示成因已知。
+- `contributions`：填写原计划起始月、计划月数、起始本金、原月存、需求本金与可选预算，币种与假设来自归因合同；不可再次填写实际余额或复盘日期，二者从归因的期末确认记录派生。原计划期初和本期入金必须符合原月存计划。
+- `cashBudget`：可填 null 表示未知，或提供同一目标的 `targetId`、整期证据 `coverageSource`、原预算里的养老储蓄事件 `savingEventId` 及原有预算 `plan`。该事件必需是已经计入的原月存，试算仅分别替换它为两种目标的最低总月存，不叠加。
+
+合成验收：现金底线与期初现金均为 10,000 元、其他支出后可用于养老的月净现金为 4,000 元，恢复原计划的最低月存为 3,333.34 元；达到需求的 5,555.56 元将于第一个月不足 1,555.56 元。如果另有 2,000 元期初缓冲，第二个月首次不足 1,111.12 元。期初低于底线则报告第 0 月。只检查现有预算覆盖的最多 12 个月，不推断之后能够执行；缺少预算、证据或实际本金时明确未知。
+
+### English: current progress and cash-floor trial
+
+The same `--progress-input progress.json` command accepts a single `retirement-progress@1` input: target attribution, original contribution-plan assumptions, and an optional declared cash budget. The confirmed closing principal and review month come only from attribution. The existing saving event is replaced once for each alternative; the earliest cash shortfall, including month zero, is calculated using the existing budget engine. Missing evidence stays unknown, and months beyond the checked horizon remain unverified.
+
+This is a current read-only trial, not a saved plan or historical receipt. The original `retirement-review-receipt@1` is not updated or re-evaluated, and no actual account, model call, or new persistence is used.
