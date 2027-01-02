@@ -1,3 +1,22 @@
+import {
+  GO_DEEPSEEK_MODEL,
+  GO_MIMO_MODEL,
+  GO_GLM_MODEL,
+  OPENCODE_GO_OWNER_PROVIDER,
+  OPENCODE_GO_CURRENT_ENDPOINT,
+  GO_GLM_EFFORT_PREVIEW,
+  matchesGoGlmEffortRoute,
+  type EffortRoute
+} from './provider-route-identity.mts';
+export {
+  GO_DEEPSEEK_MODEL,
+  GO_MIMO_MODEL,
+  GO_GLM_MODEL,
+  OPENCODE_GO_OWNER_PROVIDER,
+  OPENCODE_GO_CURRENT_ENDPOINT,
+  GO_GLM_EFFORT_PREVIEW,
+  matchesGoGlmEffortRoute
+} from './provider-route-identity.mts';
 import { wireToolDefinitions } from './tool-encoding.mts';
 import { legacyChatResearchInstruction, validResearchProfile } from '../tools/research-intent.mts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -27,13 +46,6 @@ export {
   normalizeChatCompletion
 } from './chat-protocol.mts';
 
-type EffortRoute = Readonly<{
-  provider?: string;
-  endpoint?: string;
-  model?: string;
-  protocol?: string;
-  mode?: string;
-}>;
 type Effort = 'low' | 'high' | 'max';
 type ChatConfig = TransportOptions &
   Readonly<{
@@ -67,9 +79,6 @@ export const isExactGoMimoGateway = (gateway: unknown) => goMimoGateways.has(gat
 export const isExactGoGlmGateway = (gateway: unknown) => goGlmGateways.has(gateway as object);
 export const projectExactGoModelDenial = (error: unknown) =>
   modelDenials.get(error as object) ?? null;
-export const GO_DEEPSEEK_MODEL = 'deepseek-v4.1-flash';
-export const GO_MIMO_MODEL = 'mimo-v2.6-flash';
-export const GO_GLM_MODEL = 'glm-5.3-flash';
 async function exactGoRejection(response: Response, signal?: AbortSignal) {
   const expected =
     response.status === 404
@@ -201,21 +210,9 @@ function encodeMessages(messages: readonly Message[]) {
 // No authorization is implied by importing this adapter. CLI keeps live blocked.
 // The caller must supply an explicit reviewed grant; never derive it from data.
 export const CHAT_REQUEST_MAX_BYTES = 1048576;
-export const OPENCODE_GO_OWNER_PROVIDER = 'opencode-go-owner';
-export const OPENCODE_GO_CURRENT_ENDPOINT =
-  'https://opencode.ai/inference/go/openai/v1/chat/completions';
-export const GO_GLM_EFFORT_PREVIEW = 'opencode-go-glm-5.3-flash-preview@1';
 const GLM_EFFORT_OPTIONS = Object.freeze(['low', 'high', 'max']);
 export const isReasoningEffort = (value: unknown): value is Effort =>
   typeof value === 'string' && GLM_EFFORT_OPTIONS.includes(value);
-export function matchesGoGlmEffortRoute({ provider, endpoint, model, protocol }: EffortRoute = {}) {
-  return (
-    provider === OPENCODE_GO_OWNER_PROVIDER &&
-    endpoint === OPENCODE_GO_CURRENT_ENDPOINT &&
-    model === 'glm-5.3-flash' &&
-    protocol === 'chat-completions'
-  );
-}
 export function offerReasoningEffort(config?: {
   gateway?: EffortRoute;
   ownerReasoningEffort?: string;
