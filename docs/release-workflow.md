@@ -86,9 +86,20 @@ See GitHub's [trigger rules](https://docs.github.com/en/actions/how-tos/write-wo
 and [same-commit workflow calls](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
 Run `node --test test/release-workflow.test.mjs` offline to exercise the writer against a simulated API.
 
+## Development and release lanes
+
+- `develop/<major>.<minor>` is a versioned integration lane; the active Agent lane is `develop/2.4`. Ordinary reviewed contributions and dependency updates target that branch. GitHub's default branch remains `main`; do not change it just to route contribution PRs.
+- `release/<version>` is a fixed publication candidate. Once frozen, it receives only an actual blocking fix for that version, preserving the existing release registration and review. Dependabot security updates that still target the default branch are triage signals; assess whether the affected release needs a hotfix and re-target rather than merging them directly. Publish with the existing managed publisher on that release branch; the release tag and actual asset remain its source of truth.
+- `main` accepts only the same-repository, exact published release branch as a reviewed merge commit, never routine squash merges. Do not require an extra interactive owner login, owner self-approval or new credentials; the existing managed publisher renews its user authorization. Configure native main protection only after validating the required release-source check on an actual PR; no additional protection requirement belongs on the private release controls or the release branch in this migration.
+- Transition: the existing main already contains 2.4 development work. The `develop/2.4` starting point preserves that history. Do not reset main or rewrite tags. The frozen 2.3.3 candidate stays unchanged. The main back-merge retains the published tag ancestor, then that history is normally synchronized into the next integration lane, without pulling future features back into the frozen branch. Main becomes the clean published baseline once the advanced version is actually released. Do not use its transitional tip as the production package.
+
+Open the release back-merge PR only after the official Release and exact tag are publicly readable. The natural PR event must produce the status; a release event alone cannot refresh a PR opened too early. Verify the existing owner integration can complete the merge with a merge commit and no browser session, then read back the tag ancestry. An already-open pre-publication PR remains pending until a new reviewed event; do not re-publish to refresh it.
+
+A trusted-base PR guard can distinguish a published release branch from a normal development PR, without checking out or executing PR-head code. Native protection and the check must be staged: observe the exact positive/negative status first, then require `release-backmerge/source` from GitHub Actions; preserve existing CI and the release publisher's actual identity. During the bootstrap the status is advisory; it is not proof that the branch is protected. The established owner review is still required for external PRs, and a merge into a development lane is not publication.
+
 ## Preparing a new development branch
 
-Start from the previous release merged back into `main` and keep its published
+Start from the previous release merged back into `main` (or synchronize that released history into the active integration lane during the version transition) and keep its published
 `.github/release.json` unchanged. When an existing development branch advances
 across that merge, GitHub can report the previous intent in the push diff.
 The publisher checks that the new tip inherited the exact intent from its first

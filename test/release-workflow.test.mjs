@@ -141,7 +141,9 @@ test('automatic back-merge checks stay outside the ordinary squash queue', () =>
   const merge = readFileSync(new URL('../scripts/ci/owner_pr_merge.py', import.meta.url), 'utf8');
   for (const id of ['cli-release-delta', 'product-viewport-evidence'])
     assert.ok(queue.includes(workflow(id).split('\n')[0].slice(6)));
-  assert.ok(merge.includes('not p["head"]["ref"].startswith("release/")'));
+  assert.ok(merge.includes('development_branch(p["base"]["ref"])'));
+  // The focused Python owner merge tests also exercise each excluded head.
+  assert.ok(merge.includes('not p["head"]["ref"].startswith(("release/", "develop/"'));
 });
 
 test('automatic installation binds the branch, tag and triggering commit', () => {

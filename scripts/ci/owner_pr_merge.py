@@ -6,6 +6,11 @@ def require(ok, why):
         raise ValueError(why)
 
 
+def development_branch(ref):
+    """Only explicit versioned integration branches accept ordinary PRs."""
+    return bool(isinstance(ref, str) and re.fullmatch(r"develop/(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", ref))
+
+
 def hit(pattern, s):
     require(
         re.fullmatch(r"[\w ./*?-]+", pattern, re.ASCII),
@@ -93,9 +98,9 @@ def jobnames(w):
     return sorted(out)
 
 
-def check_ci(files, flows, runs, n, sha, repoid, branch):
+def check_ci(files, flows, runs, n, sha, repoid, branch, target):
     required = {
-        p: (wid, w) for p, (wid, w) in flows.items() if relevant(w, files, "main")
+        p: (wid, w) for p, (wid, w) in flows.items() if relevant(w, files, target)
     }
     require(".github/workflows/verify.yml" in required, "baseline Verify missing")
     for path, (wid, w) in required.items():
@@ -108,7 +113,10 @@ def check_ci(files, flows, runs, n, sha, repoid, branch):
             and x["head_sha"] == sha
             and (x.get("head_repository") or {}).get("id") == repoid
             and x["head_branch"] == branch
-            and any(p["number"] == n for p in x["pull_requests"])
+            and any(
+                p["number"] == n and p.get("base", {}).get("ref") == target
+                for p in x["pull_requests"]
+            )
         ]
         require(pool, "missing/stale " + path)
         run = max(pool, key=lambda x: (x["id"], x["run_attempt"]))
@@ -152,11 +160,11 @@ def scope(p, n, sha, repoid, owner, *, event=None):
         p["number"] == n
         and type(p["draft"]) is bool
         and p["state"] in ("open", "closed")
-        and p["base"]["ref"] == "main"
+        and development_branch(p["base"]["ref"])
         and p["base"]["repo"]["id"] == repoid
         and (p["head"].get("repo") or {}).get("id") == repoid
         and p["user"]["id"] == owner
-        and not p["head"]["ref"].startswith("release/")
+        and not p["head"]["ref"].startswith(("release/", "develop/", "publish-intent/", "merge-back/"))
         and isinstance(p["head"]["sha"], str)
         and re.fullmatch(r"[0-9a-f]{40}", p["head"]["sha"])
         and isinstance(sha, str)
@@ -305,15 +313,15 @@ if __name__ == "__main__":
             and (r.get("head_repository") or {}).get("id") == R,
             "not internal PR CI",
         )
-        ns = [p["number"] for p in r["pull_requests"] if p["base"]["ref"] == "main"]
+        ns = [p["number"] for p in r["pull_requests"] if development_branch(p["base"]["ref"])]
         if not ns:
             candidates = pages(
-                "/pulls?state=open&base=main&head="
+                "/pulls?state=open&head="
                 + urllib.parse.quote(
                     full.split("/")[0] + ":" + r["head_branch"], safe=""
                 )
             )
-            ns = [p["number"] for p in candidates if p["head"]["sha"] == sha]
+            ns = [p["number"] for p in candidates if p["head"]["sha"] == sha and development_branch(p["base"]["ref"])]
         if len(ns) != 1:
             print("no unique candidate")
             sys.exit()
@@ -364,9 +372,12 @@ if __name__ == "__main__":
 
     p = readpr()
 
-    def main_verify(tip, allow_dispatch):
+    target = p["base"]["ref"]
+    target_path = "/branches/" + urllib.parse.quote(target, safe="")
+
+    def branch_verify(tip, allow_dispatch):
         rows = pages(
-            "/actions/workflows/verify.yml/runs?branch=main&head_sha=" + tip,
+            "/actions/workflows/verify.yml/runs?branch=" + urllib.parse.quote(target, safe="") + "&head_sha=" + tip,
             "workflow_runs",
         )
         old = next(
@@ -378,10 +389,10 @@ if __name__ == "__main__":
             None,
         )
         if old:
-            print("main Verify", old["html_url"], old["conclusion"] or old["status"])
+            print("integration Verify", old["html_url"], old["conclusion"] or old["status"])
         elif allow_dispatch:
             ack = api(
-                "/actions/workflows/verify.yml/dispatches", "POST", {"ref": "main"}
+                "/actions/workflows/verify.yml/dispatches", "POST", {"ref": target}
             )
             require(
                 ack and isinstance(ack.get("workflow_run_id"), int),
@@ -389,7 +400,7 @@ if __name__ == "__main__":
             )
             run = api("/actions/runs/" + str(ack["workflow_run_id"]))
             print(
-                "main Verify",
+                "integration Verify",
                 run["html_url"],
                 "actual_sha",
                 run["head_sha"],
@@ -408,9 +419,10 @@ if __name__ == "__main__":
             and p["user"]["id"] == OWNER
             and (p.get("merged_by") or {}).get("login") == "github-actions[bot]"
             and ready()
-            and api("/branches/main")["commit"]["sha"] == p["merge_commit_sha"]
+            and development_branch(target)
+            and api(target_path)["commit"]["sha"] == p["merge_commit_sha"]
         ):
-            main_verify(p["merge_commit_sha"], False)
+            branch_verify(p["merge_commit_sha"], False)
         sys.exit()
     if not scope(p, n, sha, R, OWNER, event=name):
         sys.exit()
@@ -429,7 +441,7 @@ if __name__ == "__main__":
         ),
         "sensitive path: separate review",
     )
-    base = api("/branches/main")["commit"]["sha"]
+    base = api(target_path)["commit"]["sha"]
     configs = {}
     registered = {x["path"]: x for x in pages("/actions/workflows", "workflows")}
     for item in api("/contents/.github/workflows?ref=" + base):
@@ -438,7 +450,7 @@ if __name__ == "__main__":
             continue
         raw = api("/contents/" + path + "?ref=" + base)
         w = yaml.load(base64.b64decode(raw["content"]), Loader=yaml.BaseLoader)
-        if relevant(w, paths, "main"):
+        if relevant(w, paths, target):
             meta = registered.get(path)
             require(
                 meta and meta["state"] == "active",
@@ -452,14 +464,14 @@ if __name__ == "__main__":
         )
         for run in runs:
             if run["path"] in configs and relevant(
-                configs[run["path"]][1], paths, "main"
+                configs[run["path"]][1], paths, target
             ):
                 run["jobs"] = pages(
                     "/actions/runs/%d/attempts/%d/jobs"
                     % (run["id"], run["run_attempt"]),
                     "jobs",
                 )
-        return check_ci(paths, configs, runs, n, sha, R, p["head"]["ref"])
+        return check_ci(paths, configs, runs, n, sha, R, p["head"]["ref"], target)
 
     review()
     try:
@@ -474,7 +486,8 @@ if __name__ == "__main__":
     latest = readpr()
     if not scope(latest, n, sha, R, OWNER, event=name):
         sys.exit()
-    require(api("/branches/main")["commit"]["sha"] == base, "base changed; recheck")
+    require(latest["base"]["ref"] == target, "target changed; recheck")
+    require(api(target_path)["commit"]["sha"] == base, "base changed; recheck")
     require(
         latest.get("mergeable") is True and latest.get("mergeable_state") == "clean",
         "not clean: " + str(latest.get("mergeable_state")),
@@ -499,8 +512,9 @@ if __name__ == "__main__":
     require(
         r.get("merged")
         and actual.get("merged")
+        and actual["base"]["ref"] == target
         and actual["merge_commit_sha"] == r["sha"],
         "unconfirmed merge",
     )
     print("merged", n, r["sha"])
-    main_verify(api("/branches/main")["commit"]["sha"], True)
+    branch_verify(api(target_path)["commit"]["sha"], True)

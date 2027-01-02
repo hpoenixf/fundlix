@@ -28,11 +28,33 @@ class ReviewedMerge(unittest.TestCase):
             )
         )
 
+    def test_release_and_main_are_not_ordinary_integration_targets(self):
+        self.assertTrue(merge.development_branch("develop/2.4"))
+        self.assertTrue(merge.development_branch("develop/3.0"))
+        for ref in ("main", "release/2.3.3", "develop/02.4", "develop/2.4.1", "develop/next", "develop/2.4/extra", None):
+            with self.subTest(ref=ref):
+                self.assertFalse(merge.development_branch(ref))
+        head = "b" * 40
+        pr = dict(number=4, state="open", draft=False, user={"id": 1},
+                  base={"ref": "main", "repo": {"id": 5}},
+                  head={"ref": "topic", "repo": {"id": 5}, "sha": head})
+        for ref in ("main", "release/2.3.3"):
+            with self.subTest(ref=ref):
+                pr["base"]["ref"] = ref
+                with self.assertRaisesRegex(ValueError, "not internal ordinary PR"):
+                    merge.scope(pr, 4, head, 5, 1)
+        pr["base"]["ref"] = "develop/2.4"
+        for ref in ("develop/2.5", "release/2.3.3", "publish-intent/2.4.0", "merge-back/v2.3.3"):
+            with self.subTest(ref=ref):
+                pr["head"]["ref"] = ref
+                with self.assertRaisesRegex(ValueError, "not internal ordinary PR"):
+                    merge.scope(pr, 4, head, 5, 1)
+
     def test_stale_ci_is_no_action_but_review_commands_remain_exact(self):
         old, head = "a" * 40, "b" * 40
         pr = dict(
             number=4, state="open", draft=False, user={"id": 1},
-            base={"ref": "main", "repo": {"id": 5}},
+            base={"ref": "develop/2.4", "repo": {"id": 5}},
             head={"ref": "topic", "repo": {"id": 5}, "sha": head},
         )
         for event in ("workflow_dispatch", "issue_comment", "workflow_run"):
@@ -59,7 +81,7 @@ class ReviewedMerge(unittest.TestCase):
         old, head = "a" * 40, "b" * 40
         pr = dict(
             number=4, state="open", draft=True, user={"id": 1},
-            base={"ref": "main", "repo": {"id": 5}},
+            base={"ref": "develop/2.4", "repo": {"id": 5}},
             head={"ref": "topic", "repo": {"id": 5}, "sha": head},
         )
         for candidate in (pr, {**pr, "draft": False, "state": "closed"}):
@@ -77,14 +99,14 @@ class ReviewedMerge(unittest.TestCase):
         head = "b" * 40
         pr = dict(
             number=4, state="open", draft=True, user={"id": 1},
-            base={"ref": "main", "repo": {"id": 5}},
+            base={"ref": "develop/2.4", "repo": {"id": 5}},
             head={"ref": "topic", "repo": {"id": 5}, "sha": head},
         )
         for changed, error in [
             ({"number": 99}, "not internal ordinary PR"),
             ({"user": {"id": 999}}, "not internal ordinary PR"),
             ({"base": {"ref": "other", "repo": {"id": 5}}}, "not internal ordinary PR"),
-            ({"base": {"ref": "main", "repo": {"id": 9}}}, "not internal ordinary PR"),
+            ({"base": {"ref": "develop/2.4", "repo": {"id": 9}}}, "not internal ordinary PR"),
             ({"head": {**pr["head"], "repo": {"id": 9}}}, "not internal ordinary PR"),
             ({"head": {**pr["head"], "ref": "release/2.3.0"}}, "not internal ordinary PR"),
             ({"head": {**pr["head"], "sha": "unknown"}}, "not internal ordinary PR"),
@@ -103,12 +125,12 @@ class ReviewedMerge(unittest.TestCase):
             "workflow_run": {
                 "event": "pull_request", "head_sha": head, "head_branch": "topic",
                 "head_repository": {"id": 5},
-                "pull_requests": [{"number": 4, "base": {"ref": "main"}}],
+                "pull_requests": [{"number": 4, "base": {"ref": "develop/2.4"}}],
             },
         }
         pr = dict(
             number=4, state="open", draft=True, mergeable_state="unknown",
-            user={"id": 1}, base={"ref": "main", "repo": {"id": 5}},
+            user={"id": 1}, base={"ref": "develop/2.4", "repo": {"id": 5}},
             head={"ref": "topic", "repo": {"id": 5}, "sha": head},
         )
         calls = []
@@ -160,7 +182,7 @@ class ReviewedMerge(unittest.TestCase):
                 head_sha="abc",
                 head_repository={"id": 5},
                 head_branch="topic",
-                pull_requests=[{"number": 4}],
+                pull_requests=[{"number": 4, "base": {"ref": "develop/2.4"}}],
                 status="completed",
                 conclusion="success",
                 jobs=[
@@ -173,13 +195,18 @@ class ReviewedMerge(unittest.TestCase):
             )
             for path, (wid, flow) in configs.items()
         ]
-        self.assertEqual(merge.check_ci(paths, configs, runs, 4, "abc", 5, "topic"), 2)
+        self.assertEqual(merge.check_ci(paths, configs, runs, 4, "abc", 5, "topic", "develop/2.4"), 2)
+        # A green run against the former base cannot approve a re-targeted PR.
+        runs[0]["pull_requests"] = [{"number": 4, "base": {"ref": "main"}}]
+        with self.assertRaisesRegex(ValueError, "missing/stale"):
+            merge.check_ci(paths, configs, runs, 4, "abc", 5, "topic", "develop/2.4")
+        runs[0]["pull_requests"] = [{"number": 4, "base": {"ref": "develop/2.4"}}]
         for status in ["skipped", "failure"]:
             runs[-1]["jobs"][0]["conclusion"] = status
             with self.assertRaises(ValueError):
-                merge.check_ci(paths, configs, runs, 4, "abc", 5, "topic")
+                merge.check_ci(paths, configs, runs, 4, "abc", 5, "topic", "develop/2.4")
         with self.assertRaises(ValueError):
-            merge.check_ci(paths, configs, runs[:1], 4, "abc", 5, "topic")
+            merge.check_ci(paths, configs, runs[:1], 4, "abc", 5, "topic", "develop/2.4")
 
     def test_cli_delta_requires_pr_evidence_even_when_release_only_jobs_skip(self):
         path = ".github/workflows/cli-release-delta.yml"
@@ -207,7 +234,7 @@ class ReviewedMerge(unittest.TestCase):
             head_sha="s",
             head_repository={"id": 5},
             head_branch="b",
-            pull_requests=[{"number": 4}],
+            pull_requests=[{"number": 4, "base": {"ref": "develop/2.4"}}],
             status="completed",
             conclusion="success",
         )
@@ -224,7 +251,7 @@ class ReviewedMerge(unittest.TestCase):
                 ],
             ),
         ]
-        self.assertEqual(merge.check_ci([], configs, runs, 4, "s", 5, "b"), 2)
+        self.assertEqual(merge.check_ci([], configs, runs, 4, "s", 5, "b", "develop/2.4"), 2)
         runs[1]["jobs"][0]["conclusion"] = "skipped"
         with self.assertRaises(ValueError):
-            merge.check_ci([], configs, runs, 4, "s", 5, "b")
+            merge.check_ci([], configs, runs, 4, "s", 5, "b", "develop/2.4")

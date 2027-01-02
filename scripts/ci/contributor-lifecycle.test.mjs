@@ -237,6 +237,17 @@ test('a maintainer comment or submitted review supersedes an automated receipt',
   }
 })
 
+test('versioned development lane acknowledges integration without claiming a release or closure', async () => {
+  const base = { repo: metadata, ref: 'develop/2.4' }
+  const f = fixture({ pr: { base } })
+  assert.equal(await f.pr(), 'replied')
+  Object.assign(f.livePull, mergedPull({ base }))
+  assert.equal(await f.pr(undefined, 'closed'), 'replied')
+  assert.match(f.prPosts()[1], /Merged into develop\/2\.4.*not yet published/u)
+  assert.doesNotMatch(f.prPosts()[1], /Closed issue:/u)
+  assert.deepEqual(f.closeReads, [])
+})
+
 test('only the latest GitHub close event with the exact PR identity attributes closure', async () => {
   const f = fixture({
     issue: { state: 'closed', state_reason: 'completed', closed_at },

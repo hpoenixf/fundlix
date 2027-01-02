@@ -28,7 +28,9 @@ const human = item => item?.user?.type === 'User' && maintainer.has(item.author_
 const external = (item, user = item?.user) => user?.type === 'User' && login(user.login) &&
   user.login.toLowerCase() !== 'hpoenixf' && contributor.has(item.author_association)
 const matchRepo = value => value?.id === repoId && value.full_name === repo && value.private === false
-const isPullBase = pr => pr?.base?.ref === 'main' && matchRepo(pr.base.repo)
+const integrationBranch = ref => typeof ref === 'string' && /^develop\/(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/u.test(ref)
+const contributionBranch = ref => ref === 'main' || integrationBranch(ref)
+const isPullBase = pr => contributionBranch(pr?.base?.ref) && matchRepo(pr.base.repo)
 const sameLogin = (a, b) => login(a) && login(b) && a.toLowerCase() === b.toLowerCase()
 const issuePath = id => apiRoot + '/issues/' + id
 const prPath = id => apiRoot + '/pulls/' + id
@@ -235,11 +237,15 @@ function prBody(phase, pr, links, confirmed) {
   if (phase === 'received') {
     const checks = '[Checks](' + webRoot + '/pull/' + pr.number + '/checks)'
     const draft = pr.draft === true ? ' This is still a draft; mark it ready when you want review.' : ''
-    return 'Thanks for opening this PR!' + draft + ' See ' + checks +
+    const target = pr.base.ref === 'main' ? ' Ordinary contributions should target the announced next development branch.' : ''
+    return 'Thanks for opening this PR!' + draft + target + ' See ' + checks +
       ' for CI; fork checks may still be waiting for approval. If not already included, please add the test command, result, and any limits to the PR description.'
   }
   const followUp = links.filter(x => !confirmed.includes(x))
-  return 'Merged. Thanks for contributing!' +
+  const headline = integrationBranch(pr.base.ref)
+    ? 'Merged into ' + pr.base.ref + '. Thanks for contributing! This is integrated for a future release, not yet published.'
+    : 'Merged. Thanks for contributing!'
+  return headline +
     (confirmed.length ? ' Closed issue' + (confirmed.length === 1 ? '' : 's') + ': ' + confirmed.map(issueLink).join(', ') + '.' : '') +
     (followUp.length ? ' Related follow-up: ' + followUp.map(issueLink).join(', ') + '.' : '')
 }
@@ -256,7 +262,7 @@ async function replyToPull(event, { api, lookupClose = async () => null, note = 
       !instant(run.created_at) || !Array.isArray(run.pull_requests)) return 'ignored'
   const started = Date.parse(run.created_at)
   if (now < started || now - started > 30 * 60_000) return 'stale'
-  const matches = pr => pr?.base?.ref === 'main' && pr.base.repo?.id === repoId &&
+  const matches = pr => contributionBranch(pr?.base?.ref) && pr.base.repo?.id === repoId &&
     pr.head?.repo?.id === run.head_repository.id && pr.head.ref === run.head_branch &&
     pr.head.sha === run.head_sha
   // Fork runs can omit their PR array. Only accept a unique exact association.
