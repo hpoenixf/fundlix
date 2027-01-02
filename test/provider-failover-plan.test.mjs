@@ -1,11 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
   failoverRouteDescriptor,
   prepareModelFailoverPlan,
   bindSettledProviderFailure,
   selectNextProviderRoute
 } from '../src/providers/failover-plan.mts';
+
+import {
+  OPENAI_RESPONSES_MODEL,
+  OPENAI_RESPONSES_ENDPOINT,
+  OPENAI_RESPONSES_CREDENTIAL_REF
+} from '../src/providers/responses-route-identity.mts';
 
 const qualificationFor = (route) => ({
   routeId: route.routeId,
@@ -155,4 +162,25 @@ test('route and root mismatches cannot turn stale owner receipts into a fallback
   assert.ok(failure);
   assert.equal(bindSettledProviderFailure(i), null);
   assert.equal(select(p, failure).id, 'muse');
+});
+
+test('shared Responses identity preserves the original route digest', () => {
+  const expected = {
+    id: 'openai',
+    provider: 'openai-direct',
+    protocol: 'responses',
+    endpoint: 'https://api.openai.com/v1/responses',
+    credentialRef: 'ETF_OPENAI_API_KEY',
+    group: 'openai-direct',
+    model: 'gpt-6.1-terra'
+  };
+  const routeId =
+    'model-route-' + createHash('sha256').update(JSON.stringify(expected)).digest('hex');
+
+  assert.deepEqual(failoverRouteDescriptor('openai', { model: OPENAI_RESPONSES_MODEL }), {
+    ...expected,
+    routeId
+  });
+  assert.equal(OPENAI_RESPONSES_ENDPOINT, expected.endpoint);
+  assert.equal(OPENAI_RESPONSES_CREDENTIAL_REF, expected.credentialRef);
 });

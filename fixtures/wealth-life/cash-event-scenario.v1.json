@@ -1,0 +1,121 @@
+{
+  "schemaVersion": "cash-event-scenario@1",
+  "baseline": {
+    "schemaVersion": "cash-events@1",
+    "currency": "CNY",
+    "from": "2028-01-01",
+    "through": "2028-03-31",
+    "events": [
+      {
+        "id": "member-a-income",
+        "actor": "member-a",
+        "currency": "CNY",
+        "start": "2028-01-31",
+        "end": "2028-03-31",
+        "frequency": "monthly",
+        "amount": "4000.00",
+        "direction": "inflow",
+        "basis": "confirmed",
+        "source": {
+          "kind": "synthetic",
+          "ref": "fixture:member-a-income"
+        }
+      },
+      {
+        "id": "member-b-income",
+        "actor": "member-b",
+        "currency": "CNY",
+        "start": "2028-01-31",
+        "end": "2028-03-31",
+        "frequency": "monthly",
+        "amount": "6000.00",
+        "direction": "inflow",
+        "basis": "confirmed",
+        "source": {
+          "kind": "synthetic",
+          "ref": "fixture:member-b-income"
+        }
+      },
+      {
+        "id": "shared-living",
+        "actor": "household",
+        "currency": "CNY",
+        "start": "2028-01-31",
+        "end": "2028-03-31",
+        "frequency": "monthly",
+        "amount": "4000.00",
+        "direction": "outflow",
+        "basis": "confirmed",
+        "source": {
+          "kind": "synthetic",
+          "ref": "fixture:shared-living"
+        }
+      },
+      {
+        "id": "shared-extra",
+        "actor": "household",
+        "currency": "CNY",
+        "start": "2028-02-29",
+        "end": "2028-02-29",
+        "frequency": "once",
+        "amount": "1000.01",
+        "direction": "outflow",
+        "basis": "assumed",
+        "source": {
+          "kind": "synthetic",
+          "ref": "fixture:shared-extra"
+        }
+      },
+      {
+        "id": "move-debit",
+        "actor": "household",
+        "currency": "CNY",
+        "start": "2028-02-29",
+        "end": "2028-02-29",
+        "frequency": "once",
+        "amount": "3000.00",
+        "direction": "transfer-out",
+        "basis": "confirmed",
+        "source": {
+          "kind": "synthetic",
+          "ref": "fixture:move-debit"
+        },
+        "transferId": "move-1",
+        "account": "checking"
+      },
+      {
+        "id": "move-credit",
+        "actor": "household",
+        "currency": "CNY",
+        "start": "2028-02-29",
+        "end": "2028-02-29",
+        "frequency": "once",
+        "amount": "3000.00",
+        "direction": "transfer-in",
+        "basis": "confirmed",
+        "source": {
+          "kind": "synthetic",
+          "ref": "fixture:move-credit"
+        },
+        "transferId": "move-1",
+        "account": "retirement"
+      }
+    ]
+  },
+  "pauses": [
+    {
+      "id": "stop-a",
+      "eventId": "member-a-income",
+      "actor": "member-a",
+      "from": "2028-02-01",
+      "through": "2028-02-29"
+    },
+    {
+      "id": "stop-b",
+      "eventId": "member-b-income",
+      "actor": "member-b",
+      "from": "2028-03-01",
+      "through": "2028-03-31"
+    }
+  ]
+}

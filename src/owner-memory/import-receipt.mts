@@ -2,7 +2,7 @@
 // belong in this receipt; saved refers to the original transaction, not the
 // current memory version or its enabled/deleted state.
 import { createHash } from 'node:crypto';
-import { ownerMemoryId } from './pg.mts';
+import { ownerMemoryId } from './contracts.mts';
 
 type Status = 'saved' | 'review' | 'skipped' | 'unsaved';
 type ReceiptItem =

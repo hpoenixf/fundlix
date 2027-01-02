@@ -53,6 +53,11 @@ function boot({ realSelect = false } = {}) {
     replaceChildren(...children) {
       this.children = children;
     },
+    insertBefore(child, before) {
+      const index = this.children.indexOf(before);
+      assert.ok(index >= 0);
+      this.children.splice(index, 0, child);
+    },
     before(node) {
       this.previousSibling = node;
     },
@@ -1275,4 +1280,152 @@ test('direct data preserves query months and ranges when the source returns no o
   await query.onclick();
   assert.equal(dates(), '查询区间：2025-01-02 至 2025-01-03');
   assert.equal(result.children[0].textContent, '基金收盘价 · 510300.SH');
+});
+
+test('saved schedule receipt distinguishes current enabled, paused, archived and unknown without actions', () => {
+  const { run, calls } = boot();
+  const panel = (patch, cards) =>
+    run(`renderScheduleAction({
+    id: 'synthetic-schedule-turn', runId: 'synthetic-run', scheduleProposal: ${JSON.stringify({
+      kind: 'draft',
+      requestId: 'w' + '1'.repeat(24),
+      question: '合成提醒',
+      localTime: '09:00',
+      compilation: 'compiled',
+      status: 'saved',
+      enabled: true,
+      ...patch
+    })}, actionCards: ${JSON.stringify(cards)} })`);
+  const text = (node) => [node.textContent, ...node.children.map(text)].filter(Boolean).join(' ');
+  const controls = (node) => node.children.at(-1).children.map((button) => button.textContent);
+  const enabled = panel({});
+  assert.equal(enabled.dataset.actionStatus, 'succeeded');
+  assert.match(text(enabled), /当前状态：已启用/);
+  assert.match(text(enabled), /不代表已执行/);
+  assert.deepEqual(Array.from(controls(enabled)), ['查看定时任务']);
+  const paused = panel({ enabled: false });
+  assert.equal(paused.dataset.actionStatus, 'succeeded');
+  assert.match(text(paused), /当前状态：已暂停/);
+  assert.match(text(paused), /不会按计划启动新的执行/);
+  assert.deepEqual(Array.from(controls(paused)), ['查看定时任务']);
+  const onceDisabled = panel({ enabled: false, onceOn: '2027-01-02' });
+  assert.match(text(onceDisabled), /当前状态：已停用/);
+  assert.doesNotMatch(text(onceDisabled), /已暂停/);
+  assert.match(text(onceDisabled), /不代表已执行/);
+  const unverified = panel({ enabled: undefined });
+  assert.equal(unverified.dataset.actionStatus, 'unknown');
+  assert.doesNotMatch(text(unverified), /当前状态：已(启用|暂停|停用)/);
+  const archived = panel({ enabled: false, archived: true });
+  assert.equal(archived.dataset.actionStatus, 'succeeded'); // The original save succeeded.
+  assert.equal(archived.dataset.actionTone, 'neutral');
+  assert.match(text(archived), /定时任务已删除/);
+  assert.match(text(archived), /历史记录保留/);
+  assert.equal(archived.children[0].children[0].children[1].attrs.d, 'M12 11v5');
+  assert.deepEqual(Array.from(controls(archived)), []);
+  const unknown = panel({}, [{ type: 'schedule-create' }]);
+  assert.equal(unknown.dataset.actionStatus, 'unknown');
+  assert.doesNotMatch(text(unknown), /当前状态：已(启用|暂停)/);
+  assert.deepEqual(Array.from(controls(unknown)), ['核对定时任务状态']);
+  assert.equal(calls.length, 0);
+});
+
+test('only verified saved cards disclose original object receipts without new actions', () => {
+  const { run, calls } = boot();
+  const memoryId = '01234567-89ab-cdef-0123-456789abcdef';
+  const requestId = 'w' + '2'.repeat(24);
+  const memory = (value, actionCards) =>
+    run(
+      `renderMemoryAction({id:'memory-turn',runId:'memory-run',memoryCapture:${JSON.stringify(value)},actionCards:${JSON.stringify(actionCards)}})`
+    );
+  const schedule = (value, cards) =>
+    run(
+      `renderScheduleAction({id:'schedule-turn',runId:'schedule-run',scheduleProposal:${JSON.stringify(
+        {
+          kind: 'draft',
+          requestId,
+          question: '合成提醒',
+          localTime: '09:00',
+          compilation: 'unconfirmed',
+          status: 'saved',
+          enabled: true,
+          ...value
+        }
+      )},actionCards:${JSON.stringify(cards)}})`
+    );
+  const detail = (panel) => panel?.children.find((n) => n.tag === 'details');
+  const text = (node) => [node.textContent, ...node.children.map(text)].filter(Boolean).join(' ');
+  const saved = {
+    decision: 'explicit',
+    status: 'saved',
+    id: memoryId,
+    version: 3,
+    body: '合成记忆'
+  };
+  // Legacy saved readback is still trustworthy and takes the same projection.
+  const savedMemory = memory(saved);
+  const memoryDetail = detail(savedMemory);
+  assert.ok(memoryDetail);
+  assert.equal(memoryDetail.open, false);
+  assert.equal(memoryDetail.children[0].tag, 'summary');
+  assert.equal(memoryDetail.children[0].textContent, '保存回执');
+  assert.match(text(memoryDetail), new RegExp(memoryId));
+  assert.match(text(memoryDetail), /记忆版本：3/);
+  assert.equal(savedMemory.dataset.actionStatus, 'succeeded');
+  const projected = run(`memoryActionCard(${JSON.stringify(saved)})`);
+  assert.equal(text(detail(memory(saved, [projected]))), text(memoryDetail));
+  const transitioning = run(
+    `createWorkspaceActionCard(document, memoryActionCard(${JSON.stringify(saved)}), {label:'对话记忆',title:'已保存记忆'})`
+  );
+  const oldDetail = detail(transitioning.panel);
+  oldDetail.open = true;
+  transitioning.setState('unknown', '未确认保存记忆');
+  assert.equal(oldDetail.hidden, true);
+  assert.equal(oldDetail.open, false);
+  assert.doesNotMatch(text(transitioning.panel), new RegExp(memoryId));
+  for (const status of ['not-saved', 'deleted', 'disabled', 'changed']) {
+    const unverified = memory({ ...saved, status });
+    assert.equal(detail(unverified), undefined, status);
+    assert.doesNotMatch(text(unverified), new RegExp(memoryId));
+  }
+  const mismatch = memory(saved, [
+    { type: 'memory-update', receipt: { id: memoryId, version: 4 } }
+  ]);
+  assert.equal(mismatch.dataset.actionStatus, 'unknown');
+  assert.equal(detail(mismatch), undefined);
+  const suggested = memory({
+    decision: 'suggested',
+    status: 'confirmation-required',
+    body: '合成建议',
+    callId: 'synthetic-internal-call'
+  });
+  assert.equal(detail(suggested), undefined);
+  assert.doesNotMatch(text(suggested), /synthetic-internal-call/);
+  assert.equal(suggested.children.at(-1).children[0].textContent, '保存这条记忆');
+  assert.equal(memory(undefined), undefined);
+  for (const patch of [{}, { enabled: false }, { onceOn: '2027-01-02', enabled: false }]) {
+    const d = detail(schedule(patch));
+    assert.equal(d.children[0].textContent, '保存回执');
+    assert.match(text(d), new RegExp(requestId));
+    assert.match(text(d), /不代表已执行或已送达/);
+    assert.doesNotMatch(text(d), /记忆版本/);
+  }
+  const archived = schedule({ enabled: false, archived: true });
+  const archivedDetail = detail(archived);
+  assert.equal(archivedDetail.children[0].textContent, '原保存回执');
+  assert.match(text(archivedDetail), new RegExp(requestId));
+  assert.match(text(archivedDetail), /不代表当前可用/);
+  assert.equal(archived.dataset.actionTone, 'neutral');
+  for (const patch of [{ status: 'draft' }, { status: 'unknown' }, { enabled: undefined }]) {
+    const unverified = schedule(patch);
+    assert.equal(detail(unverified), undefined);
+    assert.doesNotMatch(text(unverified), new RegExp(requestId));
+  }
+  assert.equal(
+    detail(schedule({}, [{ type: 'schedule-create', receipt: { id: requestId } }])),
+    undefined
+  );
+  run('state.workspace.liveNotice.freeform=false');
+  assert.equal(memory(saved), undefined);
+  assert.equal(schedule({}), undefined);
+  assert.equal(calls.length, 0);
 });

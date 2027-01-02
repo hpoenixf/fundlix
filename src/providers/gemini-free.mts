@@ -1,3 +1,5 @@
+import { GEMINI_FREE_MODEL, GEMINI_FREE_MODEL_ALTERNATE } from './provider-route-identity.mts';
+export { GEMINI_FREE_MODEL, GEMINI_FREE_MODEL_ALTERNATE } from './provider-route-identity.mts';
 import { captureProviderUsage } from './request-usage.mts';
 import { isProviderIdleTransport, runProviderIdleTransport } from './chat.mts';
 import type {
@@ -19,8 +21,6 @@ const isList = (v: unknown): v is unknown[] => Array.isArray(v);
 // Isolated Gemini Developer API adapter for fresh public/synthetic, text-only work.
 // The owner must approve exactly publicPrompt before constructing this Gateway.
 // Do not pass a synthesized conversation, attachment, tool result, or memory.
-export const GEMINI_FREE_MODEL = 'gemini-4-hydrogen';
-export const GEMINI_FREE_MODEL_ALTERNATE = 'gemini-3.8-flash';
 const supportedModels = new Set([GEMINI_FREE_MODEL, GEMINI_FREE_MODEL_ALTERNATE]);
 const pinnedEndpoint = (model: string) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;

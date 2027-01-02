@@ -23,7 +23,7 @@ export function retireResponsesRoute(model, { deferred = false } = {}) {
     registerHooks({
       load(url, ctx, next) {
         const result = next(url, ctx);
-        if (!url.endsWith('/providers/openai-responses.mts')) return result;
+        if (!url.endsWith('/providers/responses-route-identity.mts')) return result;
         const old = 'const expected =';
         const source = Buffer.from(result.source).toString();
         assert.ok(source.includes(old));

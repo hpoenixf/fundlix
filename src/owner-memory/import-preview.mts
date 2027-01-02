@@ -1,4 +1,4 @@
-import type { OwnerMemoryRecord } from './pg.mts';
+import type { OwnerMemoryRecord } from './contracts.mts';
 
 export const scopes = ['investment', 'communication', 'career', 'life'] as const;
 export type Scope = (typeof scopes)[number];

@@ -2822,6 +2822,9 @@ function renderScheduleAction(m: Turn) {
   const { panel, controls } = createWorkspaceActionCard(document, action, {
     label: '定时任务提议',
     title,
+    ...(action.status === 'succeeded' && action.disposition === 'archived'
+      ? { tone: 'neutral' as const }
+      : {}),
     body: proposal.kind === 'clarification' ? labels[proposal.missing] : proposal.question
   });
   if (proposal.kind === 'clarification') return panel;
@@ -2835,6 +2838,18 @@ function renderScheduleAction(m: Turn) {
         add(make('strong', '实际执行提示词'), make('p', proposal.compiledPrompt));
       if (action.disposition === 'archived')
         add(make('p', '不会再启动新的执行，历史记录保留。', 'muted'));
+      else
+        add(
+          make(
+            'p',
+            proposal.enabled
+              ? '当前状态：已启用（不代表已执行）。'
+              : proposal.onceOn
+                ? '当前状态：已停用（不代表已执行）。'
+                : '当前状态：已暂停，不会按计划启动新的执行。',
+            'muted'
+          )
+        );
     } else if (proposal.compilation === 'compiled' && proposal.compiledPrompt)
       add(make('strong', '已优化的执行提示词'), make('p', proposal.compiledPrompt));
     else if (proposal.compilation === 'pending')

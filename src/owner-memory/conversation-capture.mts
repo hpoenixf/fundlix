@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { OwnerMemoryStore } from './pg.mts';
+import type { OwnerMemoryStore } from './contracts.mts';
 type Capture = NonNullable<OwnerMemoryStore['captureConversation']>;
 type Category = Parameters<Capture>[2]['category'];
 type Decision = 'explicit' | 'suggested';
