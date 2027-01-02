@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "available-principal@1",
+  "currency": "CNY",
+  "asOf": "2027-01-01",
+  "assets": [
+    { "id": "synthetic-cash", "kind": "cash", "amount": "100000.00", "currency": "CNY" },
+    { "id": "synthetic-home", "kind": "non-investable", "amount": "800000.00", "currency": "CNY" }
+  ],
+  "liabilities": [],
+  "reservations": [
+    {
+      "id": "synthetic-reserve",
+      "assetId": "synthetic-cash",
+      "purpose": "emergency",
+      "amount": "30000.00",
+      "currency": "CNY"
+    },
+    {
+      "id": "synthetic-tuition",
+      "assetId": "synthetic-cash",
+      "purpose": "education",
+      "amount": "20000.00",
+      "currency": "CNY"
+    }
+  ],
+  "distinctReservationsNonOverlapping": true
+}
