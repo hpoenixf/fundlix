@@ -1,5 +1,5 @@
 import unittest
-from scripts.ci.release_backmerge_guard import candidate, published, REPOSITORY_ID
+from scripts.ci.release_backmerge_guard import candidate, published, run_association, REPOSITORY_ID
 
 
 class ReleaseBackmergeGuardTest(unittest.TestCase):
@@ -21,6 +21,23 @@ class ReleaseBackmergeGuardTest(unittest.TestCase):
         event = self.fixture()
         event["pull_request"]["base"]["ref"] = "develop/2.4"
         self.assertIsNone(candidate(event))
+
+    def test_only_successful_verify_of_exact_same_repository_main_pr_is_associated(self):
+        pr = self.fixture()["pull_request"]
+        pr.update({"number": 4, "id": 99, "state": "open"})
+        run = {"event": "pull_request", "path": ".github/workflows/verify.yml",
+               "status": "completed", "conclusion": "success",
+               "head_repository": {"id": REPOSITORY_ID},
+               "head_sha": "a" * 40, "head_branch": "release/2.4.0"}
+        self.assertEqual(run_association(run, [pr]), pr)
+        self.assertIsNone(run_association(run, [pr, pr]))
+        self.assertIsNone(run_association(run, []))
+        for change in ({"conclusion": "failure"}, {"event": "push"}, {"path": "other"},
+                       {"head_sha": "b" * 40}, {"head_repository": {"id": 999}},
+                       {"head_branch": "release/2.5.0"}):
+            with self.subTest(change=change):
+                self.assertIsNone(run_association({**run, **change}, [pr]))
+        self.assertIsNone(run_association(run, [{**pr, "base": {"ref": "develop/2.4", "repo": {"id": REPOSITORY_ID}}}]))
 
     def test_exact_stable_tag_and_release_are_required(self):
         tag = {"ref": "refs/tags/v2.4.0", "object": {"type": "commit", "sha": "a" * 40}}
