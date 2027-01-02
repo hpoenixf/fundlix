@@ -423,7 +423,7 @@ button.secondary.workspace-page-back[hidden]{display:none}
   color:var(--muted);
   font-size:.8125rem;
 }
-.workspace-action-card[data-action-status="succeeded"]{background:var(--accent);color:var(--primary)}
+.workspace-action-card[data-action-status="succeeded"]:not([data-action-tone="neutral"]){background:var(--accent);color:var(--primary)}
 .workspace-action-heading{display:flex;align-items:center;gap:.38rem}
 .workspace-action-heading svg{width:17px;height:17px;flex:none}
 .workspace-action-card strong{font-weight:600}

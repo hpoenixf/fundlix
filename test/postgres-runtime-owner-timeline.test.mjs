@@ -3509,6 +3509,28 @@ test(
       assert.match(await card.innerText(), /合成重新编辑后的原需求/);
       assert.match(await card.innerText(), /合成重新编辑后的执行提示/);
       assert.match(await card.innerText(), /11:15/);
+      await card.getByText('当前状态：已启用（不代表已执行）。').waitFor();
+      const viewport = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 800 });
+      const pause = await call(
+        '/api/daily-watch/' + proposal.requestId,
+        { ...modified, enabled: false },
+        owner,
+        headers
+      );
+      assert.equal(pause.status, 200);
+      await page.reload();
+      await card.getByText('当前状态：已暂停，不会按计划启动新的执行。').waitFor();
+      const bounds = await card.boundingBox();
+      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 391);
+      await card.getByRole('button', { name: '查看定时任务' }).focus();
+      assert.equal(
+        await card
+          .getByRole('button', { name: '查看定时任务' })
+          .evaluate((button) => button === document.activeElement),
+        true
+      );
+      if (viewport) await page.setViewportSize(viewport);
       await card.getByRole('button', { name: '查看定时任务' }).click();
       await page.getByRole('heading', { name: modified.originalQuestion }).waitFor();
       page.on('dialog', (dialog) => dialog.accept());
@@ -3520,6 +3542,7 @@ test(
       );
       await page.getByRole('button', { name: '返回工作台', exact: true }).click();
       await card.getByText('定时任务已删除').waitFor();
+      assert.equal(await card.getAttribute('data-action-tone'), 'neutral');
       assert.equal(await card.getByRole('button', { name: '核对并创建定时任务' }).count(), 0);
       await page.reload();
       await card.getByText('定时任务已删除').waitFor();
