@@ -919,3 +919,160 @@ test(
     assert.deepEqual(counters, { models: 0, mail: 0 });
   }
 );
+
+// Same instrument, different threshold; no model or transport invocation.
+test(
+  'PG editing the same Watch threshold invalidates only the old question revision',
+  limits,
+  async (t) => {
+    const { projectDir, worker, counters } = await fixture(t);
+    const project = await inspectResearchProject({ projectDir });
+    const db = { workspace: project.projectId, connectionString };
+    await initializeEmptyDaily(projectDir);
+    let now = start;
+    const open = () => openPostgresDailyWatch(projectDir, db, false, () => now);
+    const ledger = await open();
+    const configVersion = dailyWatchConfigVersion(project);
+    const emailVersion = 'injected-owner-mail@1';
+    const mail = { configVersion, emailVersion, fullWatchEmail: true };
+    const original = 'Synthetic instrument A: report a change of 3%';
+    const revised = 'Synthetic instrument A: report a change of 5%';
+
+    const definition = async (id) =>
+      dailyTransaction(
+        db,
+        true,
+        async (tx) =>
+          (
+            await tx.query(
+              `SELECT id,question,question_revision,local_time,
+                      email_enabled,email_version,email_confirmed_at_ms
+               FROM daily_watch WHERE id=$1`,
+              [id]
+            )
+          ).rows[0]
+      );
+    const history = async (id) =>
+      dailyTransaction(
+        db,
+        true,
+        async (tx) =>
+          (
+            await tx.query(
+              `SELECT day,instant,question,question_revision,
+                      conversation_id,message_id,run_id,status,
+                      email_version,email_state
+               FROM daily_occurrence WHERE watch_id=$1 ORDER BY day`,
+              [id]
+            )
+          ).rows
+      );
+
+    const watch = await ledger.save(
+      {
+        ...question,
+        question: original,
+        localTime: '09:15',
+        emailEnabled: true
+      },
+      undefined,
+      mail
+    );
+    const initial = await definition(watch.id);
+    assert.equal(initial.question_revision, 1);
+    // Time-only control before any occurrence has been claimed.
+    now += 1;
+    await ledger.save({ ...question, question: original, emailEnabled: true }, watch.id, mail);
+    const before = await definition(watch.id);
+    assert.equal(before.local_time, '09:00');
+    assert.deepEqual(before, { ...initial, local_time: '09:00' });
+
+    now = at;
+    const old = await ledger.claim(configVersion, {
+      emailVersion,
+      fullWatchEmail: true
+    });
+    assert.ok(old);
+    assert.equal(old.watchId, watch.id);
+    assert.equal(old.question, original);
+    assert.equal(old.revision, 1);
+    assert.equal(old.emailPending, true);
+    await ledger.settlement(old, 'submitted', 'synthetic-threshold-run');
+    await ledger.settlement(old, 'completed', 'synthetic-threshold-run');
+    for (const fullWatchEmail of [false, true]) {
+      assert.equal(
+        await ledger.emailConfirmed(watch.id, old.date, emailVersion, {
+          fullWatchEmail
+        }),
+        true
+      );
+    }
+    const oldHistory = await history(watch.id);
+    assert.equal(oldHistory.length, 1);
+    assert.equal(oldHistory[0].question, original);
+    assert.equal(oldHistory[0].question_revision, 1);
+    assert.equal(oldHistory[0].conversation_id, old.conversationId);
+    assert.equal(oldHistory[0].message_id, old.messageId);
+    assert.equal(oldHistory[0].run_id, 'synthetic-threshold-run');
+    assert.equal(oldHistory[0].status, 'completed');
+    assert.equal(oldHistory[0].email_state, 'pending');
+    assert.equal((await ledger.pendingEmail()).length, 1);
+
+    // Same instrument and recipient; only the execution question changes.
+    now += 1;
+    const edited = await ledger.save(
+      { ...question, question: revised, emailEnabled: true },
+      watch.id,
+      mail
+    );
+    assert.equal(edited.id, watch.id);
+    assert.deepEqual(await definition(watch.id), {
+      ...before,
+      question: revised,
+      question_revision: 2
+    });
+    const cold = await open();
+    assert.deepEqual(await history(watch.id), oldHistory);
+    for (const fullWatchEmail of [false, true]) {
+      assert.equal(
+        await cold.emailConfirmed(watch.id, old.date, emailVersion, {
+          fullWatchEmail
+        }),
+        false
+      );
+    }
+    assert.equal(await cold.claim(configVersion), null);
+    const svc = await worker();
+    for (let sweep = 0; sweep < 2; sweep++) {
+      await svc.sweepDaily();
+      assert.deepEqual(counters, { models: 0, mail: 0 });
+      assert.deepEqual(await history(watch.id), [
+        { ...oldHistory[0], email_state: 'not-dispatched' }
+      ]);
+      assert.deepEqual(await cold.pendingEmail(), []);
+      assert.equal(await cold.eligibleBriefCopy(watch.id, old.date, emailVersion), null);
+    }
+    now = at + 86400000;
+    const next = await cold.claim(configVersion, {
+      emailVersion,
+      fullWatchEmail: true
+    });
+    assert.ok(next);
+    assert.equal(next.watchId, watch.id);
+    assert.notEqual(next.date, old.date);
+    assert.equal(next.question, revised);
+    assert.equal(next.revision, 2);
+    assert.equal(next.emailPending, true);
+    assert.equal(await cold.claim(configVersion, { emailVersion, fullWatchEmail: true }), null);
+    const finalHistory = await history(watch.id);
+    assert.equal(finalHistory.length, 2);
+    assert.deepEqual(finalHistory[0], {
+      ...oldHistory[0],
+      email_state: 'not-dispatched'
+    });
+    assert.equal(finalHistory[1].question, revised);
+    assert.equal(finalHistory[1].question_revision, 2);
+    assert.equal(finalHistory[1].status, 'claimed');
+    assert.deepEqual(counters, { models: 0, mail: 0 });
+  }
+);
