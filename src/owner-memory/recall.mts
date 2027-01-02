@@ -5,7 +5,7 @@ import {
   selfReportPurchaseQuestion
 } from '../finance/portfolio-intent.mts';
 import type { IncomingMessage } from 'node:http';
-import type { ConversationRecallOrder, MemorySelection, OwnerMemoryStore } from './pg.mts';
+import type { ConversationRecallOrder, MemorySelection, OwnerMemoryStore } from './contracts.mts';
 import type { PrivateReference } from '../providers/contracts.mts';
 
 type Turn = Readonly<{
