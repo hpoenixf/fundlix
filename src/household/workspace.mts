@@ -14,6 +14,7 @@ import {
   type PolicyEvent
 } from './coverage-record.mts';
 import { cashflowPeriod } from './cashflow-period.mts';
+import { householdRetirementProgressPreview } from './retirement-progress-preview.mts';
 import { householdError, openHouseholdHistory } from './history.mts';
 import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -40,6 +41,7 @@ const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const request = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('open') }),
   z.strictObject({ action: z.literal('funds-board') }),
+  z.strictObject({ action: z.literal('retirement-progress-preview'), input: z.unknown() }),
   fundAssignmentRequest,
   policySave,
   policyArchive,
@@ -134,6 +136,9 @@ export async function household(host: Host, raw: unknown, now = Date.now) {
     async (tx, tables) => {
       if (!tables.includes('household_events') || digest(await authorize()) !== digest(authority))
         throw householdError('UNAVAILABLE', 'Unavailable');
+      // Manual preview deliberately does not load household history or append events.
+      if (body.action === 'retirement-progress-preview')
+        return householdRetirementProgressPreview(body.input);
       const { events, append, reserve } = await openHouseholdHistory<Event>(tx);
       const allowed = (v: string) => !authority.revoked.includes(v);
       const drafts = events.filter((e): e is Draft => e.kind === 'draft');
