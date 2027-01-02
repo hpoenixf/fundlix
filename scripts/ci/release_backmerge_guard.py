@@ -49,20 +49,49 @@ class RefuseRedirects(urllib.request.HTTPRedirectHandler):
         raise urllib.error.HTTPError(req.full_url, code, "API redirect refused", headers, fp)
 
 
+def run_association(run, rows):
+    """Find one exact current same-repository main PR for a trusted Verify event."""
+    if (
+        run.get("event") != "pull_request"
+        or run.get("path") != ".github/workflows/verify.yml"
+        or run.get("status") != "completed"
+        or run.get("conclusion") != "success"
+        or (run.get("head_repository") or {}).get("id") != REPOSITORY_ID
+        or not isinstance(run.get("head_sha"), str)
+        or not SHA.fullmatch(run["head_sha"])
+        or not isinstance(run.get("head_branch"), str)
+    ):
+        return None
+    matches = []
+    for pr in rows:
+        base, head = pr.get("base") or {}, pr.get("head") or {}
+        if (
+            (base.get("repo") or {}).get("id") == REPOSITORY_ID
+            and base.get("ref") == "main"
+            and (head.get("repo") or {}).get("id") == REPOSITORY_ID
+            and head.get("ref") == run["head_branch"]
+            and head.get("sha") == run["head_sha"]
+            and type(pr.get("number")) is int
+            and pr["number"] > 0
+            and type(pr.get("id")) is int
+        ):
+            matches.append(pr)
+    return matches[0] if len(matches) == 1 else None
+
+
 def run():
     with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
         event = json.load(f)
     if (
         os.environ.get("GITHUB_REPOSITORY") != REPOSITORY
-        or os.environ.get("GITHUB_EVENT_NAME") != "pull_request_target"
+        or os.environ.get("GITHUB_EVENT_NAME") != "workflow_run"
         or os.environ.get("GITHUB_REF") != "refs/heads/main"
         or (event.get("repository") or {}).get("id") != REPOSITORY_ID
     ):
         raise ValueError("unexpected repository")
-    pr = event.get("pull_request") or {}
-    head = (pr.get("head") or {}).get("sha")
-    if not isinstance(head, str) or not SHA.fullmatch(head):
-        raise ValueError("invalid PR head")
+    if event.get("action") != "completed":
+        raise ValueError("unexpected workflow event")
+    upstream = event.get("workflow_run") or {}
     token = os.environ["GH_TOKEN"]
     opener = urllib.request.build_opener(RefuseRedirects())
 
@@ -80,11 +109,22 @@ def run():
         with opener.open(req, timeout=15) as response:
             return json.load(response)
 
-    # Do not write a status on an untrusted fork commit. A required status
-    # remaining absent is fail-closed. Only same-repository refs are eligible.
-    if ((pr.get("head") or {}).get("repo") or {}).get("id") != REPOSITORY_ID:
-        print("fork PR is not a release back-merge")
-        return 1
+    # Use the trusted run metadata and re-read the exact PR. Never consume
+    # PR artifacts, checkout PR code, or trust a title/comment as authorization.
+    rows = upstream.get("pull_requests")
+    if not isinstance(rows, list):
+        raise ValueError("invalid Verify association")
+    link = run_association(upstream, rows)
+    if link is None:
+        print("No unique same-repository main PR for this successful Verify; no status written")
+        return 0
+    pr = api("/pulls/" + str(link["number"]))
+    current = run_association(upstream, [pr])
+    if current is None or current["id"] != link["id"] or pr.get("state") != "open":
+        print("PR changed or closed; no status written")
+        return 0
+    head = upstream["head_sha"]
+    event = {"repository": event["repository"], "pull_request": pr}
     state, description = "failure", "Only the published release branch may enter main"
     item = candidate(event)
     if item:

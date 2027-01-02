@@ -1,19 +1,28 @@
 name: Release backmerge source
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, edited, ready_for_review]
-permissions:
-  contents: read
-  statuses: write
+  workflow_run:
+    workflows: [Verify]
+    types: [completed]
+permissions: {}
 jobs:
   trusted-source:
+    if: >-
+      github.repository_id == '1434437757' && github.repository == 'hpoenixf/fundlix' &&
+      github.ref == 'refs/heads/main' && github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/verify.yml' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.conclusion == 'success' &&
+      contains(github.event.workflow_run.pull_requests.*.base.ref, 'main')
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
     name: Trusted release source
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      # Never load executable code from a PR head. This workflow uses the
-      # trusted base commit and publishes one scoped status on the PR head.
+      # The workflow uses the trusted default branch, never PR-head code or
+      # artifacts. Only the exact same-repository PR receives a status.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
