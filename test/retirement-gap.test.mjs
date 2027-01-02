@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { projectRetirementGap } from '../src/finance/planning/retirement-gap.mts';
+import { reviewRetirementContributions } from '../src/finance/planning/retirement-contributions-review.mts';
 
 const reference = JSON.parse(readFileSync('fixtures/wealth-life/reference-cases.v1.json', 'utf8'));
 const wanted = reference.households.find((h) => h.id === 'pension-bridge').expected;
@@ -159,4 +160,110 @@ test('stdin with unsupported assumptions exits nonzero without showing a plausib
     assert.match(failure.stderr, /^RETIREMENT_[A-Z_]+/);
     assert.equal(failure.stdout, '');
   }
+});
+
+const reviewInput = {
+  schemaVersion: 'retirement-contributions-review@1',
+  currency: 'CNY',
+  annualNetReturnBps: 0,
+  annualInflationBps: 0,
+  planStartMonth: '2026-01',
+  reviewMonth: '2027-01',
+  planMonths: 120,
+  openingPrincipal: '180000',
+  plannedMonthlySaving: '3000',
+  requiredPrincipal: '780000',
+  actualPrincipal: '180000',
+  budget: { kind: 'total', monthlyAmount: '4000' }
+};
+test('distinguishes restoring the original plan from meeting retirement need', () => {
+  const v = reviewRetirementContributions(reviewInput);
+  assert.equal(v.remainingMonths, 108);
+  assert.equal(v.continuedPrincipalCents, '50400000');
+  assert.equal(v.retirementNeed.continuedGapCents, '27600000');
+  assert.equal(v.originalPlan.targetCents, '54000000');
+  assert.equal(v.originalPlan.minimumMonthlySavingCents, '333334');
+  assert.equal(v.originalPlan.additionalMonthlySavingCents, '33334');
+  assert.equal(v.retirementNeed.minimumMonthlySavingCents, '555556');
+  assert.equal(v.retirementNeed.additionalMonthlySavingCents, '255556');
+  assert.equal(v.originalPlan.budgetMarginCents, '66666');
+  assert.equal(v.retirementNeed.budgetMarginCents, '-155556');
+});
+test('additional monthly budget is distinct from a total budget', () => {
+  const v = reviewRetirementContributions({
+    ...reviewInput,
+    budget: { kind: 'additional', monthlyAmount: '4000' }
+  });
+  assert.equal(v.totalMonthlyBudgetCents, '700000');
+  assert.equal(v.originalPlan.budgetMarginCents, '366666');
+  assert.equal(v.retirementNeed.budgetMarginCents, '144444');
+});
+test('missing budget is unknown even when the target is achieved', () => {
+  const v = reviewRetirementContributions({
+    ...reviewInput,
+    actualPrincipal: '780000',
+    budget: null
+  });
+  assert.equal(v.retirementNeed.minimumMonthlySavingCents, '0');
+  assert.equal(v.retirementNeed.budgetStatus, 'unknown');
+});
+test('missing confirmed principal never becomes zero', () => {
+  const v = reviewRetirementContributions({ ...reviewInput, actualPrincipal: null });
+  assert.equal(v.status, 'missing-principal');
+  assert.equal(v.continuedPrincipalCents, null);
+  assert.equal(v.originalPlan.minimumMonthlySavingCents, null);
+  const { actualPrincipal: _omitted, ...withoutPrincipal } = reviewInput;
+  assert.equal(reviewRetirementContributions(withoutPrincipal).status, 'missing-principal');
+});
+test('the deadline does not invent another monthly contribution', () => {
+  const v = reviewRetirementContributions({ ...reviewInput, reviewMonth: '2036-01' });
+  assert.equal(v.remainingMonths, 0);
+  assert.equal(v.status, 'at-deadline');
+  assert.equal(v.retirementNeed.minimumMonthlySavingCents, null);
+  assert.equal(v.retirementNeed.continuedGapCents, '60000000');
+});
+test('rejects invalid periods, cross-currency and unsupported assumptions', () => {
+  for (const changes of [
+    { reviewMonth: '2036-02' },
+    { reviewMonth: '2025-12' },
+    { currency: 'USD' },
+    { annualNetReturnBps: 100 },
+    { actualPrincipal: '1.001' },
+    { actualPrincipal: -1 },
+    { budget: { kind: 'other', monthlyAmount: '10' } }
+  ]) {
+    assert.throws(() => reviewRetirementContributions({ ...reviewInput, ...changes }));
+  }
+});
+
+test('real keyless CLI demonstrates the two contribution targets', () => {
+  const result = call('--review-example');
+  assert.equal(result.mode, 'synthetic-review');
+  assert.equal(result.originalPlan.minimumMonthlySavingCents, '333334');
+  assert.equal(result.retirementNeed.minimumMonthlySavingCents, '555556');
+  assert.equal(result.retirementNeed.budgetStatus, 'over-limit');
+  const manual = run(['--review-input', '-'], JSON.stringify(reviewInput));
+  assert.equal(manual.status, 0, manual.stderr);
+  const parsed = JSON.parse(manual.stdout);
+  assert.equal(parsed.mode, 'manual-review');
+  assert.deepEqual(parsed.retirementNeed, result.retirementNeed);
+});
+
+test('review CLI preserves unknown balance and rejects a wrong contract', () => {
+  const missing = run(
+    ['--review-input', '-'],
+    JSON.stringify({ ...reviewInput, actualPrincipal: null })
+  );
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.equal(JSON.parse(missing.stdout).status, 'missing-principal');
+  const wrong = run(
+    ['--review-input', '-'],
+    JSON.stringify({ ...reviewInput, annualInflationBps: 1 })
+  );
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /^RETIREMENT_[A-Z_]+/);
+  assert.equal(wrong.stdout, '');
+  const wrongExisting = run(['--input', '-'], JSON.stringify(reviewInput));
+  assert.equal(wrongExisting.status, 1);
+  assert.equal(wrongExisting.stdout, '');
 });

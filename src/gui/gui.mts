@@ -1,4 +1,5 @@
 import { householdFinance } from './household-finance.mts';
+import { retirementProgressPanel } from './retirement-progress-panel.mts';
 import { planningPanel } from './planning-panel.mts';
 import {
   householdQuickEntry,
@@ -1152,6 +1153,7 @@ function householdPanel(scope: string) {
       make('h3', '已确认版本 · ' + home.versions.length)
     );
     body.append(householdFinance(request, home.current?.asOf ?? null));
+    body.append(retirementProgressPanel(request));
     if (home.current)
       body.append(make('p', '最近记录至 ' + home.current.asOf + ' · 原有版本可回看。', 'muted'));
     for (const pending of home.pending)
