@@ -83,7 +83,9 @@ import {
   RESEARCH_CONTROL,
   DAILY_BRIEF_BUDGET,
   DAILY_TOOL_MAX,
-  complexFiling
+  complexFiling,
+  effectiveProfile,
+  midrunIntentEnabled
 } from './control-policy.mts';
 import { currentOwnerRequest } from '../human/owner-request.mts';
 import {
@@ -1270,20 +1272,6 @@ function validateOwnerWebExcerpts(
       !ownerWebCapabilities(config).linkedPdf)
   )
     fail('PROJECT_LINKED_PDF_REVISION');
-}
-const midrunIntentEnabled = (d: FrozenTask) =>
-  d.researchControl === RESEARCH_CONTROL &&
-  d.researchDepth === 'auto' &&
-  !complexFiling(currentOwnerRequest(d.question));
-function effectiveProfile(d: FrozenTask) {
-  return researchProfileFor(
-    d.researchDepth === 'auto' &&
-      d.researchControl === RESEARCH_CONTROL &&
-      complexFiling(currentOwnerRequest(d.question))
-      ? 'deep'
-      : d.researchDepth,
-    d.researchProfileRevision
-  );
 }
 function validateResearchDepth(
   { researchDepth, config, schedule, researchProfileRevision }: FrozenChoice,
