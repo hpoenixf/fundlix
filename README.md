@@ -108,9 +108,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v2.4.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.4.0) · Calculate statement due dates, compare purchasing power and track drawdowns. Look up memory imports by batch.** [Scope and verification](docs/handoffs/v2.4.0-release-preflight.md)
 - **[v2.3.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.2) · Compare household costs and available cash, inspect research recovery and review report changes.** [Scope and verification](docs/handoffs/v2.3.2-release-preflight.md)
 - **[v2.3.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.1) · Additional HTTPS sign-in domains per environment, with separate sessions for each host.** [Scope and verification](docs/handoffs/v2.3.1-release-preflight.md)
-- **[v2.3.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.0) · Household cash flow, fund allocation and editable scheduled research with revision history.** [Scope and verification](docs/handoffs/v2.3.0-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
