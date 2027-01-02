@@ -97,7 +97,7 @@ Without Docker, [prepare PostgreSQL](docs/local-gui.md#start), then run `npm run
 <a id="module-map"></a>
 ## What is here, and how far does it go?
 
-**Reviewed version: v2.3.2** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/fundlix-article/en/fundlix#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
+**Reviewed version: v2.4.0** · [Modules, source & evidence](docs/module-status.md) · [Interactive map](https://hpoenixf.com/fundlix-article/en/fundlix#module-map) · [Full matrix](docs/assets/module-map.svg) · [Six-layer article](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [Version evidence](docs/verification/README.md)
 
 These six layers map the public implementation, not a completion percentage.
 <!-- module-map:end -->
@@ -108,9 +108,9 @@ These six layers map the public implementation, not a completion percentage.
 
 **Three recent GitHub releases**
 
+- **[v2.4.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.4.0) · Calculate statement due dates, compare purchasing power and track drawdowns. Look up memory imports by batch.** [Scope and verification](docs/handoffs/v2.4.0-release-preflight.md)
 - **[v2.3.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.2) · Compare household costs and available cash, inspect research recovery and review report changes.** [Scope and verification](docs/handoffs/v2.3.2-release-preflight.md)
 - **[v2.3.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.1) · Additional HTTPS sign-in domains per environment, with separate sessions for each host.** [Scope and verification](docs/handoffs/v2.3.1-release-preflight.md)
-- **[v2.3.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.0) · Household cash flow, fund allocation and editable scheduled research with revision history.** [Scope and verification](docs/handoffs/v2.3.0-release-preflight.md)
 
 GitHub releases cover the open-source project; hosted environments roll out separately.
 
