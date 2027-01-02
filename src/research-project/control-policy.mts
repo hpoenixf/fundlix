@@ -1,4 +1,6 @@
-import type { ResearchHistory } from '../tools/research-intent.mts';
+import { researchProfileFor, type ResearchHistory } from '../tools/research-intent.mts';
+import { currentOwnerRequest } from '../human/owner-request.mts';
+import { RESEARCH_CONTROL, complexFiling } from './budget-policy.mts';
 
 type ChartSeries = {
   label: unknown;
@@ -46,6 +48,31 @@ export {
   complexFiling,
   closeFilingAcquisition
 } from './budget-policy.mts';
+
+type FrozenResearchChoice = Readonly<{
+  researchDepth?: unknown;
+  researchControl?: unknown;
+  researchProfileRevision?: unknown;
+  question: string;
+}>;
+
+// Resolve the original frozen business choice, not a transport capability.
+// Existing task revisions and historical owner-request frames keep their meaning.
+export const midrunIntentEnabled = (d: FrozenResearchChoice) =>
+  d.researchControl === RESEARCH_CONTROL &&
+  d.researchDepth === 'auto' &&
+  !complexFiling(currentOwnerRequest(d.question));
+
+export function effectiveProfile(d: FrozenResearchChoice) {
+  return researchProfileFor(
+    d.researchDepth === 'auto' &&
+      d.researchControl === RESEARCH_CONTROL &&
+      complexFiling(currentOwnerRequest(d.question))
+      ? 'deep'
+      : d.researchDepth,
+    d.researchProfileRevision
+  );
+}
 
 // Match the maximum rendered views. Count only settled, distinct saved charts,
 // not calls that returned an unavailable result or repeated the same figure.
