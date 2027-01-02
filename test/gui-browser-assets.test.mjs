@@ -56,6 +56,8 @@ test('only browser-only authors are excluded; compiled output matches every name
     'planning-panel.mts',
     'public-pdf-navigation.mts',
     'request-usage.mts',
+    'retirement-progress-example.mts',
+    'retirement-progress-panel.mts',
     'saved-research.mts',
     'schedule-management-page.mts',
     'workspace-action-card.mts'
@@ -73,6 +75,8 @@ test('only browser-only authors are excluded; compiled output matches every name
     'household-entry',
     'household-finance',
     'household-funds',
+    'retirement-progress-example',
+    'retirement-progress-panel',
     'gui',
     'login',
     'login-native',
@@ -196,6 +200,8 @@ test('Workspace serves exact built GUI and financial chart bytes over their norm
     'markdown-citations.mjs',
     'workspace-card.mjs',
     'workspace-action-card.mjs',
+    'retirement-progress-example.mjs',
+    'retirement-progress-panel.mjs',
     'vendor/marked-16.4.2.mjs'
   ]) {
     const response = await fetch(workspace.origin + '/' + file);

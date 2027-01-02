@@ -24,6 +24,8 @@ const browserAssets = new Map(
     'household-entry',
     'household-finance',
     'household-funds',
+    'retirement-progress-example',
+    'retirement-progress-panel',
     'public-pdf-navigation',
     'guest',
     'gui'
