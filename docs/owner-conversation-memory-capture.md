@@ -78,3 +78,36 @@ and saved memory records do not change. To compare or roll back, set
 `ownerMemoryRecall.order: 'nearest@1'` in the trusted host composition; it is not a
 request parameter. The ranker does not resolve contradictory facts or interpret
 expiry. A missing candidate is not proof that the owner never recorded it.
+
+### Fact-effective time contract (#399, offline only)
+
+`src/owner-memory/recall-validity.mts` separates explicit fact-effective timing from
+when a memory was saved, imported, or revised. `classifyMemoryValidity(validity,
+asOf)` is a pure decision exercised against the existing synthetic tuition oracle.
+It does not read a clock, interpret prose, classify a model's assertion, or authorize
+any access. For example, an explicitly confirmed temporary arrangement effective
+from `2027-05-01T00:00:00Z` and expiring at `2027-06-01T00:00:00Z` is `active`
+just before June 1 and `expired` at and after that instant. An explicitly confirmed
+long-term preference has no automatic expiry. Unknown timing remains `unknown-date`;
+a known boundary may still establish that a temporary fact is not applicable. Use
+UTC instants with seconds or millisecond precision; start is inclusive and expiry
+exclusive. Reject impossible times, reversed or empty intervals, and malformed
+metadata. No validity is inferred from `created_at`, `updated_at`, `recorded_at`,
+source text, or the current migration date.
+
+The explicit `asOf` also supports examining past applicability of a *specified*
+fact, not reconstructing what was known then. For a historical question an expired
+fact may be relevant as historical, not a current constraint. The present PG
+record/source contract intentionally remains unchanged: there is no durable timing
+field, user confirmation of that field, or history lookup in this slice. Existing
+untyped memories are not automatically expired or removed. Before adopting the
+classifier in live recall, bind owner-approved timing to the exact scoped record
+and revision, preserve the original selection/revalidation and private-route grants,
+and distinguish temporal applicability from actual relevance, authorization, and
+confirmed holdings. Resolve explicit same-scope conflicts independently; recency
+alone cannot choose a winner. Do not add date parsing to the embedding ranker.
+No recall ordering, model input, storage, authorization, or user-facing behavior
+is changed by this offline contract.
+
+Run `node --test test/owner-memory-recall-validity.test.mjs test/memory-recall-contract-fixture.test.mjs`
+for the actual time decisions and the original independent fixture expectations.
