@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { projectRetirementGap, reviewRetirementContributions } from './retirement-gap.mts';
+import { projectRetirementGap } from './retirement-gap.mts';
+import { reviewRetirementContributions } from './retirement-contributions-review.mts';
 import { syntheticRetirementExample } from './retirement-example.mts';
 
 const help =

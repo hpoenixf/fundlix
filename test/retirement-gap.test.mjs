@@ -2,10 +2,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import {
-  projectRetirementGap,
-  reviewRetirementContributions
-} from '../src/finance/planning/retirement-gap.mts';
+import { projectRetirementGap } from '../src/finance/planning/retirement-gap.mts';
+import { reviewRetirementContributions } from '../src/finance/planning/retirement-contributions-review.mts';
 
 const reference = JSON.parse(readFileSync('fixtures/wealth-life/reference-cases.v1.json', 'utf8'));
 const wanted = reference.households.find((h) => h.id === 'pension-bridge').expected;
