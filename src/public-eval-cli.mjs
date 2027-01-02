@@ -12,7 +12,7 @@ import { ensureSafeDirectory, publishImmutable, safeDirectory } from './storage/
 const ids = ['T1', 'T2', 'T3', 'T4'];
 const help = [
   'npm run -s eval -- run [--case all|T1|T2|T3|T4] [--output <parent-directory>]',
-  'npm run -s eval -- compare <baseline/http-evaluation.json> <candidate/http-evaluation.json> [--format markdown]',
+  'npm run -s eval -- compare <baseline/http-evaluation.json> <candidate/http-evaluation.json> [--format markdown] [--changes-only]',
   'npm run -s eval -- replay <fixture-run.json> [--artifact-root <directory>]',
   'npm run -s eval -- compare-replay <baseline.json> <candidate.json>',
   'npm run -s eval -- export-live <campaign.json> <receipt-directory> <candidate-commit>',
@@ -133,9 +133,11 @@ async function loadReport(path) {
   }
 }
 
-function comparisonMarkdown({ denominator, comparable, cases }) {
+function comparisonMarkdown({ denominator, comparable, cases, missing, noChanges }) {
   const lines = [`Comparable cases: ${comparable}/${denominator}`];
+  if (missing !== undefined) lines.push('', `Missing cases: ${missing}`);
   if (comparable === 0) lines.push('', 'No cases can be compared.');
+  if (noChanges) return [...lines, '', 'No regressions or recoveries.'].join('\n') + '\n';
   lines.push('', '| Case | Before | After | Change |', '| --- | --- | --- | --- |');
   for (const { caseId, baseline, candidate, change } of cases)
     lines.push(`| ${caseId} | ${baseline} | ${candidate} | ${change} |`);
@@ -144,9 +146,16 @@ function comparisonMarkdown({ denominator, comparable, cases }) {
 
 async function compare(args) {
   const paths = args.slice(0, 2);
-  const markdown = args.length === 4 && args[2] === '--format' && args[3] === 'markdown';
-  if ((args.length !== 2 && !markdown) || paths.some((path) => !path || path.startsWith('--')))
-    invalid();
+  if (paths.length !== 2 || paths.some((path) => !path || path.startsWith('--'))) invalid();
+  let markdown = false;
+  let changesOnly = false;
+  for (let i = 2; i < args.length; i++) {
+    if (args[i] === '--changes-only' && !changesOnly) changesOnly = true;
+    else if (args[i] === '--format' && !markdown && args[i + 1] === 'markdown') {
+      markdown = true;
+      i++;
+    } else invalid();
+  }
   const [before, after] = await Promise.all(paths.map(loadReport));
   const cases = ids.map((caseId) => {
     const a = before.get(caseId).status,
@@ -161,10 +170,15 @@ async function compare(args) {
             : 'recovered';
     return { caseId, baseline: a, candidate: b, change };
   });
+  const missing = cases.filter((row) => row.change === 'not-comparable').length;
+  const visible = changesOnly
+    ? cases.filter((row) => row.change === 'regression' || row.change === 'recovered')
+    : cases;
   const comparison = {
-    denominator: 4,
-    comparable: cases.filter((x) => x.change !== 'not-comparable').length,
-    cases,
+    denominator: cases.length,
+    comparable: cases.length - missing,
+    ...(changesOnly ? { missing, noChanges: visible.length === 0 } : {}),
+    cases: visible,
     semanticStatus: 'unreviewed'
   };
   if (markdown) process.stdout.write(comparisonMarkdown(comparison));
