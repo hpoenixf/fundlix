@@ -32,7 +32,7 @@ For a starter issue, follow the claiming rules below before starting. / 新人�
 
 1. [Fork this repository](https://github.com/hpoenixf/fundlix/fork) to your own GitHub account. Sync an existing fork instead of making a new one. / [Fork 本仓库](https://github.com/hpoenixf/fundlix/fork) 到自己的账号；已有 fork 就同步，不必重建。
 2. Create a branch in your fork and run the checks requested by the issue or this guide. / 在自己的 fork 开分支，按题目或本指南完成自测。
-3. [Open a PR across forks](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request-from-a-fork): base is the active development branch, currently `hpoenixf/fundlix:develop/2.4`; compare is your fork branch. Link the issue and include your test results. / base 选下一开发版本（当前 `hpoenixf/fundlix:develop/2.4`），compare 选你自己的分支，并关联 Issue、贴上测试结果。
+3. [Open a PR across forks](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request-from-a-fork): base is the active development branch, currently `hpoenixf/fundlix:develop/2.4.1`; compare is your fork branch. Link the issue and include your test results. / base 选下一开发版本（当前 `hpoenixf/fundlix:develop/2.4.1`），compare 选你自己的分支，并关联 Issue、贴上测试结果。
 
 External code contributions normally use a fork; write access to this repository is not required. Reporting or reviewing does not require a fork. After merge, decide whether to keep yours. / 外部代码贡献默认走 fork，不需要原仓写权限。反馈或评审无需 fork；合并后是否保留由作者决定。
 
