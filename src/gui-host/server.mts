@@ -398,6 +398,8 @@ const assets = new Map([
   ['/household-funds.mjs', ['household-funds.mjs', 'text/javascript']],
   ['/household-finance.mjs', ['household-finance.mjs', 'text/javascript']],
   ['/household-entry.mjs', ['household-entry.mjs', 'text/javascript']],
+  ['/retirement-progress-example.mjs', ['retirement-progress-example.mjs', 'text/javascript']],
+  ['/retirement-progress-panel.mjs', ['retirement-progress-panel.mjs', 'text/javascript']],
   ['/portfolio-intent.mjs', ['portfolio-intent.mjs', 'text/javascript']],
   ['/answer-sources.mjs', ['answer-sources.mjs', 'text/javascript']],
   ['/public-pdf-navigation.mjs', ['public-pdf-navigation.mjs', 'text/javascript']],

@@ -2431,7 +2431,7 @@ test(
     };
     const open = { action: 'open' };
     const { retirementProgressExample } =
-      await import('../src/household/retirement-progress-example.mts');
+      await import('../src/gui/retirement-progress-example.mts');
     const { reviewRetirementProgress } =
       await import('../src/finance/planning/retirement-progress-review.mts');
     const preview = { action: 'retirement-progress-preview', input: retirementProgressExample() };

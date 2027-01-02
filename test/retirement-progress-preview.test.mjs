@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { reviewRetirementProgress } from '../src/finance/planning/retirement-progress-review.mts';
 import { householdRetirementProgressPreview } from '../src/household/retirement-progress-preview.mts';
-import { retirementProgressExample } from '../src/household/retirement-progress-example.mts';
+import { retirementProgressExample } from '../src/gui/retirement-progress-example.mts';
 
 test('synthetic example preview matches the current pure review without persisting', () => {
   const input = retirementProgressExample();

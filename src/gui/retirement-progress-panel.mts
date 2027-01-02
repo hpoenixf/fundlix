@@ -1,4 +1,4 @@
-import { retirementProgressExample } from '../household/retirement-progress-example.mts';
+import { retirementProgressExample } from './retirement-progress-example.mts';
 import type { HouseholdRetirementProgressPreview } from '../household/retirement-progress-preview.mts';
 
 type Request = <T>(body: unknown) => Promise<T>;
