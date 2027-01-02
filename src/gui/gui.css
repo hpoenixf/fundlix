@@ -428,6 +428,10 @@ button.secondary.workspace-page-back[hidden]{display:none}
 .workspace-action-heading svg{width:17px;height:17px;flex:none}
 .workspace-action-card strong{font-weight:600}
 .workspace-action-card p{margin:.2rem 0 0 1.45rem;overflow-wrap:anywhere}
+.workspace-action-receipt{margin:.15rem 0 0 1.45rem;max-width:100%;overflow-wrap:anywhere}
+.workspace-action-receipt > summary{cursor:pointer;padding:.25rem 0;min-height:32px}
+.workspace-action-receipt p{margin:.15rem 0}
+@media (pointer:coarse){.workspace-action-receipt > summary{min-height:44px}}
 .workspace-action-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .55rem}
 .workspace-action-controls:not(:empty){margin-block-start:.3rem}
 .workspace-action-controls button{min-height:44px;max-width:100%}
