@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "2.3.2",
-  "reviewedSource": "ff8f28fefe3148b138eb79c5f7d9a71b06aafad3",
+  "reviewedVersion": "2.4.0",
+  "reviewedSource": "e4de725357873a1a1fa25320dddea788cfebd162",
   "articleSource": "https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v2.3.2-release-preflight.md",
+  "evidence": "docs/handoffs/v2.4.0-release-preflight.md",
   "layers": [
     {
       "id": "L1",
@@ -155,14 +155,14 @@
       "group": "task",
       "name": "Research Project",
       "summary": {
-        "en": "Opt-in key and original handoff",
-        "zh": "按需使用 CLI 凭据并交接原答"
+        "en": "Versioned answer handoff",
+        "zh": "题目与量规分别记录版本"
       },
       "boundary": {
-        "en": "Explicit key, same Run, no judge",
-        "zh": "显式输入凭据、同 Run 交接；不调用评审模型"
+        "en": "Same Run, no judge",
+        "zh": "同一任务原答，不调用评审模型"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/research-project/eval-handoff.mts",
       "kind": "module",
       "article": {
@@ -530,14 +530,14 @@
       "group": "loop",
       "name": "Gateway",
       "summary": {
-        "en": "Explicit Owner native Responses",
-        "zh": "显式 Owner 原生 Responses"
+        "en": "Recorded model routes",
+        "zh": "回读历史模型路由"
       },
       "boundary": {
-        "en": "Terra tools; no Go fallback",
-        "zh": "Terra 工具；不回退 Go"
+        "en": "New calls use active rules",
+        "zh": "新调用仍须通过当前准入"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/providers/openai-responses.mts",
       "kind": "module",
       "article": {
@@ -1105,14 +1105,14 @@
       "group": "delivery",
       "name": "Local Research GUI",
       "summary": {
-        "en": "Authenticated Owner OpenAI route",
-        "zh": "已认证 Owner 的 OpenAI 主路由"
+        "en": "Owner memory import receipts",
+        "zh": "按批次读回记忆导入结果"
       },
       "boundary": {
-        "en": "Existing Owner PostgreSQL only",
-        "zh": "仅绑定现有 Owner PostgreSQL"
+        "en": "Authenticated workspace only",
+        "zh": "仅限已认证的原工作区"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/gui-host/server.mts",
       "kind": "call-site",
       "article": {
@@ -1155,14 +1155,14 @@
       "group": "task",
       "name": "CLI Delivery Eval",
       "summary": {
-        "en": "Offline compare and Markdown",
-        "zh": "离线对比与 Markdown"
+        "en": "Show regressions and recoveries",
+        "zh": "只看回退和恢复"
       },
       "boundary": {
-        "en": "Offline; not answer-quality scoring",
-        "zh": "仅离线，不判断回答语义质量"
+        "en": "Offline delivery comparison",
+        "zh": "离线比较交付结果"
       },
-      "status": "bounded",
+      "status": "enhanced",
       "source": "src/public-eval-cli.mjs",
       "kind": "call-site",
       "article": {

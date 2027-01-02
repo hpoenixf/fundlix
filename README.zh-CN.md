@@ -98,7 +98,7 @@ npm run agent -- --case document-compare
 <a id="module-map"></a>
 ## 现在有哪些模块，做到哪了？
 
-**审阅版本: v2.3.2** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/fundlix#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
+**审阅版本: v2.4.0** · [模块、源码与证据](docs/module-status.zh-CN.md) · [交互地图](https://hpoenixf.com/fundlix-article/fundlix#module-map) · [完整矩阵](docs/assets/module-map.zh-CN.svg) · [六层文章原文](https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md) · [各版验证](docs/verification/README.zh-CN.md)
 
 六层图展示公开实现范围，并非功能完成率。
 <!-- module-map:end -->
@@ -109,9 +109,9 @@ npm run agent -- --case document-compare
 
 **最近三个 GitHub 正式发布**
 
+- **[v2.4.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.4.0) · 计算账单到期日，比较购买力，查找最大回撤，按批次查询记忆导入结果。** [范围与验证](docs/handoffs/v2.4.0-release-preflight.md)
 - **[v2.3.2](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.2) · 比较家庭开支和应急金可用月数，回看研究任务进度与报告变更。** [范围与验证](docs/handoffs/v2.3.2-release-preflight.md)
 - **[v2.3.1](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.1) · 各环境可分别添加 HTTPS 登录域名，登录会话仅在当前主机有效。** [范围与验证](docs/handoffs/v2.3.1-release-preflight.md)
-- **[v2.3.0](https://github.com/hpoenixf/fundlix/releases/tag/v2.3.0) · 家庭现金流与资金分配，定时研究支持编辑、归档和追溯历史版本。** [范围与验证](docs/handoffs/v2.3.0-release-preflight.md)
 
 上述发布指 GitHub 开源项目；托管预发和正式环境单独升级。
 
