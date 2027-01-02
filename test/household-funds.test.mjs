@@ -176,3 +176,65 @@ test('matrix counts recorded policies and scheduled annual premiums; not actual 
   assert.match(matrix.sharePreview, /医疗险 1 份/);
   assert.doesNotMatch(matrix.sharePreview, /家人 B|本人|60000|2026/);
 });
+
+test('fund classification follows position identity, not valuation or account changes', async () => {
+  const input = facts.parse(sample());
+  const raw = JSON.parse(await readFile('fixtures/portfolio-ledger/january.json'));
+  const snapshot = (source) => {
+    const { input } = inspectPortfolioInput(source);
+    return { versionId: 'portfolio:' + digest(input), input };
+  };
+  const build = (source, assignments = []) =>
+    fundsBoard(input, 'head', snapshot(source), assignments, () => true);
+  const position = (board, account, fund) =>
+    board.assets.find((asset) => asset.label === `${account} / ${fund}`);
+
+  const first = build(raw);
+  const asset = position(first, 'synthetic-a', '000001');
+  assert.ok(asset);
+  const request = fundAssignmentRequest.parse({
+    action: 'assign-fund',
+    snapshot: first.snapshot,
+    key: asset.key,
+    previous: null,
+    group: '长期',
+    member: '本人'
+  });
+  const assignment = assignFund(request, first);
+  const history = [assignment];
+
+  const next = structuredClone(raw);
+  next.asOf = '2030-02-28';
+  for (const account of next.accounts)
+    for (const holding of account.positions) holding.navDate = next.asOf;
+  next.accounts[0].positions[0].nav = '1.1';
+  next.accounts[0].positions[0].valueCents = 110000;
+  next.accounts[0].declaredTotalCents = 150000;
+
+  const updated = build(next, history);
+  const same = position(updated, 'synthetic-a', '000001');
+  assert.notEqual(updated.snapshot, first.snapshot);
+  assert.equal(same.key, asset.key);
+  assert.equal(same.cents, 110000);
+  assert.equal(same.group, '长期');
+  assert.equal(same.revision, assignment.revision);
+  assert.equal(position(updated, 'synthetic-b', '000001').group, '未分类');
+  // Use the current assignment revision but the stale valuation snapshot.
+  assert.throws(() => assignFund({ ...request, previous: assignment.revision }, updated), {
+    code: 'HOUSEHOLD_CONFLICT'
+  });
+
+  const replacement = structuredClone(next);
+  replacement.accounts[0].positions[0].fundCode = '000004';
+  const changed = build(replacement, history);
+  const newAsset = position(changed, 'synthetic-a', '000004');
+  assert.notEqual(newAsset.key, asset.key);
+  assert.equal(newAsset.group, '未分类');
+  assert.equal(newAsset.revision, null);
+  assert.equal(position(changed, 'synthetic-a', '000001'), undefined);
+
+  const original = position(build(raw, history), 'synthetic-a', '000001');
+  assert.equal(original.cents, 100000);
+  assert.equal(original.group, '长期');
+  assert.equal(original.revision, assignment.revision);
+});
