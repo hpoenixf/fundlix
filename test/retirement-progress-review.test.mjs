@@ -93,7 +93,9 @@ test('annual saving event can cover a shorter remaining review horizon', () => {
     ...base.cashBudget,
     plan: {
       ...budgetPlan,
-      events: budgetPlan.events.map((event) => (event.kind === 'saving' ? { ...event, end } : event))
+      events: budgetPlan.events.map((event) =>
+        event.kind === 'saving' ? { ...event, end } : event
+      )
     }
   });
   assert.deepEqual(
