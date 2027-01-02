@@ -79,6 +79,32 @@ test('two targets and actual first shortfall', () => {
     shortfallCents: '155556'
   });
 });
+test('annual saving event can cover a shorter remaining review horizon', () => {
+  const contributions = { ...base.contributions, planMonths: 18 };
+  const annual = call({ contributions });
+  assert.equal(annual.cashFloor.originalPlan.checkedMonths, 6);
+  assert.equal(annual.cashFloor.originalPlan.beyondHorizon, 'not-applicable');
+  assert.deepEqual(annual.cashFloor.originalPlan.firstShortfall, {
+    month: 1,
+    date: '2027-02-28',
+    shortfallCents: '500000'
+  });
+  const withSavingEnd = (end) => ({
+    ...base.cashBudget,
+    plan: {
+      ...budgetPlan,
+      events: budgetPlan.events.map((event) => (event.kind === 'saving' ? { ...event, end } : event))
+    }
+  });
+  assert.deepEqual(
+    annual.cashFloor,
+    call({ contributions, cashBudget: withSavingEnd(6) }).cashFloor
+  );
+  assert.throws(
+    () => call({ contributions, cashBudget: withSavingEnd(5) }),
+    /RETIREMENT_PROGRESS_BUDGET_SAVING_MISMATCH/
+  );
+});
 test('cash buffer moves first shortfall to month two', () => {
   const v = call({
     cashBudget: {

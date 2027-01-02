@@ -136,7 +136,7 @@ export function reviewRetirementProgress(raw: unknown) {
       event.includedIn ||
       event.status === 'unconfirmed' ||
       event.start !== 1 ||
-      event.end !== checkedMonths ||
+      event.end < checkedMonths ||
       BigInt(event.cents) !== monthly
     )
       return fail('RETIREMENT_PROGRESS_BUDGET_SAVING_MISMATCH');
