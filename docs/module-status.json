@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
-  "reviewedVersion": "2.4.0",
-  "reviewedSource": "e4de725357873a1a1fa25320dddea788cfebd162",
+  "reviewedVersion": "2.4.1",
+  "reviewedSource": "51862cea5b66ffc75b496906bd07b4e842224b15",
   "articleSource": "https://github.com/hpoenixf/fundlix-article/blob/249f0b866f9446f33b57f186fbc6d35b5d82c119/articles/open-etf-agent-v010-system-design.md",
-  "evidence": "docs/handoffs/v2.4.0-release-preflight.md",
+  "evidence": "docs/handoffs/v2.4.1-release-preflight.md",
   "layers": [
     {
       "id": "L1",
@@ -162,7 +162,7 @@
         "en": "Same Run, no judge",
         "zh": "同一任务原答，不调用评审模型"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/research-project/eval-handoff.mts",
       "kind": "module",
       "article": {
@@ -537,7 +537,7 @@
         "en": "New calls use active rules",
         "zh": "新调用仍须通过当前准入"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/providers/openai-responses.mts",
       "kind": "module",
       "article": {
@@ -880,15 +880,15 @@
       "group": "result",
       "name": "Calculation",
       "summary": {
-        "zh": "计算结果契约类型化",
-        "en": "Typed calculation result contract"
+        "en": "Compare two savings targets",
+        "zh": "比较两种养老补存目标"
       },
       "boundary": {
-        "zh": "算法和输出字节不变",
-        "en": "Same arithmetic and output bytes"
+        "en": "Zero return and inflation",
+        "zh": "零收益、零通胀假设"
       },
-      "status": "bounded",
-      "source": "src/core/calculation.mts",
+      "status": "enhanced",
+      "source": "src/finance/planning/retirement-progress-review.mts",
       "kind": "module",
       "article": {
         "slug": "open-etf-agent-v010-system-design",
@@ -1105,15 +1105,15 @@
       "group": "delivery",
       "name": "Local Research GUI",
       "summary": {
-        "en": "Owner memory import receipts",
-        "zh": "按批次读回记忆导入结果"
+        "en": "Retirement progress preview",
+        "zh": "试算养老进度和现金底线"
       },
       "boundary": {
-        "en": "Authenticated workspace only",
-        "zh": "仅限已认证的原工作区"
+        "en": "Save only after confirmation",
+        "zh": "明确确认后才保存快照"
       },
       "status": "enhanced",
-      "source": "src/gui-host/server.mts",
+      "source": "src/gui/retirement-progress-panel.mts",
       "kind": "call-site",
       "article": {
         "slug": "agent-conversation-admission-task-continuation",
@@ -1162,7 +1162,7 @@
         "en": "Offline delivery comparison",
         "zh": "离线比较交付结果"
       },
-      "status": "enhanced",
+      "status": "bounded",
       "source": "src/public-eval-cli.mjs",
       "kind": "call-site",
       "article": {
