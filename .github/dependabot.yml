@@ -6,7 +6,7 @@ updates:
     schedule:
       interval: "cron"
       cronjob: "15 0 * * *"
-    target-branch: "main"
+    target-branch: "develop/2.4"
     allow:
       - dependency-name: "@fundlix/data"
         dependency-type: "direct"

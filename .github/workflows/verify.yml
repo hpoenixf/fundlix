@@ -3,7 +3,7 @@ name: Verify
 on:
   workflow_call:
   push:
-    branches: [main, 'release/*']
+    branches: [main, 'develop/*', 'release/*']
   pull_request:
   workflow_dispatch:
 
@@ -39,6 +39,7 @@ jobs:
           python3 -B -m unittest discover -s test -p deploy_rehearsal_test.py
           python3 -B -m unittest discover -s test -p deploy_promotion_test.py
           python3 -B -m unittest discover -s test -p owner_pr_merge_test.py
+          python3 -B -m unittest discover -s test -p release_backmerge_guard_test.py
       - name: Install locked dependencies without lifecycle scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check source formatting and lint

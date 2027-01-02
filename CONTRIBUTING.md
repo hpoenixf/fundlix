@@ -32,9 +32,17 @@ For a starter issue, follow the claiming rules below before starting. / 新人�
 
 1. [Fork this repository](https://github.com/hpoenixf/fundlix/fork) to your own GitHub account. Sync an existing fork instead of making a new one. / [Fork 本仓库](https://github.com/hpoenixf/fundlix/fork) 到自己的账号；已有 fork 就同步，不必重建。
 2. Create a branch in your fork and run the checks requested by the issue or this guide. / 在自己的 fork 开分支，按题目或本指南完成自测。
-3. [Open a PR across forks](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request-from-a-fork): base is `hpoenixf/fundlix:main`; compare is your fork branch. Link the issue and include your test results. / base 选上游 `hpoenixf/fundlix:main`，compare 选你自己的分支，并关联 Issue、贴上测试结果。
+3. [Open a PR across forks](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request-from-a-fork): base is the active development branch, currently `hpoenixf/fundlix:develop/2.4`; compare is your fork branch. Link the issue and include your test results. / base 选下一开发版本（当前 `hpoenixf/fundlix:develop/2.4`），compare 选你自己的分支，并关联 Issue、贴上测试结果。
 
 External code contributions normally use a fork; write access to this repository is not required. Reporting or reviewing does not require a fork. After merge, decide whether to keep yours. / 外部代码贡献默认走 fork，不需要原仓写权限。反馈或评审无需 fork；合并后是否保留由作者决定。
+
+### Select a release lane / 选择目标版本
+
+Ordinary contributions (features, refactors, documentation fixes and dependency updates) go to the announced next development branch. A frozen `release/<version>` accepts only that version's actual blocking fix. Only a reviewed, already-published same-repository release branch should be merged into `main`, using a merge commit to preserve the tag. A release branch is not a general PR target. See [publication workflow](docs/release-workflow.md#development-and-release-lanes).
+
+普通贡献（新功能、重构、文档、依赖更新）进入已公布的下一开发版本分支。冻结的 `release/<version>` 仅接收该版实际阻断修复。正式发行后，经审核的同仓发布分支才以保留标签祖先的合并提交进入 `main`。这不要求不同产品一起发版。
+
+An integration PR merged into a non-default branch does not automatically close an issue through GitHub's default-branch closing keywords. Record the accepted development version and PR; do not describe the change as released before publication. / 合入非默认开发分支不等于自动关闭 Issue 或已发版；记录已集成版本和 PR，正式发布之后再同步关闭状态。
 
 ### Link your pull request / 关联 PR
 

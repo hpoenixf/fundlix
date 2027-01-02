@@ -1,0 +1,24 @@
+name: Release backmerge source
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  trusted-source:
+    name: Trusted release source
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # Never load executable code from a PR head. This workflow uses the
+      # trusted base commit and publishes one scoped status on the PR head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify released source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B scripts/ci/release_backmerge_guard.py
