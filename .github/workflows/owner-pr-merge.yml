@@ -4,6 +4,7 @@ on:
     inputs:
       pr: {description: 'Reviewed PR number', required: true, type: string}
       sha: {description: 'Reviewed full head SHA', required: true, type: string}
+      target: {description: 'Reviewed current development branch', required: true, type: string}
       apply: {description: 'Apply instead of dry-run', type: boolean, default: false}
   issue_comment:
     types: [created]

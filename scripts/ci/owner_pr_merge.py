@@ -1,4 +1,5 @@
 import re, itertools, posixpath
+from datetime import datetime, timezone
 
 
 def require(ok, why):
@@ -6,9 +7,50 @@ def require(ok, why):
         raise ValueError(why)
 
 
+ACTIVE_DEVELOPMENT_BRANCH = "develop/2.4.1"
+
+
 def development_branch(ref):
-    """Only explicit versioned integration branches accept ordinary PRs."""
-    return bool(isinstance(ref, str) and re.fullmatch(r"develop/(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", ref))
+    return ref == ACTIVE_DEVELOPMENT_BRANCH
+
+
+def timestamp(value):
+    require(
+        isinstance(value, str)
+        and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z", value),
+        "invalid evidence time",
+    )
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+    except ValueError:
+        raise ValueError("invalid evidence time")
+
+
+def base_epoch(rows, target):
+    """Validate a complete chronological target-change sequence."""
+    prior, seen = None, set()
+    for row in rows:
+        require(isinstance(row, dict), "invalid base history")
+        key, before, after = row.get("id"), row.get("previousRefName"), row.get("currentRefName")
+        require(
+            isinstance(key, str) and key and key not in seen
+            and isinstance(before, str) and before
+            and isinstance(after, str) and after and before != after,
+            "invalid base history",
+        )
+        when = timestamp(row.get("createdAt"))
+        if prior is not None:
+            require(prior[1] < when and prior[2] == before, "discontinuous base history")
+        seen.add(key)
+        prior = (key, when, after)
+    if prior is not None:
+        require(prior[2] == target, "base history changed")
+        return prior[:2]
+    return None
+
+
+def after_epoch(value, epoch):
+    return epoch is None or timestamp(value) > epoch[1]
 
 
 def hit(pattern, s):
@@ -98,7 +140,8 @@ def jobnames(w):
     return sorted(out)
 
 
-def check_ci(files, flows, runs, n, sha, repoid, branch, target):
+def check_ci(files, flows, runs, n, sha, repoid, branch, target, epoch=None):
+    require(development_branch(target), "not current development target")
     required = {
         p: (wid, w) for p, (wid, w) in flows.items() if relevant(w, files, target)
     }
@@ -113,6 +156,7 @@ def check_ci(files, flows, runs, n, sha, repoid, branch, target):
             and x["head_sha"] == sha
             and (x.get("head_repository") or {}).get("id") == repoid
             and x["head_branch"] == branch
+            and after_epoch(x.get("created_at"), epoch)
             and any(
                 p["number"] == n and p.get("base", {}).get("ref") == target
                 for p in x["pull_requests"]
@@ -201,6 +245,7 @@ def ordinary(path, status):
                 ".github/workflows/",
                 ".github/actions/",
                 ".github/release",
+                ".github/dependabot.yml",
                 "scripts/ci/",
                 "scripts/deploy/",
                 "scripts/fundlix-stage/",
@@ -217,7 +262,8 @@ def ordinary(path, status):
     )
 
 
-def comment_ready(comments, sha, owner):
+def comment_ready(comments, sha, owner, target, epoch=None):
+    require(development_branch(target), "not current development target")
     last = None
     for c in sorted(comments, key=lambda v: v["id"]):
         if (
@@ -226,9 +272,11 @@ def comment_ready(comments, sha, owner):
             and c["created_at"] == c["updated_at"]
         ):
             cmd = c["body"].strip()
-            if cmd in {"/merge-reviewed " + sha, "/hold-merge " + sha}:
-                last = cmd
-    return last == "/merge-reviewed " + sha
+            if cmd in {"/hold-merge " + sha, "/hold-merge " + sha + " " + target}:
+                last = "hold"
+            elif cmd == "/merge-reviewed " + sha + " " + target and after_epoch(c.get("created_at"), epoch):
+                last = "reviewed"
+    return last == "reviewed"
 
 
 if __name__ == "__main__":
@@ -294,13 +342,14 @@ if __name__ == "__main__":
         n = int(ev["inputs"]["pr"])
         sha = ev["inputs"]["sha"]
         live = ev["inputs"].get("apply") == "true"
+        require(development_branch(ev["inputs"].get("target")), "dispatch target is not current")
     elif name == "issue_comment":
         require(
             ev["comment"]["user"]["id"] == OWNER and "pull_request" in ev["issue"],
             "not owner PR receipt",
         )
         parts = ev["comment"]["body"].strip().split()
-        require(len(parts) == 2 and parts[0] == "/merge-reviewed", "not a receipt")
+        require(len(parts) == 3 and parts[0] == "/merge-reviewed" and development_branch(parts[2]), "not a current target receipt")
         n = ev["issue"]["number"]
         sha = parts[1]
         live = True
@@ -330,8 +379,10 @@ if __name__ == "__main__":
     pr = "/pulls/" + str(n)
     comments = "/issues/" + str(n) + "/comments"
 
-    def ready():
-        return name == "workflow_dispatch" or comment_ready(pages(comments), sha, OWNER)
+    def ready(target, epoch):
+        return (name == "workflow_dispatch" and not live) or comment_ready(
+            pages(comments), sha, OWNER, target, epoch
+        )
 
     def readpr():
         p = api(pr)
@@ -348,7 +399,41 @@ if __name__ == "__main__":
 
     query = "query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){reviewDecision reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}}}}"
 
-    def review():
+    def read_epoch(target):
+        o, r = full.split("/")
+        rows, cursor, cursors = [], None, set()
+        timeline_query = """
+          query($owner:String!, $name:String!, $n:Int!, $cursor:String) {
+            repository(owner:$owner, name:$name) {
+              pullRequest(number:$n) {
+                baseRefName
+                timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT], first:100, after:$cursor) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { ... on BaseRefChangedEvent { id createdAt previousRefName currentRefName } }
+                }
+              }
+            }
+          }
+        """
+        for _ in range(10):
+            g = api("/graphql", "POST", {"query": timeline_query, "variables": {
+                "owner": o, "name": r, "n": n, "cursor": cursor,
+            }})
+            require(not g.get("errors"), "base history unavailable")
+            v = g["data"]["repository"]["pullRequest"]
+            require(v["baseRefName"] == target, "base history changed")
+            timeline = v["timelineItems"]
+            rows.extend(timeline["nodes"])
+            info = timeline["pageInfo"]
+            require(type(info["hasNextPage"]) is bool, "invalid base pagination")
+            if not info["hasNextPage"]:
+                return base_epoch(rows, target)
+            cursor = info["endCursor"]
+            require(isinstance(cursor, str) and cursor and cursor not in cursors, "invalid base pagination")
+            cursors.add(cursor)
+        raise ValueError("incomplete base history")
+
+    def review(epoch):
         o, r = full.split("/")
         g = api(
             "/graphql",
@@ -367,8 +452,14 @@ if __name__ == "__main__":
         states = {}
         for x in sorted(pages(pr + "/reviews"), key=lambda a: a["id"]):
             if x["state"] in ("APPROVED", "DISMISSED", "CHANGES_REQUESTED"):
-                states[x["user"]["id"]] = x["state"]
-        require("CHANGES_REQUESTED" not in states.values(), "changes requested")
+                states[x["user"]["id"]] = x
+        require(not any(x["state"] == "CHANGES_REQUESTED" for x in states.values()), "changes requested")
+        if epoch is not None and v["reviewDecision"] == "APPROVED":
+            approvals = [x for x in states.values() if x["state"] == "APPROVED"]
+            require(bool(approvals) and all(
+                x.get("commit_id") == sha and after_epoch(x.get("submitted_at"), epoch)
+                for x in approvals
+            ), "re-review current target")
 
     p = readpr()
 
@@ -418,15 +509,16 @@ if __name__ == "__main__":
             and p["head"]["sha"] == sha
             and p["user"]["id"] == OWNER
             and (p.get("merged_by") or {}).get("login") == "github-actions[bot]"
-            and ready()
             and development_branch(target)
+            and ready(target, read_epoch(target))
             and api(target_path)["commit"]["sha"] == p["merge_commit_sha"]
         ):
             branch_verify(p["merge_commit_sha"], False)
         sys.exit()
     if not scope(p, n, sha, R, OWNER, event=name):
         sys.exit()
-    if not ready():
+    epoch = read_epoch(target)
+    if not ready(target, epoch):
         print("no current owner review receipt; no write")
         sys.exit()
     files = pages(pr + "/files")
@@ -471,9 +563,9 @@ if __name__ == "__main__":
                     % (run["id"], run["run_attempt"]),
                     "jobs",
                 )
-        return check_ci(paths, configs, runs, n, sha, R, p["head"]["ref"], target)
+        return check_ci(paths, configs, runs, n, sha, R, p["head"]["ref"], target, epoch)
 
-    review()
+    review(epoch)
     try:
         count = inspect_ci()
     except ValueError as exc:
@@ -495,8 +587,22 @@ if __name__ == "__main__":
     print("eligible", n, sha, "required_workflows", count, "live", live)
     if not live:
         sys.exit()
-    require(ready(), "review receipt withdrawn")
-    review()
+    require(read_epoch(target) == epoch, "base history changed; recheck")
+    require(ready(target, epoch), "review receipt withdrawn")
+    review(epoch)
+    latest = readpr()
+    if not scope(latest, n, sha, R, OWNER, event=name):
+        sys.exit()
+    require(
+        latest["base"]["ref"] == target
+        and api(target_path)["commit"]["sha"] == base
+        and read_epoch(target) == epoch,
+        "base changed; recheck",
+    )
+    require(
+        latest.get("mergeable") is True and latest.get("mergeable_state") == "clean",
+        "not clean",
+    )
     try:
         r = api(pr + "/merge", "PUT", {"sha": sha, "merge_method": "squash"})
     except urllib.error.HTTPError as exc:
