@@ -6,11 +6,12 @@ import type { WorkspaceActionCardHeader, WorkspaceActionStatus } from './workspa
 export function createWorkspaceActionCard(
   doc: Document,
   card: WorkspaceActionCardHeader<string, string>,
-  view: { label: string; title: string; body?: string }
+  view: { label: string; title: string; body?: string; tone?: 'neutral' }
 ) {
   const panel = doc.createElement('section');
   panel.className = 'workspace-action-card';
   panel.dataset.actionType = card.type;
+  if (view.tone) panel.dataset.actionTone = view.tone;
   panel.setAttribute('aria-label', view.label);
   const heading = doc.createElement('div');
   heading.className = 'workspace-action-heading';
@@ -19,7 +20,10 @@ export function createWorkspaceActionCard(
     panel.dataset.actionStatus = status;
     const label = doc.createElement('strong');
     label.textContent = title;
-    heading.replaceChildren(answerIcon(doc, status === 'succeeded' ? 'success' : 'info'), label);
+    heading.replaceChildren(
+      answerIcon(doc, status === 'succeeded' && view.tone !== 'neutral' ? 'success' : 'info'),
+      label
+    );
   };
   setState(card.status, view.title);
   panel.append(heading);

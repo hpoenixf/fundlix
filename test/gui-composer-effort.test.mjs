@@ -53,6 +53,11 @@ function boot({ realSelect = false } = {}) {
     replaceChildren(...children) {
       this.children = children;
     },
+    insertBefore(child, before) {
+      const index = this.children.indexOf(before);
+      assert.ok(index >= 0);
+      this.children.splice(index, 0, child);
+    },
     before(node) {
       this.previousSibling = node;
     },
@@ -1275,4 +1280,51 @@ test('direct data preserves query months and ranges when the source returns no o
   await query.onclick();
   assert.equal(dates(), '查询区间：2025-01-02 至 2025-01-03');
   assert.equal(result.children[0].textContent, '基金收盘价 · 510300.SH');
+});
+
+test('saved schedule receipt distinguishes current enabled, paused, archived and unknown without actions', () => {
+  const { run, calls } = boot();
+  const panel = (patch, cards) =>
+    run(`renderScheduleAction({
+    id: 'synthetic-schedule-turn', runId: 'synthetic-run', scheduleProposal: ${JSON.stringify({
+      kind: 'draft',
+      requestId: 'w' + '1'.repeat(24),
+      question: '合成提醒',
+      localTime: '09:00',
+      compilation: 'compiled',
+      status: 'saved',
+      enabled: true,
+      ...patch
+    })}, actionCards: ${JSON.stringify(cards)} })`);
+  const text = (node) => [node.textContent, ...node.children.map(text)].filter(Boolean).join(' ');
+  const controls = (node) => node.children.at(-1).children.map((button) => button.textContent);
+  const enabled = panel({});
+  assert.equal(enabled.dataset.actionStatus, 'succeeded');
+  assert.match(text(enabled), /当前状态：已启用/);
+  assert.match(text(enabled), /不代表已执行/);
+  assert.deepEqual(Array.from(controls(enabled)), ['查看定时任务']);
+  const paused = panel({ enabled: false });
+  assert.equal(paused.dataset.actionStatus, 'succeeded');
+  assert.match(text(paused), /当前状态：已暂停/);
+  assert.match(text(paused), /不会按计划启动新的执行/);
+  assert.deepEqual(Array.from(controls(paused)), ['查看定时任务']);
+  const onceDisabled = panel({ enabled: false, onceOn: '2027-01-02' });
+  assert.match(text(onceDisabled), /当前状态：已停用/);
+  assert.doesNotMatch(text(onceDisabled), /已暂停/);
+  assert.match(text(onceDisabled), /不代表已执行/);
+  const unverified = panel({ enabled: undefined });
+  assert.equal(unverified.dataset.actionStatus, 'unknown');
+  assert.doesNotMatch(text(unverified), /当前状态：已(启用|暂停|停用)/);
+  const archived = panel({ enabled: false, archived: true });
+  assert.equal(archived.dataset.actionStatus, 'succeeded'); // The original save succeeded.
+  assert.equal(archived.dataset.actionTone, 'neutral');
+  assert.match(text(archived), /定时任务已删除/);
+  assert.match(text(archived), /历史记录保留/);
+  assert.equal(archived.children[0].children[0].children[1].attrs.d, 'M12 11v5');
+  assert.deepEqual(Array.from(controls(archived)), []);
+  const unknown = panel({}, [{ type: 'schedule-create' }]);
+  assert.equal(unknown.dataset.actionStatus, 'unknown');
+  assert.doesNotMatch(text(unknown), /当前状态：已(启用|暂停)/);
+  assert.deepEqual(Array.from(controls(unknown)), ['核对定时任务状态']);
+  assert.equal(calls.length, 0);
 });
