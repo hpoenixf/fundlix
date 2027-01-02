@@ -42,7 +42,7 @@ Ordinary contributions (features, refactors, documentation fixes and dependency 
 
 普通贡献（新功能、重构、文档、依赖更新）进入已公布的下一开发版本分支。冻结的 `release/<version>` 仅接收该版实际阻断修复。正式发行后，经审核的同仓发布分支才以保留标签祖先的合并提交进入 `main`。这不要求不同产品一起发版。
 
-An integration PR merged into a non-default branch does not automatically close an issue through GitHub's default-branch closing keywords. Record the accepted development version and PR; do not describe the change as released before publication. / 合入非默认开发分支不等于自动关闭 Issue 或已发版；记录已集成版本和 PR，正式发布之后再同步关闭状态。
+An integration PR merged into a non-default branch does not automatically close an issue through GitHub's default-branch closing keywords. Record the accepted development version and PR; the maintainer can explicitly mark completed implementation work integrated and release the contributor's active claim, without treating it as published or making the issue available to claim again. / 合入非默认开发分支不等于自动关闭 Issue 或已发版；记录已集成版本和 PR。维护者确认实现完成后可明确结清认领占用，不把任务重新开放或冒称已发布。
 
 ### Link your pull request / 关联 PR
 
