@@ -1180,6 +1180,313 @@ test(
 );
 
 test(
+  'saved action receipt details are keyboard-readable and discard stale success on an original-turn readback',
+  { skip: !process.env.GUI_OWNER_PREVIEW_PUPPETEER, timeout: 60000 },
+  async (t) => {
+    const { launch } = await import(process.env.GUI_OWNER_PREVIEW_PUPPETEER);
+    const app = await launchOwnerWorkspacePreview();
+    t.after(() => app.close());
+    const browser = await launch({
+      executablePath: process.env.GUI_OWNER_PREVIEW_CHROMIUM,
+      headless: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage']
+    });
+    t.after(() => browser.close());
+
+    // Actual browser/card shell and same Owner conversation; all returned
+    // objects are synthetic, every write and every off-origin request is denied.
+    const id = 'synthetic-saved-action-receipts',
+      scope = 'synthetic-saved-receipt-owner',
+      path = '/api/conversations/' + id,
+      memoryId = '01234567-89ab-cdef-0123-456789abcdef',
+      legacyId = '12345678-abcd-ef01-2345-6789abcdef01',
+      scheduleId = 'w' + '1'.repeat(24),
+      archiveId = 'w' + '2'.repeat(24);
+    const turn = (name, extra = {}) => ({
+      id: name,
+      runId: 'run-' + name,
+      status: 'completed',
+      phase: null,
+      working: false,
+      question: '合成操作：' + name,
+      output: { answer: '这是本地合成读回。' },
+      ...extra
+    });
+    const memory = (objectId, version) => ({
+      decision: 'explicit',
+      status: 'saved',
+      body: '合成偏好',
+      id: objectId,
+      version
+    });
+    const memoryCard = (objectId, version) => ({
+      schemaVersion: 'workspace-action-card@1',
+      type: 'memory-update',
+      status: 'succeeded',
+      decision: 'explicit',
+      object: { type: 'owner-memory', id: objectId },
+      body: '合成偏好',
+      receipt: { id: objectId, version }
+    });
+    const schedule = (objectId, archived = false) => ({
+      kind: 'draft',
+      question: '合成提醒（不发送）',
+      localTime: '09:00',
+      requestId: objectId,
+      status: 'saved',
+      compilation: 'compiled',
+      compiledPrompt: '合成提示词',
+      enabled: !archived,
+      ...(archived ? { archived: true } : {})
+    });
+    const scheduleCard = (objectId, archived = false) => ({
+      schemaVersion: 'workspace-action-card@1',
+      type: 'schedule-create',
+      status: 'succeeded',
+      object: { type: 'scheduled-task', id: objectId },
+      receipt: { id: objectId },
+      actionId: objectId,
+      ...(archived ? { disposition: 'archived' } : {})
+    });
+
+    for (const width of [1280, 390]) {
+      const context = await browser.createBrowserContext();
+      try {
+        const page = await context.newPage();
+        page.setDefaultTimeout(8000);
+        await page.setViewport({
+          width,
+          height: 844,
+          isMobile: width === 390,
+          hasTouch: width === 390
+        });
+        const faults = [],
+          writes = [],
+          external = [],
+          reads = [];
+        let revised = false;
+        page.on('pageerror', (error) => faults.push(error.message));
+        await page.setRequestInterception(true);
+        page.on('request', async (request) => {
+          const url = new URL(request.url()),
+            method = request.method();
+          if (url.origin !== app.origin) {
+            external.push(url.origin);
+            return request.abort();
+          }
+          const send = (body, status = 200) =>
+            request.respond({
+              status,
+              contentType: 'application/json',
+              body: JSON.stringify(body)
+            });
+          if (method !== 'GET') {
+            writes.push([method, url.pathname]);
+            return send({ error: 'UNEXPECTED_SYNTHETIC_WRITE' }, 400);
+          }
+          if (url.pathname === '/api/workspace')
+            return send({
+              projectId: 'synthetic-owner',
+              mode: 'live-research',
+              liveNotice: { freeform: true },
+              capabilities: [],
+              usageScope: scope,
+              conversations: [{ id, title: '合成保存回执' }],
+              sources: [],
+              turnPagination: true
+            });
+          if (url.pathname === path) {
+            reads.push({
+              state: revised ? 'revised' : 'initial',
+              scope: request.headers()['x-owner-timeline-workspace'] ?? null,
+              through: url.searchParams.get('through')
+            });
+            return send({
+              id,
+              title: '合成保存回执',
+              older: null,
+              messages: [
+                turn('modern-memory', {
+                  memoryCapture: memory(memoryId, 7),
+                  // Same original turn and legacy object. A mismatching current
+                  // structured receipt must invalidate success, not show old ID.
+                  actionCards: [
+                    revised
+                      ? {
+                          ...memoryCard(memoryId, 7),
+                          receipt: { id: legacyId, version: 7 }
+                        }
+                      : memoryCard(memoryId, 7)
+                  ]
+                }),
+                turn('legacy-memory', {
+                  memoryCapture: revised
+                    ? { decision: 'explicit', status: 'disabled' }
+                    : memory(legacyId, 2)
+                }),
+                turn('active-schedule', {
+                  scheduleProposal: revised
+                    ? { ...schedule(scheduleId), status: 'unknown' }
+                    : schedule(scheduleId),
+                  actionCards: [scheduleCard(scheduleId)]
+                }),
+                turn('archived-schedule', {
+                  scheduleProposal: schedule(archiveId, true),
+                  actionCards: [scheduleCard(archiveId, true)]
+                }),
+                // The existing normal polling path is sufficient. The synthetic
+                // last turn stays working only until its next read is released.
+                turn(
+                  'poll-carrier',
+                  revised ? {} : { status: 'active', phase: 'running', working: true }
+                )
+              ]
+            });
+          }
+          return request.continue();
+        });
+        await page.goto(app.origin + '/preview/sign-in');
+
+        const panel = (name) => '[data-turn-id="' + name + '"] .workspace-action-card';
+        const details = (name) => panel(name) + ' .workspace-action-receipt';
+        const focusByTab = async (selector) => {
+          for (let i = 0; i < 160; i++) {
+            await page.keyboard.press('Tab');
+            if (await page.evaluate((s) => document.activeElement.matches(s), selector)) return;
+          }
+          assert.fail('Cannot reach receipt summary by keyboard: ' + selector);
+        };
+        const inspectReceipt = async (name, objectId, note, archived = false) => {
+          const selector = details(name),
+            summary = selector + ' > summary';
+          await page.waitForSelector(summary, { visible: true });
+          assert.equal(await page.$eval(selector, (node) => node.open), false);
+          assert.equal(
+            await page.$eval(summary, (node) => node.textContent),
+            archived ? '原保存回执' : '保存回执'
+          );
+          await focusByTab(summary);
+          const focus = await page.$eval(summary, (node) => ({
+            visible: node.matches(':focus-visible'),
+            outlined: getComputedStyle(node).outlineStyle !== 'none',
+            height: node.getBoundingClientRect().height,
+            coarse: matchMedia('(pointer: coarse)').matches
+          }));
+          assert.equal(focus.visible && focus.outlined, true);
+          if (width === 390) {
+            assert.equal(focus.coarse, true);
+            assert.ok(focus.height >= 44, 'real touch target must be at least 44px');
+          }
+          await page.keyboard.press('Enter');
+          await page.waitForFunction((s) => document.querySelector(s).open, {}, selector);
+          const result = await page.$eval(selector, (node) => {
+            const bounds = node.getBoundingClientRect();
+            return {
+              text: node.innerText,
+              fits:
+                bounds.left >= 0 &&
+                bounds.right <= innerWidth + 1 &&
+                node.scrollWidth <= node.clientWidth + 1 &&
+                [...node.querySelectorAll('p')].every((p) => p.scrollWidth <= p.clientWidth + 1) &&
+                document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1
+            };
+          });
+          assert.ok(
+            result.text.includes('对象编号：' + objectId),
+            name + ' shows exact original object'
+          );
+          assert.ok(result.text.includes(note), name + ' shows actual save scope');
+          assert.equal(result.fits, true, name + ' receipt must fit its real viewport');
+          if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
+            await page.screenshot({
+              path: 'test-output/owner-workspace-a-' + width + '-receipt-' + name + '.png'
+            });
+        };
+        await inspectReceipt('modern-memory', memoryId, '记忆版本：7');
+        await inspectReceipt('legacy-memory', legacyId, '记忆版本：2');
+        await inspectReceipt('active-schedule', scheduleId, '这是保存记录，不代表已执行或已送达。');
+        await inspectReceipt(
+          'archived-schedule',
+          archiveId,
+          '仅为原保存记录，不代表当前可用或已执行。',
+          true
+        );
+        assert.equal(
+          await page.$eval(panel('archived-schedule'), (node) => node.dataset.actionTone),
+          'neutral'
+        );
+        assert.equal(await page.$(panel('archived-schedule') + ' button'), null);
+        // Leave old receipts visibly open. The natural readback of those same
+        // rows, not a reload or new conversation, must discard their old identity.
+        revised = true;
+        await page.waitForFunction(() => {
+          const card = (name) =>
+            document.querySelector('[data-turn-id="' + name + '"] .workspace-action-card');
+          return (
+            card('modern-memory')?.dataset.actionStatus === 'unknown' &&
+            card('legacy-memory')?.dataset.actionStatus === 'failed' &&
+            card('active-schedule')?.dataset.actionStatus === 'unknown'
+          );
+        });
+        for (const [name, objectId, text] of [
+          ['modern-memory', memoryId, '未确认保存记忆'],
+          ['legacy-memory', legacyId, '这条记忆已停用'],
+          ['active-schedule', scheduleId, '暂未确认任务状态']
+        ]) {
+          const status = await page.$eval(panel(name), (node) => ({
+            text: node.textContent,
+            receipt: Boolean(node.querySelector('.workspace-action-receipt')),
+            actions: [...node.querySelectorAll('button')].map((button) => button.textContent)
+          }));
+          assert.equal(status.receipt, false, 'old successful receipt removed for ' + name);
+          assert.ok(status.text.includes(text));
+          assert.ok(!status.text.includes(objectId), 'old receipt identity must not remain');
+          assert.deepEqual(status.actions, name === 'active-schedule' ? ['核对定时任务状态'] : []);
+        }
+        assert.ok(reads.some((read) => read.state === 'initial'));
+        assert.ok(reads.some((read) => read.state === 'revised'));
+        // The only remaining schedule action is original-scope GET readback.
+        // Activate it by keyboard and verify its explicit original message binding.
+        await focusByTab(panel('active-schedule') + ' button');
+        const beforeReadback = reads.length;
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(
+          (selector) => {
+            const card = document.querySelector(selector);
+            return (
+              card?.dataset.actionStatus === 'unknown' && !card.querySelector('button').disabled
+            );
+          },
+          {},
+          panel('active-schedule')
+        );
+        assert.ok(
+          reads
+            .slice(beforeReadback)
+            .some(
+              (read) =>
+                read.state === 'revised' &&
+                read.scope === scope &&
+                read.through === 'active-schedule'
+            ),
+          'unknown schedule readback uses the same Owner and original message'
+        );
+        assert.equal(await page.$(details('active-schedule')), null);
+        if (process.env.GUI_OWNER_PREVIEW_SHOTS === '1')
+          await page.screenshot({
+            path: 'test-output/owner-workspace-a-' + width + '-receipt-unknown.png'
+          });
+        assert.deepEqual(writes, []);
+        assert.deepEqual(external, []);
+        assert.deepEqual(faults, []);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+);
+
+test(
   'composer sends Enter once, respects IME and draft retries, and separates research tools from direct data',
   { skip: !process.env.GUI_OWNER_PREVIEW_PUPPETEER, timeout: 60000 },
   async (t) => {
