@@ -63,3 +63,41 @@ node src/finance/planning/retirement-review-cli.mts compare baseline.json '<基�
 方向是**右减左**，单位是**人民币分**。这个合成家庭的缺口从 24 万元变为 27.6 万元，所以 `difference.gapCents` 是 `3600000`（多缺 3.6 万元）；退休时预计本金少 3.6 万元，所需本金不变。反过来比较，差额会变号。修改访谈文字不会改变金融条件。
 
 来源、规则、基础输入或覆盖年龄不同，不给差额，返回 `not-comparable` 及原因；本机无法核对当时的规则时也如此，仍可用 `read` 分别读旧回执。文件被改或任一摘要不符则报错，不输出部分比较。此命令只处理内置合成养老样例，不混算现金流、跨币种、真实家庭或不同购买力的结果。
+
+## 复盘月度补存：恢复原计划和达到需求是两件事
+
+独立试算（不需要模型、账户、数据库，也不保存方案）：
+
+```sh
+node src/finance/planning/retirement-gap-cli.mts --review-example
+node src/finance/planning/retirement-gap-cli.mts --review-input review.json
+```
+
+内置合成案例的基准月末是 2026 年 1 月，起始本金 18 万元，原计划未来 120 个月每月末存入 3,000 元。2027 年 1 月末确认的养老本金仍为 18 万元，此时继续原月存预计到达 50.4 万元。恢复原计划终值 54 万元的最低**总月存**为 3,333.34 元，达到养老需求 78 万元则为 5,555.56 元。
+
+金额输入为人民币十进制字符串；结果以整分字符串返回。预算 kind 为 total 时表示含原月存的总月度上限；additional 表示原计划以外可额外存的金额，先换算成总上限。预算缺失或实际本金未知（可填 null 或省略）时保留未知；到期不再虚构补存月数。本试算不核对资金成因、家庭现金底线或真实可执行性，也不提供投资建议。收益率和通胀仅接受零。
+
+手填示例（`review.json`）：
+
+```json
+{
+  "schemaVersion": "retirement-contributions-review@1",
+  "currency": "CNY",
+  "annualNetReturnBps": 0,
+  "annualInflationBps": 0,
+  "planStartMonth": "2026-01",
+  "reviewMonth": "2027-01",
+  "planMonths": 120,
+  "openingPrincipal": "180000",
+  "plannedMonthlySaving": "3000",
+  "requiredPrincipal": "780000",
+  "actualPrincipal": "180000",
+  "budget": { "kind": "total", "monthlyAmount": "4000" }
+}
+```
+
+### English: review two distinct savings targets
+
+Run the same `--review-example` or `--review-input review.json` command. The opening and review months are month-end observations; the example has 108 months left. **Total** minimum monthly saving is CNY 3,333.34 to restore the original CNY 540,000 plan, or CNY 5,555.56 to meet the CNY 780,000 retirement need. The additional amounts over the original CNY 3,000 monthly saving are CNY 333.34 and 2,555.56, respectively.
+
+The optional budget is either a total monthly limit (including the original saving) or an additional amount. Results use integer cents as strings; a missing confirmed balance (null or omitted) or budget remains unknown. At the deadline no further monthly saving is invented. This zero-return, zero-inflation arithmetic is independent of account access, cash-floor validation, plan writes, or model calls, and is not investment advice.
