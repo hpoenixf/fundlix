@@ -66,3 +66,21 @@ test('a complete non-streaming Chat call does not load the Stream adapter', () =
     `
   );
 });
+
+test('current and recorded Responses identities load without the optional failover planner', () => {
+  inFreshProcess(
+    new URL('../src/providers/responses-route-identity.mts', import.meta.url).href,
+    new URL('../src/providers/failover-plan.mts', import.meta.url).href,
+    `
+      const gateway = {
+        mode: 'live', provider: 'openai-direct', protocol: 'responses',
+        model: adapter.OPENAI_RESPONSES_MODEL, endpoint: adapter.OPENAI_RESPONSES_ENDPOINT,
+        apiKeyEnv: adapter.OPENAI_RESPONSES_CREDENTIAL_REF
+      };
+      assert.equal(adapter.matchesOpenAIResponsesRoute(gateway), true);
+      assert.equal(adapter.matchesRecordedOpenAIResponsesRoute(gateway), true);
+      assert.equal(adapter.matchesOpenAIResponsesRoute({...gateway, model: 'synthetic-other'}), false);
+      assert.equal(adapter.matchesRecordedOpenAIResponsesRoute({...gateway, model: 'synthetic-other'}), false);
+    `
+  );
+});

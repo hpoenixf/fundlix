@@ -23,3 +23,10 @@ export function matchesGoGlmEffortRoute({ provider, endpoint, model, protocol }:
 }
 export const GEMINI_FREE_MODEL = 'gemini-4-hydrogen';
 export const GEMINI_FREE_MODEL_ALTERNATE = 'gemini-3.8-flash';
+export const OPENAI_RESPONSES_WIRE_IDENTITY = Object.freeze({
+  provider: 'openai-direct',
+  protocol: 'responses',
+  endpoint: 'https://api.openai.com/v1/responses',
+  credentialRef: 'ETF_OPENAI_API_KEY',
+  group: 'openai-direct'
+} as const);

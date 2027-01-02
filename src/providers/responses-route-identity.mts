@@ -1,5 +1,5 @@
 // Exact active and historical Responses route identity checks, without a transport.
-import { failoverRouteDescriptor } from './failover-plan.mts';
+import { OPENAI_RESPONSES_WIRE_IDENTITY as route } from './provider-route-identity.mts';
 import type { Fields } from './contracts.mts';
 const closed = (v: unknown): v is Fields =>
   v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -15,11 +15,10 @@ export const isPinnedTextModel = (value: unknown) =>
   value === publicTextModel || value === OPENAI_ASTRA_TEXT_MODEL;
 // Use the registered wire identity, not the failover policy. A primary Responses
 // route never selects an alternate or consumes a Go credential.
-const route = failoverRouteDescriptor('openai', { model: OPENAI_RESPONSES_MODEL });
 export const OPENAI_RESPONSES_ENDPOINT = route.endpoint;
 export const OPENAI_RESPONSES_CREDENTIAL_REF = route.credentialRef;
 
-function sameRoute(gateway: unknown, model = route.model): gateway is Fields {
+function sameRoute(gateway: unknown, model = OPENAI_RESPONSES_MODEL): gateway is Fields {
   return (
     closed(gateway) &&
     gateway.mode === 'live' &&

@@ -3,6 +3,7 @@
 // prove each attempt with the original admission and protocol owners.
 import { createHash } from 'node:crypto';
 import {
+  OPENAI_RESPONSES_WIRE_IDENTITY,
   OPENCODE_GO_CURRENT_ENDPOINT,
   OPENCODE_GO_OWNER_PROVIDER
 } from './provider-route-identity.mts';
@@ -35,13 +36,7 @@ const profiles = Object.freeze({
     credentialRef: 'ETF_GUI_PROVIDER_KEY',
     group: goGroup
   }),
-  openai: Object.freeze({
-    provider: 'openai-direct',
-    protocol: 'responses',
-    endpoint: 'https://api.openai.com/v1/responses',
-    credentialRef: 'ETF_OPENAI_API_KEY',
-    group: 'openai-direct'
-  }),
+  openai: OPENAI_RESPONSES_WIRE_IDENTITY,
   gemini: Object.freeze({
     provider: 'gemini-direct',
     protocol: 'chat-completions',
