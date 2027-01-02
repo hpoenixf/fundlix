@@ -1,89 +1,30 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { diversifyConversationRecall } from './recall-ranking.mts';
 
-export type OwnerMemorySource = {
-  kind: 'manual' | 'conversation' | 'import';
-  ref: string;
-  label: string;
-};
-type MemorySource = OwnerMemorySource | { kind: 'legacy'; available: false; label: string };
-export type OwnerMemoryRecord = {
-  id: string;
-  body: string;
-  version: number;
-  enabled: boolean;
-  source: MemorySource;
-  sha256: string;
-  created_at?: Date | string | null;
-  updated_at?: Date | string | null;
-  operation?: 'created' | 'updated' | 'configured' | 'deleted' | 'migrated';
-  recorded_at?: Date | string | null;
-};
-type MemoryEdit = { body?: unknown; enabled?: unknown };
-export type MemorySelection = Pick<OwnerMemoryRecord, 'id' | 'version' | 'sha256'>;
-type DbRow = Record<string, unknown>;
-export type ConversationRecallOrder = 'nearest@1' | 'diverse@1';
-type QueryPort = { query(sql: string, values?: unknown[]): Promise<{ rows: DbRow[] }> };
-type OwnerConversationCapture = {
-  ref: string;
-  category: 'preference' | 'project-decision' | 'working-convention';
-  confirmedSuggestion?: boolean;
-  authorizeWrite?: () => Promise<boolean>;
-};
-type OwnerConversationReceipt =
-  | { status: 'saved' | 'already-saved'; id: string; version: number; sha256: string }
-  | { status: 'disabled' | 'deleted' | 'changed' | 'not-authorized' };
+import {
+  ownerMemoryId,
+  OWNER_MEMORY_BODY_LIMIT,
+  OWNER_MEMORY_LIST_LIMIT,
+  type OwnerMemorySource,
+  type OwnerMemoryRecord,
+  type OwnerMemoryStore,
+  type OwnerConversationReceipt
+} from './contracts.mts';
 
-export interface OwnerMemoryStore {
-  readonly embeddingSpace: string;
-  readonly conversationCaptureAvailable?: boolean;
-  lookupConversationCapture?(
-    workspace: string,
-    body: unknown
-  ): Promise<OwnerConversationReceipt | null>;
-  captureConversation?(
-    workspace: string,
-    body: unknown,
-    capture: OwnerConversationCapture
-  ): Promise<OwnerConversationReceipt>;
-  list(workspace: string): Promise<OwnerMemoryRecord[]>;
-  get(workspace: string, id: string): Promise<OwnerMemoryRecord | null>;
-  source(
-    workspace: string,
-    id: string
-  ): Promise<{ id: string; version: number; source: MemorySource } | null>;
-  history(workspace: string, id: string): Promise<OwnerMemoryRecord[]>;
-  create(
-    workspace: string,
-    body: unknown,
-    options?: { source?: unknown; enabled?: unknown }
-  ): Promise<OwnerMemoryRecord>;
-  edit(
-    workspace: string,
-    id: string,
-    version: unknown,
-    patch: MemoryEdit
-  ): Promise<OwnerMemoryRecord | null>;
-  update(
-    workspace: string,
-    id: string,
-    version: unknown,
-    body: unknown
-  ): Promise<OwnerMemoryRecord | null>;
-  configure(
-    workspace: string,
-    id: string,
-    version: unknown,
-    enabled: unknown
-  ): Promise<OwnerMemoryRecord | null>;
-  remove(workspace: string, id: string, version: unknown): Promise<boolean>;
-  recall(
-    workspace: string,
-    query: unknown,
-    options?: { conversation: true; order?: ConversationRecallOrder }
-  ): Promise<OwnerMemoryRecord[]>;
-  revalidate(workspace: string, entries: MemorySelection[]): Promise<OwnerMemoryRecord[]>;
-}
+// Retain existing source-level imports while internal consumers use the contract.
+export {
+  ownerMemoryId,
+  OWNER_MEMORY_BODY_LIMIT,
+  OWNER_MEMORY_LIST_LIMIT,
+  type OwnerMemorySource,
+  type OwnerMemoryRecord,
+  type MemorySelection,
+  type ConversationRecallOrder,
+  type OwnerMemoryStore
+} from './contracts.mts';
+
+type DbRow = Record<string, unknown>;
+type QueryPort = { query(sql: string, values?: unknown[]): Promise<{ rows: DbRow[] }> };
 
 // Additive migration for the existing owner-memory WIP. The migration owner
 // provisions pgvector; the application query port never installs extensions.
@@ -119,9 +60,6 @@ CREATE INDEX IF NOT EXISTS owner_memory_active_workspace ON owner_memory_records
 `;
 
 const fields = 'id, body, version, source, enabled, created_at, updated_at';
-export const ownerMemoryId = (id: unknown): id is string =>
-  typeof id === 'string' &&
-  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id);
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const unavailableSource = Object.freeze({
   kind: 'legacy',
@@ -168,11 +106,6 @@ function operation(value: unknown): value is NonNullable<OwnerMemoryRecord['oper
     value === 'migrated'
   );
 }
-export const OWNER_MEMORY_BODY_LIMIT = 8 * 1024;
-// Shared bound for the management list and callers that require a complete
-// current-memory view. A full list is not proof there are no older records.
-export const OWNER_MEMORY_LIST_LIMIT = 200;
-
 export function createOwnerMemoryStore({
   db,
   embed,

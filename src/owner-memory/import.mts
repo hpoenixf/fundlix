@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { previewImport, scopes, type Scope, type Candidate } from './import-preview.mts';
-import { ownerMemoryId, OWNER_MEMORY_LIST_LIMIT, type OwnerMemoryStore } from './pg.mts';
+import { ownerMemoryId, OWNER_MEMORY_LIST_LIMIT, type OwnerMemoryStore } from './contracts.mts';
 import {
   decodeImportReceipt,
   makeImportReceipt,

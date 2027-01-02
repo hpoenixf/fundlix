@@ -1,7 +1,7 @@
 // Workspace identity is the trusted host's owner-dedicated partition.
 import { createMemoryImport, type ImportHost } from './import.mts';
-import { OWNER_MEMORY_BODY_LIMIT, ownerMemoryId } from './pg.mts';
-import type { OwnerMemoryStore } from './pg.mts';
+import { OWNER_MEMORY_BODY_LIMIT, ownerMemoryId } from './contracts.mts';
+import type { OwnerMemoryStore } from './contracts.mts';
 const privateHeaders = {
   'cache-control': 'private, no-store',
   vary: 'Cookie',
