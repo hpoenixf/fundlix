@@ -1,10 +1,11 @@
 {
-  "publish": true,
-  "version": "2.3.2",
-  "notes": "## 家庭预算 / Household budgets\n\n比较通勤方案时，可分别查看每月省下的时间和增加的费用。计算租房首期支出、周期账单年费、剩余免赔额和应急金可用月数时，可逐项核对输入。订阅比较会标出两种方案的盈亏平衡点。\n\nCompare commute time and monthly cost separately. Check move-in costs, annual bills, the remaining deductible and how long available cash can cover expenses. Subscription comparisons show the break-even point.\n\n## 研究与命令行 / Research and the CLI\n\n恢复研究任务时，可核对原任务进度和尚未确定的执行结果。报告比较会标出变更。命令行会检查原答导出的长度上限。\n\nInspect progress and unresolved outcomes on the original research run. Compare report changes and check the answer length limit when exporting from the CLI.\n\n[变更范围 / Scope](https://github.com/hpoenixf/fundlix/blob/4b827ff880f94812ff20943fbb7d1ad2b3386f3c/docs/handoffs/v2.3.2-release-preflight.md)\n\n## Linux x64\n\n- Build commit `4b827ff880f94812ff20943fbb7d1ad2b3386f3c`\n- SHA-256 `682c882db71d7c26a94361f4519908e3112602914ec0a0bc21353a0ffde48430`\n",
-  "candidateSha": "4b827ff880f94812ff20943fbb7d1ad2b3386f3c",
+  "candidateSha": "ce26a3ceb2a1b06549d4a96c5805e4f6cd72864b",
   "deploymentAsset": {
-    "artifactId": 18349567611,
-    "sha256": "682c882db71d7c26a94361f4519908e3112602914ec0a0bc21353a0ffde48430"
-  }
+    "artifactId": 18450987564,
+    "sha256": "07750a8546a5287758774d2ffba60efd73f8982f45621892e3d320a00631b2a7"
+  },
+  "fullPgTest": true,
+  "notes": "## 账单到期日、购买力和回撤\n\n2 月 29 日入账，月末结账，20 个自然日后到期。随附示例给出的还款日是 3 月 20 日。你可以换成自己的日期和规则，也可以用同系列、同基期的价格指数比较两笔钱的购买力，或从月末净值查找最大回撤和首次恢复月份。三个工具只使用你提供的数据。\n\n导入记忆后，可以按批次号查询当时保存了哪些偏好。记忆里的投资自述和账本里的实际持仓分开处理。历史研究报告保留生成时的模型信息，即使该模型已退役。\n\n## Statement dates, purchasing power and drawdowns\n\nA charge posted on February 29, billed at month end and due 20 calendar days later falls due on March 20. Try your own dates and rules, compare purchasing power with two indices from the same series and base, or find the largest drawdown and the first recovery month in your monthly data. All three tools work offline with the inputs you supply.\n\nLook up an import by batch ID to check which preferences were saved. Fundlix keeps investment statements in memory separate from verified holdings. Historical reports retain the original model identity after a model retires.\n\n### 在源码目录运行示例 / Run from the source tree\n\n```sh\nnode src/finance/statement-due-date-cli.mts --input fixtures/finance/statement-due-date.json\nnode src/finance/historical-purchasing-power-cli.mts --input fixtures/finance/historical-purchasing-power.json\nnode src/finance/drawdown-period-cli.mts --input fixtures/finance/drawdown-period.json\n```\n\n[变更范围与验证 / Scope and verification](https://github.com/hpoenixf/fundlix/blob/ce26a3ceb2a1b06549d4a96c5805e4f6cd72864b/docs/handoffs/v2.4.0-release-preflight.md)\n\n## Linux x64\n\n- Build commit `ce26a3ceb2a1b06549d4a96c5805e4f6cd72864b`\n- SHA-256 `07750a8546a5287758774d2ffba60efd73f8982f45621892e3d320a00631b2a7`\n",
+  "publish": true,
+  "version": "2.4.0"
 }
