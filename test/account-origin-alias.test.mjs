@@ -228,6 +228,32 @@ test('production and stage alias policies remain distinct, operator probe stays 
   assert.equal((await send(p.site, prodAlias, '/api/workspace', { cookie })).status, 401);
 });
 
+test('account aliases preserve the original memory scope and revalidate supplied sessions', async (t) => {
+  const { accountMemory } = await import('../src/owner-memory/account.mts');
+  const project = accountProjectBasename(subject);
+  const original = accountMemory('unused', stage, project);
+  const memory = accountMemory('unused', stage, project, [stageAlias]);
+  const records = [{ body: 'synthetic existing memory' }];
+  const list = t.mock.method(memory.store, 'list', async (scope) => {
+    assert.equal(scope, original.scope);
+    return records;
+  });
+  const read = (host, origin, active) =>
+    memory.handle(
+      new Request(host + '/api/owner/memories', { headers: { origin } }),
+      async () => active
+    );
+  for (const host of [stage, stageAlias]) {
+    const response = await read(host, host, true);
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).memories, records);
+    assert.equal((await read(host, host, false)).status, 404);
+    assert.equal((await read(host, host === stage ? stageAlias : stage, true)).status, 403);
+  }
+  assert.equal((await read(prodAlias, prodAlias, true)).status, 403);
+  assert.equal(list.mock.callCount(), 2);
+});
+
 test('no aliases preserves original strict one-host behavior', async (t) => {
   const { site } = await fixture(stage, undefined, t);
   assert.equal((await send(site, stage, '/account/login')).status, 200);
@@ -367,6 +393,20 @@ test(
           : route.abort()
       );
       const page = await ctx.newPage();
+      const statusPage = await ctx.newPage();
+      const status = async (origin) => {
+        const response = await statusPage.goto(origin + '/api/account/status');
+        assert.equal(response?.status(), 200);
+        return await response.json();
+      };
+      const logout = async (origin) => {
+        await page.goto(origin + '/account/login');
+        await page.locator('#logout').waitFor({ state: 'visible' });
+        await page.locator('#logout').click();
+        await page.locator('#login').waitFor({ state: 'visible' });
+        assert.equal((await status(origin)).authenticated, false);
+        assert.equal((await ctx.cookies(origin)).length, 0);
+      };
       const login = async (origin) => {
         await page.goto(origin + '/account/login');
         await page.locator('#login').waitFor({ state: 'visible' });
@@ -374,24 +414,18 @@ test(
         await page.locator('#login button').click();
         await page.waitForURL(origin + '/');
         assert.equal((await page.locator('body').innerText()).includes(origin), true);
-      };
-      const statusPage = await ctx.newPage();
-      const status = async (origin) => {
-        const response = await statusPage.goto(origin + '/api/account/status');
-        assert.equal(response?.status(), 200);
-        return await response.json();
+        const cookies = await ctx.cookies(origin);
+        assert.equal(cookies.length, 1);
+        assert.equal(cookies[0].name, cookieName);
+        assert.equal(cookies[0].domain, new URL(origin).hostname);
+        assert.equal(cookies[0].secure, true);
+        assert.equal(cookies[0].httpOnly, true);
+        assert.equal(cookies[0].sameSite, 'Strict');
       };
       await login(alias);
       assert.equal((await status(alias)).authenticated, true);
       assert.equal((await status(old)).authenticated, false);
       assert.equal((await status(prodNew)).authenticated, false);
-      const aliasCookies = await ctx.cookies(alias);
-      assert.equal(aliasCookies.length, 1);
-      assert.equal(aliasCookies[0].name, cookieName);
-      assert.equal(aliasCookies[0].domain, new URL(alias).hostname);
-      assert.equal(aliasCookies[0].secure, true);
-      assert.equal(aliasCookies[0].httpOnly, true);
-      assert.equal(aliasCookies[0].sameSite, 'Strict');
       assert.equal((await ctx.cookies(old)).length, 0);
       assert.equal((await ctx.cookies(prodNew)).length, 0);
       await login(old);
@@ -414,14 +448,22 @@ test(
       assert.equal(blocked, true);
       assert.equal(s.auth.requests.length, before);
       assert.equal((await status(alias)).authenticated, true);
-      await page.goto(alias + '/account/login');
-      await page.locator('#logout').waitFor({ state: 'visible' });
-      await page.locator('#logout').click();
-      await page.locator('#login').waitFor({ state: 'visible' });
-      assert.equal((await status(alias)).authenticated, false);
+      await logout(alias);
       assert.equal((await status(old)).authenticated, true);
       assert.equal((await status(prod)).authenticated, false);
       assert.equal(p.auth.requests.length, 0);
+
+      await login(prodNew);
+      assert.equal((await status(prod)).authenticated, false);
+      assert.equal((await status(alias)).authenticated, false);
+      await login(prod);
+      await logout(prodNew);
+      assert.equal((await status(prod)).authenticated, true);
+      assert.equal((await status(old)).authenticated, true);
+      await logout(old);
+      assert.equal((await status(prod)).authenticated, true);
+      await logout(prod);
+      assert.equal((await ctx.cookies()).length, 0);
       await ctx.close();
     } finally {
       await browser.close();
