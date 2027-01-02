@@ -2557,6 +2557,85 @@ test(
     assert.equal(cold.head, version);
     assert.equal(cold.baseline, original);
     assert.equal(cold.versions.length, 2);
+    {
+      const { digest: scopeDigest } = await import('../src/portfolio-ledger/model.mts');
+      const scope = scopeDigest(['household@1', grant.owner, projectId, grant.householdId]);
+      const count = () =>
+        withPostgresRuntimeScope(postgres, { scope, readOnly: true }, async (tx) => {
+          const { rows } = await tx.query(
+            'SELECT count(*) AS count FROM open_etf_runtime.household_events'
+          );
+          return Number(rows[0].count);
+        });
+      const eventCount = await count();
+      const input = retirementProgressExample();
+      input.attribution.coverage.valuation = null;
+      input.cashBudget = null;
+      const trial = await ok({ action: 'retirement-progress-preview', input });
+      const cmd = {
+        action: 'retirement-progress-confirm',
+        input,
+        preview: trial.previewSha256,
+        confirm: true
+      };
+      assert.equal((await call(cmd, null)).status, 401);
+      assert.equal((await call(cmd, b)).status, 412);
+      grant.operations = ['read'];
+      await save();
+      assert.equal((await call(cmd)).status, 403);
+      grant.operations = ['read', 'confirm'];
+      await save();
+      assert.equal((await call({ ...cmd, preview: '0'.repeat(64) })).status, 409);
+      assert.equal(await count(), eventCount);
+      const receipts = await Promise.all([ok(cmd), ok(cmd)]);
+      assert.equal(receipts.filter((r) => !r.duplicate).length, 1);
+      const originalRecord = receipts[0].record;
+      assert.deepEqual(receipts[1].record, originalRecord);
+      assert.equal(await count(), eventCount + 1);
+      const revised = await ok(preview);
+      const latest = (await ok({ ...cmd, input: preview.input, preview: revised.previewSha256 }))
+        .record;
+      assert.notEqual(latest.version, originalRecord.version);
+      assert.equal(await count(), eventCount + 2);
+      assert.deepEqual(await ok(open), cold);
+      const read = { action: 'retirement-progress-read', version: originalRecord.version };
+      const restored = await household(host, read);
+      assert.deepEqual(restored.record, originalRecord);
+      assert.equal(restored.record.progress.attribution.components.valuation, null);
+      assert.deepEqual(
+        (await ok({ action: 'retirement-progress-read', version: latest.version })).record,
+        latest
+      );
+      assert.equal((await call(read, b)).status, 412);
+      grant.operations = ['read'];
+      await save();
+      assert.deepEqual((await ok(read)).record, originalRecord);
+      assert.deepEqual(
+        (await ok({ action: 'retirement-progress-history' })).versions.map((r) => r.version),
+        [originalRecord.version, latest.version]
+      );
+      assert.equal((await call(cmd)).status, 403);
+      grant.operations = ['read', 'confirm'];
+      grant.revoked = [originalRecord.version];
+      await save();
+      assert.equal((await call(read)).status, 410);
+      assert.equal((await call(cmd)).status, 410);
+      assert.deepEqual(
+        (await ok({ action: 'retirement-progress-history' })).versions.map((r) => r.version),
+        [latest.version]
+      );
+      assert.equal(await count(), eventCount + 2);
+      grant.revoked = [];
+      const expiresAt = grant.expiresAt;
+      grant.expiresAt = Date.now() - 1;
+      await save();
+      assert.equal((await call(read)).status, 403);
+      assert.equal((await call(cmd)).status, 403);
+      assert.equal((await call({ action: 'retirement-progress-history' })).status, 403);
+      assert.equal(await count(), eventCount + 2);
+      grant.expiresAt = expiresAt;
+      await save();
+    }
     const m = { action: 'monthly', month: '2026-03', version };
     const d = (await ok(m)).detail;
     assert.deepEqual(
@@ -2715,7 +2794,7 @@ test(
       };
       await page.goto(origin + '/');
       await open();
-      const retirement = page.getByText('养老目标复盘（手填，只读）', { exact: true });
+      const retirement = page.getByText('养老目标复盘（手填试算）', { exact: true });
       await retirement.click();
       await page.getByRole('button', { name: '载入合成示例', exact: true }).click();
       await page.getByRole('button', { name: '复算养老目标', exact: true }).click();
@@ -2732,7 +2811,18 @@ test(
         await page.getByText('恢复原计划：每月总存 3333.34 元', { exact: true }).count(),
         0
       );
+      await page.getByRole('button', { name: '载入合成示例', exact: true }).click();
+      await page.getByRole('button', { name: '复算养老目标', exact: true }).click();
+      await page.getByText('试算完成，未保存、不入账。', { exact: true }).waitFor();
+      await page.getByRole('button', { name: '确认保存本次试算', exact: true }).click();
+      await page.getByText(/已保存试算快照：/).waitFor();
+      await page.getByRole('button', { name: '取消并清空', exact: true }).click();
       await retirement.click();
+      await page.getByRole('button', { name: '读取已保存试算历史', exact: true }).click();
+      await page.getByRole('button', { name: /^retirement · 2027-01-31 ·/ }).click();
+      await page.getByText(/原保存快照（未重新计算）：/).waitFor();
+      await page.getByText('恢复原计划：每月总存 3333.34 元', { exact: true }).waitFor();
+      await page.getByRole('button', { name: '取消并清空', exact: true }).click();
       if (width === 390) {
         await page.getByRole('form', { name: '记录月度收支' }).waitFor();
         assert.equal(await page.getByLabel('账本快照 JSON').isVisible(), false);

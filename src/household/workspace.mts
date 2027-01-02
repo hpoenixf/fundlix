@@ -14,7 +14,13 @@ import {
   type PolicyEvent
 } from './coverage-record.mts';
 import { cashflowPeriod } from './cashflow-period.mts';
-import { householdRetirementProgressPreview } from './retirement-progress-preview.mts';
+import {
+  retirementProgressReview,
+  prepareRetirementProgressConfirmation,
+  readRetirementProgressHistory,
+  listRetirementProgressHistory,
+  type RetirementProgressRecord
+} from './retirement-progress-history.mts';
 import { householdError, openHouseholdHistory } from './history.mts';
 import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -42,6 +48,14 @@ const request = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('open') }),
   z.strictObject({ action: z.literal('funds-board') }),
   z.strictObject({ action: z.literal('retirement-progress-preview'), input: z.unknown() }),
+  z.strictObject({ action: z.literal('retirement-progress-history') }),
+  z.strictObject({ action: z.literal('retirement-progress-read'), version: hash }),
+  z.strictObject({
+    action: z.literal('retirement-progress-confirm'),
+    input: z.unknown(),
+    preview: hash,
+    confirm: z.literal(true)
+  }),
   fundAssignmentRequest,
   policySave,
   policyArchive,
@@ -79,6 +93,7 @@ type Draft = {
   preview: string;
 };
 type Event =
+  | RetirementProgressRecord
   | FundAssignment
   | PolicyEvent
   | Draft
@@ -114,7 +129,8 @@ export async function household(host: Host, raw: unknown, now = Date.now) {
     'baseline',
     'policy-save',
     'policy-archive',
-    'assign-fund'
+    'assign-fund',
+    'retirement-progress-confirm'
   ].includes(body.action);
   const { projectDir, projectId, connectionString } = host;
   const authorize = () => householdAuthority(host, write, now);
@@ -138,9 +154,42 @@ export async function household(host: Host, raw: unknown, now = Date.now) {
         throw householdError('UNAVAILABLE', 'Unavailable');
       // Manual preview deliberately does not load household history or append events.
       if (body.action === 'retirement-progress-preview')
-        return householdRetirementProgressPreview(body.input);
+        return retirementProgressReview(body.input, scope);
       const { events, append, reserve } = await openHouseholdHistory<Event>(tx);
       const allowed = (v: string) => !authority.revoked.includes(v);
+      if (
+        body.action === 'retirement-progress-history' ||
+        body.action === 'retirement-progress-read' ||
+        body.action === 'retirement-progress-confirm'
+      ) {
+        const records = events.filter(
+          (e): e is RetirementProgressRecord => e.kind === 'retirement-progress-confirmed'
+        );
+        const fresh = async () => {
+          if (digest(await authorize()) !== digest(authority))
+            throw householdError('DENIED', 'Denied');
+        };
+        if (body.action === 'retirement-progress-history') {
+          const versions = listRetirementProgressHistory(records, scope, allowed);
+          await fresh();
+          return { versions };
+        }
+        if (body.action === 'retirement-progress-read') {
+          const record = readRetirementProgressHistory(records, scope, body.version, allowed);
+          await fresh();
+          return { mode: 'historical-retirement-progress', persisted: true, record };
+        }
+        const { record, duplicate } = prepareRetirementProgressConfirmation(
+          body.input,
+          scope,
+          body.preview,
+          records,
+          allowed
+        );
+        await fresh();
+        if (!duplicate) await append(record);
+        return { mode: 'confirmed-retirement-progress', persisted: true, record, duplicate };
+      }
       const drafts = events.filter((e): e is Draft => e.kind === 'draft');
       const committed = events.flatMap((e) => (e.kind === 'confirm' ? [e] : []));
       const head = committed.at(-1)?.version ?? null;
